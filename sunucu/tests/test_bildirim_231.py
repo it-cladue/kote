@@ -243,7 +243,7 @@ def test_uyar_modu_rozet_serit_arama_uyarisi_ve_cikti(web):
     assert 'value="bekleyen"' in form and 'Onay bekleyen kayıtlar size gösterilmez' not in form
     # Şablon/JS/CSS kablolaması
     kayit_html = c.get('/kayitlar?durum=hepsi').data.decode()
-    assert 'id="m-onay-yok"' in kayit_html and 'Bu kaydın takım lideri onayı yok; raporlamaya alınamaz.' in kayit_html
+    assert 'id="m-onay-yok"' in kayit_html and 'Bu kaydın proje admini onayı yok; raporlamaya alınamaz.' in kayit_html
     js = (STATIC / 'panel.js').read_text(encoding='utf-8'); css = (STATIC / 'kayit.css').read_text(encoding='utf-8')
     assert "classList.toggle('gizli',!k.onay_uyari)" in js and '.durum-rozet.onay-yok' in css and '.onay-yok-serit' in css
 

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from app import db, kullanicilar
 from tests.test_web import web, token, login, csrf
+from tests.test_web import sahip_web  # noqa: F401,E402
 
 
 def test_sonraki_kontrol_karakterleri_acik_yonlendirme_degil(web):
@@ -50,7 +51,7 @@ def test_var_olmayan_kullanici_da_hash_maliyeti_oder(web):
 
 
 def test_manus_routes_giris_gerektirir(web):
-    c, a = web
+    c, a = web; sahip_web(a)  # 2.5.0: teknik sayfa yalnız sahibe açık
     assert c.get('/manus-routes.json').status_code in (302, 401)
     login(c); assert c.get('/manus-routes.json').status_code == 200
 

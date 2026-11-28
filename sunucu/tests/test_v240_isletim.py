@@ -97,6 +97,8 @@ def test_panel_yedegi_geri_yuklenebilir_bicim_manifest_isaret_saklama(web, tmp_p
 
 def test_bot_sayfasi_yedek_dugmesi_yedekler_sayfasi_ve_temizlik_kancasi(web):
     c, a = web
+    from app import kullanicilar
+    kullanicilar.guncelle(a, 'testadmin', yetki='sahip')  # 2.5.0: Bot ve Yedekler yalnız sahip
     login(c)
     insert(a)
     html = c.get('/bot').get_data(as_text=True)
@@ -313,7 +315,10 @@ def test_is_isaretleri_gece_gorsel_ve_hatirlatma(web):
 
 def test_sistem_bildirimi_gunde_bir_satir_basina_ve_zilde(web):
     c, a = web
-    account(a, 'ikinciadmin', 'admin'); account(a, 'lider', 'OF:oku,kt')
+    from app import kullanicilar
+    # 2.5.0: 'sistem' bildirimleri yalnız sahip hesaplarına (testadmin sahip; ikinciadmin süperadmin = firma yöneticisi, almaz)
+    kullanicilar.guncelle(a, 'testadmin', yetki='sahip')
+    account(a, 'ikinciadmin', 'admin'); account(a, 'lider', 'OF:oku,kt'); account(a, 'sahip2', 'sahip')
     con = db.baglan(a['DB'])
     try:
         kirmizi = durum.satirlar(con, a, '', simdi=SIMDI)
@@ -324,7 +329,7 @@ def test_sistem_bildirimi_gunde_bir_satir_basina_ve_zilde(web):
         assert durum.uyari_uret(con, kirmizi, SIMDI) == 2 * n_kirmizi
         assert durum.uyari_uret(con, kirmizi, SIMDI + timedelta(hours=3)) == 0, 'aynı gün yeniden yazılmaz'
         assert durum.uyari_uret(con, kirmizi, SIMDI + timedelta(days=1)) == 2 * n_kirmizi, 'ertesi gün yeniden'
-        assert not rows(a, "SELECT 1 FROM mesaj_bildirimleri WHERE tur='sistem' AND kullanici_adi='lider'"), 'yalnız süperadminler'
+        assert not rows(a, "SELECT 1 FROM mesaj_bildirimleri WHERE tur='sistem' AND kullanici_adi IN ('lider','ikinciadmin')"), 'yalnız sahipler'
         yesil = [dict(r, renk='yesil') for r in kirmizi]
         assert durum.uyari_uret(con, yesil, SIMDI + timedelta(days=2)) == 0
     finally:
@@ -342,6 +347,8 @@ def test_sistem_bildirimi_gunde_bir_satir_basina_ve_zilde(web):
 
 def test_ana_sayfa_karti_json_ve_rol_kapilari(web):
     c, a = web
+    from app import kullanicilar
+    kullanicilar.guncelle(a, 'testadmin', yetki='sahip')  # 2.5.0: Sistem durumu kartı ve JSON yalnız sahip
     login(c)
     html = c.get('/').get_data(as_text=True)
     assert 'id="sistem-durumu"' in html and 'data-sd-kod="yedek"' in html and 'Komutu kopyala' in html
@@ -474,11 +481,10 @@ def test_ayarlar_sayfasi_sahip_duzenler_superadmin_salt_okur(web, monkeypatch):
     r = c.post('/yonetim/ayarlar', data={'csrf': csrf(c), 'ad': 'HATIRLATMA_GUN', 'islem': 'sil'})
     assert r.status_code == 302 and 'data-ayar="HATIRLATMA_GUN" data-kaynak="DB"' not in c.get('/yonetim/ayarlar').get_data(as_text=True)
     assert c.post('/yonetim/ayarlar', data={'csrf': csrf(c), 'ad': 'TELEGRAM_TOKEN', 'deger': 'x'}).status_code == 400
-    # süperadmin ama sahip değil: görür, değiştiremez (B1 'sahip' rolü gelince g.yk['sahip'] ile)
+    # 2.5.0: sahip olmayan (süperadmin = firma yöneticisi) sayfayı hiç açamaz (2.4.x'te salt okunur görürdü)
     from app import isletim
     monkeypatch.setattr(isletim, '_sahip_mi', lambda: False)
-    html = c.get('/yonetim/ayarlar').get_data(as_text=True)
-    assert 'salt okunur' in html and 'name="deger"' not in html and 'python -m app.cli ayar' in html
+    assert c.get('/yonetim/ayarlar').status_code == 403
     assert c.post('/yonetim/ayarlar', data={'csrf': csrf(c), 'ad': 'HATIRLATMA_GUN', 'deger': '5'}).status_code == 403
 
 

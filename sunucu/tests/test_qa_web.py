@@ -16,6 +16,7 @@ import pytest
 
 from app import db, kullanicilar, panel, yetki, gorsel, settings
 from tests.test_web import web, token, login, csrf, seed  # noqa: F401
+from tests.test_web import sahip_web  # noqa: F401,E402
 
 ROOT = Path(__file__).resolve().parents[1]
 XHR = {'X-Requested-With': 'XMLHttpRequest'}
@@ -273,7 +274,7 @@ def test_budama_send_file_arasinda_dosyayi_silse_500_olmaz(web, monkeypatch):
 
 
 def test_arsiv_kucuk_resmi_yarista_silinirse_yeniden_uretilir(web, monkeypatch):
-    c, a = web; login(c)
+    c, a = web; sahip_web(a); login(c)
     from PIL import Image
     kaynak = Path(a['ARSIV_KLASOR']) / 'OF' / 'a.png'; kaynak.parent.mkdir(parents=True); Image.new('RGB', (12, 12), (0, 0, 255)).save(kaynak, 'PNG')
     con = db.baglan(a['DB'])
@@ -360,7 +361,7 @@ def test_superadmin_es_anlamlisi_kabul_edilir():
         with pytest.raises(ValueError):
             yetki.kanonikle(kotu, ['OF'])
     assert yetki.coz('superadmin')['gecerli'] is False  # saklanan değer her zaman kanonik 'admin'
-    assert yetki.ozet('admin') == 'Süperadmin — tüm projeler ve yönetim'
+    assert yetki.ozet('admin') == 'Süperadmin (firma yöneticisi) — tüm projeler ve kayıtlar, proje adminleri; teknik sayfalar yok'  # 2.5.0 etiketi
 
 
 def _cli(tmp_path, *args, env=None):

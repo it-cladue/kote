@@ -5,6 +5,7 @@ import pytest
 from openpyxl import Workbook,load_workbook
 from test_web import web,login,csrf,seed
 from app import db,kullanicilar,bot_yonetim,yetki
+from test_web import sahip_web  # noqa: F401,E402
 
 
 def workbook():
@@ -29,7 +30,7 @@ def test_excel_web_check_does_not_create_evidence(web):
 
 
 def test_admin_management_and_category_persistence(web):
-    c,a=web;login(c)
+    c,a=web; sahip_web(a);login(c)
     assert c.post('/bot',data={'csrf':csrf(c),'islem':'onayla','tg_id':'12345678','ad':'user'}).status_code==200
     assert c.get('/bot/kullanici/12345678').status_code==200
     assert c.post('/bot',data={'csrf':csrf(c),'islem':'engelle','tg_id':'12345678'}).status_code==200

@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import db, katalog, kullanicilar
 from test_web import web, seed, login, csrf
+from test_web import sahip_web  # noqa: F401,E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,9 +28,12 @@ def test_menu_links_per_role_and_version(web):
     login(client)
     html = client.get('/').data.decode()
     for text in ('>Ana sayfa<', 'href="/kayitlar"', 'href="/disa-aktar"', '>Çıktı<', '>Kanıt Kontrolü<', '>Bildirimler<', '>İşlem Geçmişi<',
-                 'Yönetim', 'href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"', 'href="/bot"', 'href="/arsiv"',
+                 'Yönetim', 'href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"',
                  'data-menu-dugme', 'id="zil"', 'id="bildirim-kutu"', 'Tümünü okundu say', 'Süperadmin', 'stil.css?v=2.4.2', 'panel.js?v=2.4.2'):
         assert text in html, text
+    # 2.5.0: Bot ve Arşiv teknik sayfa; süperadmin (firma yöneticisi) menüsünde yok, sahipte "Yalnız sahip" altında.
+    for text in ('href="/bot"', 'href="/arsiv"'):
+        assert text not in html, text
     assert '<title>Ana sayfa — Kanıt Paneli</title>' in html
     assert '<title>Kayıtlar — Kanıt Paneli</title>' in client.get('/kayitlar').data.decode()
     assert 'aria-current="page"' in client.get('/denetim').data.decode()
@@ -38,7 +42,7 @@ def test_menu_links_per_role_and_version(web):
     assert 'href="/disa-aktar"' in html and '>Kayıtlar<' in html
     for text in ('href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"', 'href="/bot"', 'href="/arsiv"', 'Yönetim <span'):
         assert text not in html, text
-    assert 'kullanici-rol" data-rol="Takım lideri">Takım lideri<' in html  # 2.4.0: etiket yetkiden türetilir (OF:kt → Takım lideri)
+    assert 'kullanici-rol" data-rol="Proje admini">Proje admini<' in html  # 2.5.0: OF:kt → Proje admini (2.4.0'da Takım lideri)
 
 
 def test_beta_project_seeded_once_and_admin_choice_respected(tmp_path):
@@ -213,7 +217,7 @@ def test_home_kpis_and_recent_activity_are_permission_scoped(web):
 
 
 def test_other_pages_render_with_new_header_pattern(web):
-    client, config = web
+    client, config = web; sahip_web(config)  # 2.5.0: teknik sayfa yalnız sahibe açık
     login(client); kid = seed(config)
     conn = db.baglan(config['DB']); conn.execute("UPDATE kayitlar SET ekleyen_id='77'"); conn.execute("INSERT INTO tg_kullanicilar(id,username) VALUES('77','tester')"); conn.close()
     for url, title in [('/bildirimler', 'Bildirimler — Kanıt Paneli'), ('/denetim', 'İşlem Geçmişi — Kanıt Paneli'), ('/arsiv', 'Görsel arşivi — Kanıt Paneli'),

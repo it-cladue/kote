@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """2.4.2 — Hesap başına iki adımlı doğrulama zorunluluğu (panel_kullanicilari.iki_adim_zorunlu: NULL = politikaya göre,
 1 = zorunlu, 0 = zorunlu değil). Operatör isteği: yeni kullanıcı açılırken "2FA zorunlu" otomatik seçili olsun; zorunluluğu
-hesap başına kaldırmak isteğe bağlı ve yalnız süperadmin/sahipte (herkesinkini kaldırabilir, başka kimse kaldıramaz).
+hesap başına kaldırmak isteğe bağlı ve yalnız süperadmin/sahipte (2.5.0: sahip herkesinkini; süperadmin yalnız proje
+kullanıcılarınınkini ve kendisininkini kaldırabilir; başka kimse kaldıramaz).
 Kapsam: geçiş (eski şema), etkin zorunluluk (hesap ayarı politikadan önce), Yeni kullanıcı formu (kutu varsayılan işaretli →
 1, ilk girişte kurulum ister; işaretsiz → 0), hesap başına zorunluluk formu üç durum + denetim + izinler, Kullanıcılar sayfası
 etiketleri ve 'Henüz kurmayan',
@@ -259,6 +260,9 @@ def test_kurulu_hesapta_zorunlu_degil_2fa_kapatmaz(web, saat):
 
 
 def test_superadmin_ve_sahip_herkesinkini_kaldirir(web, saat):
+    """2.5.0 ile değişti: süperadmin (firma yöneticisi) zorunluluğu yalnız düzenleyebildiği hesaplarda (proje kullanıcıları)
+    ve kendi hesabında değiştirir; başka süperadmin ve sahip hesaplarında 403 alır ve satırda form görünmez. Sahip her
+    hesapta değiştirir (2.4.2'deki "süperadmin herkesinkini kaldırır" kuralı sahip için aynen geçerli)."""
     c, a = web
     hesap(a, 'ikinci', 'admin'); hesap(a, 'sahip2', 'sahip'); hesap(a, 'okur', 'OF:oku')
     # testadmin süperadmin (sahip değil); kendi zorunluluğunu da kaldırabildiğini görmek için önce 2FA'yı kurar
@@ -266,23 +270,32 @@ def test_superadmin_ve_sahip_herkesinkini_kaldirir(web, saat):
     for ad in ('testadmin', 'ikinci', 'sahip2', 'okur'):
         kullanicilar.guncelle(a, ad, iki_adim_zorunlu=1)
     html = c.get('/yonetim/kullanicilar').data.decode()
-    # sahip ve diğer süperadmin satırları başka türlü düzenlenemez, ama zorunluluk formu her satırda var
-    for ad in ('testadmin', 'ikinci', 'sahip2', 'okur'):
+    # zorunluluk formu: kendi satırı ve proje kullanıcısı satırında var; diğer süperadmin ve sahip satırında yok
+    for ad in ('testadmin', 'okur'):
         assert 'name="islem" value="iki_adim_zorunlu"' in satir_formu(html, ad), ad
-    assert 'yalnız <b>sahip</b> düzenleyebilir' in satir_formu(html, 'sahip2')
-    # düzenlenemeyen satırda not, zorunluluk formunun aşağıda olduğunu söyler ve Kapat düğmesi formun altındadır
-    sahip_satiri = satir_formu(html, 'sahip2')
-    assert 'zorunluluğu aşağıdan değiştirilebilir' in sahip_satiri
-    assert sahip_satiri.index('name="islem" value="iki_adim_zorunlu"') < sahip_satiri.index('>Kapat</button>')
-    for ad in ('ikinci', 'sahip2', 'okur', 'testadmin'):  # başka süperadmin, sahip, proje kullanıcısı, kendisi
+    for ad in ('ikinci', 'sahip2'):
+        satir = satir_formu(html, ad)
+        assert 'name="islem" value="iki_adim_zorunlu"' not in satir, ad
+        assert 'yalnız <b>sahip</b> düzenleyebilir' in satir and 'iki adımlı doğrulama zorunluluğu)' in satir, ad
+        assert 'zorunluluğu aşağıdan değiştirilebilir' not in satir and '>Kapat</button>' in satir, ad
+    for ad in ('ikinci', 'sahip2'):  # başka süperadmin, sahip: 403, değer değişmez
+        r = zorunluluk(c, a, ad, '0')
+        assert r.status_code == 403 and 'yalnız sahip' in r.data.decode(), ad
+        assert kullanicilar.bul(a, ad)['iki_adim_zorunlu'] == 1, ad
+    for ad in ('okur', 'testadmin'):  # proje kullanıcısı, kendisi
         assert zorunluluk(c, a, ad, '0').status_code == 302, ad
         assert kullanicilar.bul(a, ad)['iki_adim_zorunlu'] == 0, ad
-    assert satirlar(a, "SELECT kullanici,aciklama FROM denetim WHERE islem='kullanici_guncelle' AND anahtar='sahip2' ORDER BY id")[-1] == \
+    assert satirlar(a, "SELECT kullanici,aciklama FROM denetim WHERE islem='kullanici_guncelle' AND anahtar='okur' ORDER BY id")[-1] == \
         {'kullanici': 'testadmin', 'aciklama': '2FA zorunluluğu: zorunlu → zorunlu değil'}
     assert c.get('/kayitlar').status_code == 200  # kendi zorunluluğunu kaldırınca oturumda kalır
     cikis(c)
-    # Sahip: süperadmin(ler)in ve kendi hesabının zorunluluğu
+    # Sahip: süperadmin(ler)in, sahibin ve kendi hesabının zorunluluğu (sahip2'nin zorunluluğunu süperadmin kaldıramadı;
+    # kurulum kilidine takılmadan giriş yapsın diye burada doğrudan kaldırılır)
+    kullanicilar.guncelle(a, 'sahip2', iki_adim_zorunlu=0)
     login(c, 'sahip2')
+    html = c.get('/yonetim/kullanicilar').data.decode()
+    for ad in ('testadmin', 'ikinci', 'sahip2', 'okur'):
+        assert 'name="islem" value="iki_adim_zorunlu"' in satir_formu(html, ad), ad
     for ad in ('ikinci', 'testadmin', 'sahip2'):
         assert zorunluluk(c, a, ad, '1').status_code == 302 or ad == 'sahip2', ad
     # sahip2 kendini zorunlu yaptı ve kurmamış: bir sonraki istekte kurulum sayfası; kaldırmak için önce kurar
@@ -395,7 +408,7 @@ def test_cli_2fa_zorunlu_ve_durum_sutunu(web, monkeypatch, capsys):
 def test_ayar_yardim_metni_ve_api_saglik_etkilenmez(web):
     c, a = web
     yardim = ayarlar.SOZLUK['IKI_ADIM_ZORUNLU'].yardim
-    assert '"Politikaya göre"' in yardim and 'varsayılan olarak zorunludur' in yardim and 'yalnız süperadmin ve sahibe açıktır' in yardim
+    assert '"Politikaya göre"' in yardim and 'varsayılan olarak zorunludur' in yardim and 'yalnız süperadmin (firma yöneticisi; kendi düzenleyebildiği hesaplarda) ve sahibe açıktır' in yardim  # 2.5.0 metni
     assert 'bu ayardan önce gelir' in yardim
     ayar(a, 'IKI_ADIM_ZORUNLU', 'hepsi')
     kullanicilar.guncelle(a, 'testadmin', iki_adim_zorunlu=1)

@@ -2,7 +2,7 @@
 {% block baslik %}Proje ve kategoriler — Kanıt Paneli{% endblock %}
 {% block icerik %}
 <div class="katalog-sayfa">
-<section class="sayfa-baslik"><div><p class="ust-etiket">Süperadmin yönetimi</p><h1>Projeler ve kategoriler</h1><p>Değişiklikler yeni seçimler için hemen geçerli olur. Kodlar kalıcıdır; eski kayıtlar ve devam eden soru akışları korunur.</p></div><div class="baslik-eylemler"><a class="btn birincil" href="#yeni-proje">Yeni proje</a><a class="btn" href="#yeni-kategori">Yeni kategori</a><a class="btn" href="{{ url_for('kategori_temizligi') }}">Kategori temizliği</a><a class="btn" href="{{ url_for('yonetim_kullanicilar') }}">Kullanıcı yetkileri</a></div></section>
+<section class="sayfa-baslik"><div><p class="ust-etiket">Firma yönetimi (süperadmin)</p><h1>Projeler ve kategoriler</h1><p>Değişiklikler yeni seçimler için hemen geçerli olur. Kodlar kalıcıdır; eski kayıtlar ve devam eden soru akışları korunur.</p></div><div class="baslik-eylemler"><a class="btn birincil" href="#yeni-proje">Yeni proje</a><a class="btn" href="#yeni-kategori">Yeni kategori</a><a class="btn" href="{{ url_for('kategori_temizligi') }}">Kategori temizliği</a><a class="btn" href="{{ url_for('yonetim_kullanicilar') }}">Kullanıcı yetkileri</a></div></section>
 {% if mesaj %}<div class="hata" role="alert">{{ mesaj }}</div>{% endif %}
 
 {% macro kategori_form(kategori,yeni=False) -%}

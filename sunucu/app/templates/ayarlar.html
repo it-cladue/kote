@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='isletim.css', v=SURUM) }}">{% endblock %}
 {% block icerik %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">{{ 'Sahip' if duzenleyebilir else 'Süperadmin — salt okunur' }}</p><h1>Çalışma ayarları</h1>
+  <div><p class="ust-etiket">{{ 'Yalnız sahip' if duzenleyebilir else 'Salt okunur' }}</p><h1>Çalışma ayarları</h1>
   <p>Hatırlatma, bildirim, görünürlük, API ve görsel ayarları. Burada kaydedilen değer <b>.env</b> dosyasındakinin önüne geçer ve yeniden başlatma gerekmeden bir sonraki istekte / iş turunda geçerli olur. Gizli anahtarlar ve parolalar burada yoktur; onlar yalnız sunucudaki .env dosyasındadır.</p></div>
   <div class="baslik-eylemler"><a class="btn" href="{{ url_for('ana', _anchor='sistem-durumu') }}">Sistem durumu</a><a class="btn" href="{{ url_for('isletim.yedekler') }}">Yedekler</a></div>
 </section>

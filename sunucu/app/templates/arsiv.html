@@ -2,7 +2,7 @@
 {% block baslik %}Görsel arşivi — Kanıt Paneli{% endblock %}
 {% block icerik %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Süperadmin</p><h1>Telegram görsel arşivi</h1><p>Sunucuya taşıdığınız <code>telegram_gorseller</code> klasörü burada listelenir. İndeks veya dosya kimliğiyle kesin eşleşmeyen görseller tahmin edilmez; bir kayıt numarası girerek kendiniz ilişkilendirebilirsiniz.</p></div>
+  <div><p class="ust-etiket">Yalnız sahip</p><h1>Telegram görsel arşivi</h1><p>Sunucuya taşıdığınız <code>telegram_gorseller</code> klasörü burada listelenir. İndeks veya dosya kimliğiyle kesin eşleşmeyen görseller tahmin edilmez; bir kayıt numarası girerek kendiniz ilişkilendirebilirsiniz.</p></div>
   <div class="baslik-eylemler"><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="tara"><button class="btn birincil">Klasörü tara / indeksi yenile</button></form></div>
 </section>
 <form method="get" class="filtre filtre-kapsamli" aria-label="Arşiv filtreleri">

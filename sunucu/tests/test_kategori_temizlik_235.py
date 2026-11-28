@@ -15,6 +15,7 @@ import pytest
 
 from app import api_anahtarlari as aa, db, katalog, kategori_temizlik as kt, kullanicilar
 from tests.test_web import web, login, csrf  # noqa: F401
+from tests.test_web import sahip_web  # noqa: F401,E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -135,7 +136,7 @@ def test_gruplama_uretim_benzeri_33_deger(web):
 
 
 def test_sayfa_yonetici_icin_gruplari_ve_derin_baglantilari_gosterir(web):
-    c, a = web
+    c, a = web; sahip_web(a)  # 2.5.0: teknik sayfa yalnız sahibe açık
     tohumla(a)
     login(c)
     r = c.get('/yonetim/katalog/kategori-temizligi')

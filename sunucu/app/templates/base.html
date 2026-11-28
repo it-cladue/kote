@@ -24,6 +24,7 @@
 </header>
 {% elif k %}
 {% set ep = request.endpoint or '' %}
+{# 2.5.0: Kişiler (Takım C) ve Düzeltme talepleri (Takım B) sayfalarının uç adları da bu listeye eklenmeli. #}
 {% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar') %}
 <header class="ust" id="ust-menu" data-ana-menu>
   <a class="marka" href="{{ url_for('ana') }}" aria-label="Kanıt Paneli ana sayfa"><span class="marka-isaret" aria-hidden="true">K</span>Kanıt <span>Paneli</span></a>
@@ -39,18 +40,26 @@
     <div class="yonetim-menu">
       <button type="button" class="menu-baglanti {{ 'aktif' if yonetim_aktif }}" data-acilir="yonetim-acilir" aria-expanded="false" aria-controls="yonetim-acilir" aria-haspopup="true">Yönetim <span aria-hidden="true">▾</span></button>
       <div id="yonetim-acilir" class="yonetim-acilir" hidden>
-        <small>{{ 'Sahip' if yk.sahip else 'Süperadmin' }}</small>
+        {# 2.5.0: iki başlık. "Firma": süperadmin (firma yöneticisi) ve sahip. "Yalnız sahip": teknik yüzey (yetki.teknik_mi). #}
+        <small class="yonetim-rol" data-yonetim-rol>{{ rol_alt_adi }}</small>
+        <div class="yonetim-grup" data-yonetim-grup="firma" role="group" aria-label="Firma">
+        <small class="yonetim-grup-baslik">Firma</small>
         <a href="{{ url_for('katalog_yonetim') }}" class="{{ 'aktif' if ep in ('katalog_yonetim','kategori_temizligi') }}">Proje / Kategoriler</a>
         <a href="{{ url_for('yonetim_kullanicilar') }}" class="{{ 'aktif' if ep == 'yonetim_kullanicilar' }}">Kullanıcılar</a>
+        {# KOORDİNATÖR / Takım C: "Kişiler" (/kisiler, Telegram kişileri) bağlantısı buraya gelir. #}
+        {# KOORDİNATÖR / Takım B: "Düzeltme talepleri" (/talepler) bağlantısı buraya gelir. #}
+        </div>
+        {% if teknik %}
+        <div class="yonetim-grup" data-yonetim-grup="sahip" role="group" aria-label="Yalnız sahip">
+        <small class="yonetim-grup-baslik">Yalnız sahip</small>
         <a href="{{ url_for('bot_sayfasi') }}" class="{{ 'aktif' if ep in ('bot_sayfasi','bot_kullanici_detay') }}">Bot</a>
         <a href="{{ url_for('arsiv') }}" class="{{ 'aktif' if ep == 'arsiv' }}">Arşiv</a>
-        {# 2.4.0 (işletim): yedek listesi ve çalışma ayarları; ayarları yalnız sahip değiştirir, süperadmin okur #}
         <a href="{{ url_for('isletim.yedekler') }}" class="{{ 'aktif' if ep == 'isletim.yedekler' }}">Yedekler</a>
         <a href="{{ url_for('isletim.ayarlar') }}" class="{{ 'aktif' if ep == 'isletim.ayarlar' }}">Çalışma ayarları</a>
-        {% if yk.sahip %}{# 2.4.0: API anahtarları ve erişim sınırı yalnız sahibe görünür #}
-        <small>Yalnız sahip</small>
         <a href="{{ url_for('yonetim_api_anahtarlari') }}" class="{{ 'aktif' if ep == 'yonetim_api_anahtarlari' }}">API anahtarları</a>
         <a href="{{ url_for('yonetim_erisim') }}" class="{{ 'aktif' if ep == 'yonetim_erisim' }}">Erişim sınırı</a>
+        {# KOORDİNATÖR / Takım E: "Veri aktarımı" (/yonetim/veri-aktarimi) bağlantısı buraya gelir. #}
+        </div>
         {% endif %}
       </div>
     </div>

@@ -49,7 +49,7 @@ async function ekran(page, ad) { await page.screenshot({ path: path.join(EKRAN, 
     dogrula(await page.isHidden(form + ' [data-onay-alani]'), 'onay alanı başta gizli');
     await page.check(form + ' input[name="rol"][value="superadmin"]');
     dogrula(await page.isVisible(form + ' [data-onay-alani]'), 'onay alanı açıldı');
-    dogrula((await page.textContent(form + ' [data-onay-neden]')).includes('Proje kullanıcısı → Süperadmin'), 'gerekçe metni');
+    dogrula((await page.textContent(form + ' [data-onay-neden]')).includes('Proje admini → Süperadmin'), 'gerekçe metni (2.5.0 etiketi)');
     await ekran(page, '02-kullanicilar-onay-alani');
     await page.click(form + ' button.birincil');
     await page.waitForTimeout(300);

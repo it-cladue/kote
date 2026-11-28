@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import db, kullanicilar  # noqa: E402
 from test_web import web, seed, login, csrf  # noqa: E402,F401
+from test_web import sahip_web  # noqa: F401,E402
 
 ROOT = Path(__file__).resolve().parents[1]
 GID = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
@@ -46,7 +47,7 @@ def template(name):
 
 # ---------------------------------------------------------------- 13: olmayan kayıt 404, arşiv satır içi mesaj
 def test_missing_record_is_404_everywhere_and_archive_link_reports_inline(web):
-    c, a = web; login(c)
+    c, a = web; sahip_web(a); login(c)
     for url in ('/kayit/424242', '/gorsel/424242', '/kucuk/424242'):
         r = c.get(url, headers={'X-Requested-With': 'XMLHttpRequest'}); assert r.status_code == 404, url  # fetch() çağrısı: JSON
         assert 'bulunamadı' in r.json['hata']
@@ -73,7 +74,7 @@ def test_missing_record_is_404_everywhere_and_archive_link_reports_inline(web):
 
 # ---------------------------------------------------------------- 19: "zaten görsel var" açıklaması + Değiştir onayı
 def test_archive_link_existing_image_explains_and_replace_checkbox_works(web):
-    c, a = web; login(c); kid = seed(a)
+    c, a = web; sahip_web(a); login(c); kid = seed(a)
     arsiv = Path(a['ARSIV_KLASOR']) / 'IMG_2.jpg'; png(arsiv, color=(9, 9, 9))
     con = db.baglan(a['DB'])
     with db.transaction(con):

@@ -11,24 +11,24 @@
   {% set parsed = values.parsed_yetkiler|default({}) %}{% set secili_projeler = parsed.get('projeler',[]) %}{% set eylemler = parsed.get('eylemler',{}) %}
   <fieldset class="yetki-alanlari"><legend>Rol ve proje kapsamı</legend>
     <div class="rol-secimi">
-      <label class="satir-label"><input type="radio" name="rol" value="admin" {{ 'checked' if parsed.get('rol','admin') != 'superadmin' }}> <span><b>Admin</b><small>Yalnız seçili projelerde, seçili işlemleri yapar</small></span></label>
-      <label class="satir-label"><input type="radio" name="rol" value="superadmin" {{ 'checked' if parsed.get('rol','') == 'superadmin' }} {{ 'disabled' if not sahip_yetkili }}> <span><b>Süperadmin</b><small>Tüm projeler ve yönetim ekranları (API anahtarları ve erişim sınırı hariç){% if not sahip_yetkili %} · yalnız sahip atayabilir{% endif %}</small></span></label>
-      <label class="satir-label"><input type="radio" name="rol" value="sahip" {{ 'checked' if parsed.get('rol','') == 'sahip' }} {{ 'disabled' if not sahip_yetkili }}> <span><b>Sahip</b><small>Her şey: süperadminleri, API anahtarlarını ve erişim sınırını yönetir{% if not sahip_yetkili %} · yalnız sahip atayabilir{% endif %}</small></span></label>
+      <label class="satir-label"><input type="radio" name="rol" value="admin" {{ 'checked' if parsed.get('rol','admin') != 'superadmin' }}> <span><b>Proje admini</b><small>Firma çalışanı: yalnız seçili projelerde, seçili işlemleri yapar. Onay hakkı verilirse <i>Proje admini</i>, yalnız düzenleme verilirse <i>Düzenleyici</i>, hiçbiri verilmezse <i>Görüntüleyici</i> görünür.</small></span></label>
+      <label class="satir-label"><input type="radio" name="rol" value="superadmin" {{ 'checked' if parsed.get('rol','') == 'superadmin' }} {{ 'disabled' if not sahip_yetkili }}> <span><b>Süperadmin</b><small>Firma yöneticisi: bütün projeler ve kayıtlar, proje adminleri, proje/kategori kataloğu. Teknik sayfaları (Bot, Arşiv, Yedekler, ayarlar, IP verileri) görmez{% if not sahip_yetkili %} · yalnız sahip atayabilir{% endif %}</small></span></label>
+      <label class="satir-label"><input type="radio" name="rol" value="sahip" {{ 'checked' if parsed.get('rol','') == 'sahip' }} {{ 'disabled' if not sahip_yetkili }}> <span><b>Sahip</b><small>Sistem sahibi (teknik): her şey; teknik sayfalar, süperadminler, API anahtarları ve erişim sınırı. Firmaya verilmez{% if not sahip_yetkili %} · yalnız sahip atayabilir{% endif %}</small></span></label>
     </div>
     <div class="yetki-projeleri">{% for p in tum_projeler %}<div class="yetki-proje" style="--renk:{{ renk(p) }}"><label><input type="checkbox" name="projeler" value="{{ p }}" {{ 'checked' if p in secili_projeler }}> <span class="rozet" style="background:{{ renk(p) }};color:{{ metin_rengi(renk(p)) }}">{{ p }}</span></label><div class="eylem-secimleri">{% for code,label in [('kt','Onay / yorum'),('duzenle','Düzenleme'),('sil','Silme') ] %}<label><input type="checkbox" name="eylemler_{{ p }}" value="{{ code }}" {{ 'checked' if code in eylemler.get(p,[]) }}> {{ label }}</label>{% endfor %}</div></div>{% endfor %}</div>
-    <p class="yardim-metni">Seçili her projede okuma ve görsel görüntüleme temel olarak verilir. Admin için en az bir proje seçin; süperadmin ve sahip için proje seçimi gerekmez. Süperadmin/sahip rolüne geçiş ve bu rollerden çıkış yazılı onay ister.</p>
+    <p class="yardim-metni">Seçili her projede okuma ve görsel görüntüleme temel olarak verilir. Proje admini için en az bir proje seçin; süperadmin ve sahip için proje seçimi gerekmez. Süperadmin/sahip rolüne geçiş ve bu rollerden çıkış yazılı onay ister.</p>
   </fieldset>
 {%- endmacro %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Erişim yönetimi</p><h1>Panel kullanıcıları</h1><p>Hesapları, rollerini ve proje kapsamlarını buradan yönetin. Yeni hesaplar varsayılan olarak admin rolündedir; proje kapsamı açıkça seçilir.{% if not ben_sahip %} Süperadmin ve sahip hesaplarını yalnız sahip düzenler.{% endif %}</p></div>
+  <div><p class="ust-etiket">Erişim yönetimi</p><h1>Panel kullanıcıları</h1><p>Hesapları, rollerini ve proje kapsamlarını buradan yönetin. Yeni hesaplar varsayılan olarak proje admini (proje kullanıcısı) rolündedir; proje kapsamı açıkça seçilir.{% if not ben_sahip %} Süperadmin (firma yöneticisi) ve sahip (sistem sahibi) hesaplarını yalnız sahip düzenler.{% endif %}</p></div>
   <div class="baslik-eylemler"><a class="btn birincil" href="#yeni-kullanici">Yeni kullanıcı ekle</a></div>
 </section>
 {% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="{{ 'alert' if mesaj.startswith('Hata') else 'status' }}" id="kullanici-mesaj">{{ mesaj }}</div>{% endif %}
-{% if not sahip_var %}
+{% if sahip_ata_acik %}{# 2.5.0: süperadmine yalnız hiç sahip olmamış kurulumda (ilk kurulum) görünür #}
 <section class="kart sahip-kart" id="sahip-ata" aria-labelledby="sahip-ata-baslik">
   <p class="ust-etiket">Bir kez yapılır</p>
   <h2 id="sahip-ata-baslik">Sahip hesabını belirleyin</h2>
-  <p>2.4.0 ile süperadminin üstünde <b>Sahip</b> rolü geldi. API anahtarları, erişim (IP) sınırı ve süperadmin hesapları yalnız sahibe açıktır. Şu an etkin bir sahip yok; aşağıdan <b>tek bir</b> hesabı (kendiniz dahil) sahip yapın. Bundan sonra yeni sahip/süperadmin atamasını yalnız sahip yapar.</p>
+  <p><b>Sahip</b> sistem sahibidir (teknik; genellikle kurulumu yapan kişi). Teknik sayfalar, API anahtarları, erişim (IP) sınırı ve süperadmin hesapları yalnız sahibe açıktır; firma yöneticisi (süperadmin) sahip yapılmaz. Şu an etkin bir sahip yok; aşağıdan <b>tek bir</b> hesabı (kendiniz dahil) sahip yapın. Bundan sonra yeni sahip/süperadmin atamasını yalnız sahip yapar.</p>
   <form method="post" autocomplete="off" class="form-iki" data-sahip-ata>
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="sahip_ata">
     <label>Sahip olacak hesap<select name="ad" data-onay-kaynak>{% for u in sahip_adaylari %}<option value="{{ u.kullanici_adi }}" {{ 'selected' if u.kullanici_adi == k.kullanici_adi }}>{{ u.kullanici_adi }}{% if u.ad and u.ad != u.kullanici_adi %} ({{ u.ad }}){% endif %} · {{ u.rol_adi }}</option>{% endfor %}</select></label>
@@ -52,14 +52,14 @@
   {% set p = u.parsed_yetkiler %}
   <tr class="{{ 'soluk' if not u.aktif }}" id="kullanici-{{ u.kullanici_adi }}">
     <td><div class="kullanici-satir-ad"><b>{{ u.ad or u.kullanici_adi }}</b><small>{{ u.kullanici_adi }}</small><button type="button" class="btn kucuk yalniz-telefon" data-ac="duzenle-{{ u.kullanici_adi }}" aria-expanded="false" aria-controls="duzenle-{{ u.kullanici_adi }}">Düzenle</button></div></td>
-    <td>{% if p.rol == 'sahip' %}<span class="durum-etiket aktif tek-satir">Sahip</span><small class="kapsam-notu">her şey · API anahtarları · erişim sınırı</small>{% elif p.rol == 'superadmin' %}<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">tüm projeler</small>{% else %}<div class="kapsam-listesi">{% for proje in p.projeler %}<span class="rozet" style="background:{{ renk(proje) }};color:{{ metin_rengi(renk(proje)) }}" title="{{ proje }}: {{ kapsam_ozeti(p.eylemler.get(proje,[])) }}">{{ proje }}</span>{% else %}<small>Proje yetkisi yok</small>{% endfor %}{% if p.projeler %}<small>{% for proje in p.projeler %}{{ proje }}: {{ kapsam_ozeti(p.eylemler.get(proje,[])) }}{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}</div>{% endif %}</td>
+    <td>{% if p.rol == 'sahip' %}<span class="durum-etiket aktif tek-satir">Sahip</span><small class="kapsam-notu">sistem sahibi (teknik) · her şey</small>{% elif p.rol == 'superadmin' %}<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">firma yöneticisi · tüm projeler</small>{% else %}<div class="kapsam-listesi">{% for proje in p.projeler %}<span class="rozet" style="background:{{ renk(proje) }};color:{{ metin_rengi(renk(proje)) }}" title="{{ proje }}: {{ kapsam_ozeti(p.eylemler.get(proje,[])) }}">{{ proje }}</span>{% else %}<small>Proje yetkisi yok</small>{% endfor %}{% if p.projeler %}<small>{% for proje in p.projeler %}{{ proje }}: {{ kapsam_ozeti(p.eylemler.get(proje,[])) }}{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}</div>{% endif %}</td>
     <td>{% if u.aktif %}<span class="durum-etiket aktif">Aktif</span>{% else %}<span class="durum-etiket pasif">Pasif</span>{% endif %}{% if u.sifre_degistir %}<br><small>İlk girişte şifre değiştirecek</small>{% endif %}{% if u.kilit_bitis and u.kilit_bitis > simdi() %}<br><small class="flash-hata">Kilitli: {{ u.kilit_bitis[11:16] }} kadar · Düzenle → "Değişiklikleri kaydet" kilidi hemen açar</small>{% endif %}{% if u.son_giris %}<br><small>Son giriş: {{ u.son_giris }}</small>{% endif %}<span class="iki-adim-telefon" data-iki-adim-telefon="{{ u.iki_adim }}">2FA: {% if u.iki_adim == 'acik' %}<span class="durum-etiket aktif">açık</span>{% elif u.iki_adim == 'zorunlu_bekliyor' %}<span class="durum-etiket uyari-etiket">zorunlu, bekliyor</span>{% else %}<span class="durum-etiket notr">yok</span>{% endif %}{% if u.iki_adim_hesap != 'politika' %}<small class="iki-adim-hesap telefon" data-iki-adim-hesap="{{ u.iki_adim_hesap }}">hesap ayarı: {{ 'zorunlu' if u.iki_adim_hesap == 'zorunlu' else 'zorunlu değil' }}</small>{% else %}<span hidden data-iki-adim-hesap="politika"></span>{% endif %}</span></td>
     <td class="iki-adim-hucre" data-iki-adim="{{ u.iki_adim }}">{% if u.iki_adim == 'acik' %}<span class="durum-etiket aktif">açık</span>{% if u.iki_adim_cihaz %}<small>{{ u.iki_adim_cihaz }} güvenilen cihaz</small>{% endif %}{% elif u.iki_adim == 'zorunlu_bekliyor' %}<span class="durum-etiket uyari-etiket">zorunlu, bekliyor</span><small>kurulumu yapmadı</small>{% else %}<span class="durum-etiket notr">yok</span>{% endif %}{% if u.iki_adim_hesap != 'politika' %}<small class="iki-adim-hesap" data-iki-adim-hesap="{{ u.iki_adim_hesap }}">hesap ayarı: {{ 'zorunlu' if u.iki_adim_hesap == 'zorunlu' else 'zorunlu değil' }}</small>{% else %}<span hidden data-iki-adim-hesap="politika"></span>{% endif %}</td>
     <td class="islem-hucre"><button type="button" class="btn kucuk" data-ac="duzenle-{{ u.kullanici_adi }}" aria-expanded="false" aria-controls="duzenle-{{ u.kullanici_adi }}">Düzenle</button></td>
   </tr>
   <tr id="duzenle-{{ u.kullanici_adi }}" hidden><td colspan="5">
     {% if not u.duzenlenebilir %}
-    <p class="salt-okunur-not bilgi">{{ u.rol_adi }} hesabını yalnız <b>sahip</b> düzenleyebilir (rol, şifre, pasife alma); iki adımlı doğrulama zorunluluğu aşağıdan değiştirilebilir. Kendi şifrenizi üst menüdeki "Şifre" bağlantısından değiştirirsiniz.</p>
+    <p class="salt-okunur-not bilgi">{{ u.rol_adi }} ({{ u.rol_aciklama }}) hesabını yalnız <b>sahip</b> düzenleyebilir (rol, şifre, pasife alma{{ '' if u.iki_adim_duzenlenebilir else ', iki adımlı doğrulama zorunluluğu' }}){% if u.iki_adim_duzenlenebilir %}; iki adımlı doğrulama zorunluluğu aşağıdan değiştirilebilir{% endif %}. Kendi şifrenizi üst menüdeki "Şifre" bağlantısından değiştirirsiniz.</p>
     {% else %}
     <form method="post" autocomplete="off" class="kullanici-duzenle-govde" aria-label="{{ u.kullanici_adi }} hesabını düzenle" data-kullanici-form data-hedef="{{ u.kullanici_adi }}" data-eski-rol="{{ p.rol }}" data-eski-aktif="{{ 1 if u.aktif else 0 }}">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="guncelle"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
@@ -91,15 +91,17 @@
     {% endif %}
     <form method="post" class="form-eylemler" data-onay="{{ u.kullanici_adi }} için geçici şifre üretilsin mi? Eski şifre geçersiz olur."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="sifre"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}"><button class="btn kucuk">Geçici şifre üret</button><small>Üretilen şifre bir kez ekranda gösterilir; kullanıcı ilk girişte değiştirir.</small></form>
     {% endif %}
-    {# 2.4.2: hesap başına 2FA zorunluluğu; bu sayfayı gören her süperadmin/sahip HER satırda (kendi, diğer süperadmin, sahip) değiştirebilir. #}
+    {# 2.4.2: hesap başına 2FA zorunluluğu. 2.5.0: sahip her satırda; süperadmin yalnız proje kullanıcılarında ve kendi satırında. #}
+    {% if u.iki_adim_duzenlenebilir %}
     <form method="post" class="form-eylemler iki-adim-zorunluluk" data-iki-adim-zorunluluk="{{ u.kullanici_adi }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iki_adim_zorunlu"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
-      <label>İki adımlı doğrulama zorunluluğu <small>(hesap ayarı politikadan önce gelir; kurulu 2FA kapanmaz; yalnız süperadmin ve sahip değiştirir)</small>
+      <label>İki adımlı doğrulama zorunluluğu <small>(hesap ayarı politikadan önce gelir; kurulu 2FA kapanmaz; sahip her hesapta, süperadmin yalnız proje kullanıcılarında ve kendisinde değiştirir)</small>
         <select name="iki_adim_zorunlu" data-iki-adim-zorunlu-sec>
           <option value="1" {{ 'selected' if u.iki_adim_hesap == 'zorunlu' }}>Zorunlu</option>
           <option value="0" {{ 'selected' if u.iki_adim_hesap == 'degil' }}>Zorunlu değil</option>
           <option value="politika" {{ 'selected' if u.iki_adim_hesap == 'politika' }}>Politikaya göre (şu an: {{ iki_adim_politika_adi }})</option>
         </select></label>
       <button class="btn kucuk">Zorunluluğu kaydet</button></form>
+    {% endif %}
     {% if not u.duzenlenebilir %}<div class="form-eylemler"><button type="button" class="btn" data-ac="duzenle-{{ u.kullanici_adi }}">Kapat</button></div>{% endif %}
   </td></tr>
   {% else %}<tr><td colspan="5"><div class="bos-tablo">Henüz kullanıcı yok.</div></td></tr>{% endfor %}
@@ -130,7 +132,7 @@
 <script nonce="{{ csp_nonce }}">
 /* 2.4.0: tehlikeli değişiklikte onay alanını göster (sunucu da aynı kuralı doğrular; bu yalnız kolaylık). */
 (function(){
-  var adlar={admin:'Proje kullanıcısı',superadmin:'Süperadmin',sahip:'Sahip'};
+  var adlar={admin:'Proje admini',superadmin:'Süperadmin',sahip:'Sahip'};
   function gerekce(f){
     var secili=f.querySelector('input[name="rol"]:checked');var yeni=secili?secili.value:'admin';var eski=f.getAttribute('data-eski-rol')||'admin';
     if(yeni!==eski)return 'Rol değişikliği: '+adlar[eski]+' → '+adlar[yeni];

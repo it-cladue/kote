@@ -4,7 +4,7 @@
 {% block icerik %}
 <div class="kt-sayfa">
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Süperadmin yönetimi</p><h1>Kategori temizliği</h1>
+  <div><p class="ust-etiket">Firma yönetimi (süperadmin)</p><h1>Kategori temizliği</h1>
   <p>Kayıtlarda yazılmış bütün kategori değerleri aşağıda. Aynı kategorinin farklı yazımlarını (büyük/küçük harf, baştaki/sondaki boşluk) tek satırda görürsünüz. Her satır için <b>Şuna dönüştür</b> seçin, önce <b>Önizle</b>, sonra <b>Uygula</b>. Önizleme hiçbir şeyi değiştirmez.</p></div>
   <div class="baslik-eylemler">{{ yedek_dugmesi(url_for('kategori_temizligi'), 'Önce yedek al') }}<a class="btn" href="{{ url_for('katalog_yonetim') }}">Projeler ve kategoriler</a><a class="btn" href="{{ url_for('denetim', islem='kategori_birlestir') }}">İşlem geçmişi</a></div>
 </section>
@@ -31,7 +31,7 @@
   <form method="post" class="kt-uygula" data-onay="{{ onizleme.toplam_degisecek }} kaydın kategorisi değiştirilecek. Geri almanın tek yolu yedekten geri yüklemektir. Devam edilsin mi?">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="uygula"><input type="hidden" name="damga" value="{{ onizleme.damga }}">
     {% for k in onizleme.kalemler %}<input type="hidden" name="g" value="{{ k.anahtar }}"><input type="hidden" name="h" value="{{ k.hedef_kod or BOS_HEDEF }}">{% endfor %}
-    <p class="kucukyazi">Uygulamadan önce sunucuda <code>sudo /usr/local/sbin/kanit-yedek.sh</code> ile yedek alın ve çıktıdaki <code>YEDEK_DOGRULANDI: panel-…db.gz</code> dosya adını not edin (ya da önizlemeden önce sayfanın üstündeki <i>Önce yedek al</i> düğmesini kullanın; panel yedeği de <code>--geri-yukle</code> ile açılır). Önizlemeden sonra kayıtlar değişirse Uygula reddedilir ve yeniden önizleme istenir.</p>
+    {% if teknik %}<p class="kucukyazi">Uygulamadan önce sunucuda <code>sudo /usr/local/sbin/kanit-yedek.sh</code> ile yedek alın ve çıktıdaki <code>YEDEK_DOGRULANDI: panel-…db.gz</code> dosya adını not edin (ya da önizlemeden önce sayfanın üstündeki <i>Önce yedek al</i> düğmesini kullanın; panel yedeği de <code>--geri-yukle</code> ile açılır). Önizlemeden sonra kayıtlar değişirse Uygula reddedilir ve yeniden önizleme istenir.</p>{% else %}<p class="kucukyazi">Uygulamadan önce sistem sahibinden yedek almasını isteyin; temizlik yalnız yedekten geri alınır. Önizlemeden sonra kayıtlar değişirse Uygula reddedilir ve yeniden önizleme istenir.</p>{% endif %}
     <button class="btn birincil">Uygula</button> <a class="btn" href="{{ url_for('kategori_temizligi') }}">Vazgeç</a>
   </form>
   {% endif %}
@@ -72,12 +72,12 @@
   <ol class="kt-adimlar">
     <li><b>Kalacak kategorilere karar verin.</b> Ekibin gerçekten kullandığı kategoriler katalogda <i>Aktif</i> kalsın. Kullanılmayanları <a href="{{ url_for('katalog_yonetim') }}">Projeler ve kategoriler</a> sayfasında açıp <i>Aktif</i> işaretini kaldırın: bot yeni kanıt için onları sunmaz, eski kayıtlar etiketini korur.</li>
     <li><b>Yazımı düzeltmek istediğiniz adı katalogda düzeltin</b> (ör. görünen adı <code>cd</code> yerine <code>CD</code>). Bu sayfa kayıtları katalogdaki yazıma çeker.</li>
-    <li><b>Yedek alın.</b> Sunucuda <code>sudo /usr/local/sbin/kanit-yedek.sh</code> çalıştırın ve çıktıdaki <code>YEDEK_DOGRULANDI: panel-YYYYMMDD.db.gz</code> satırındaki dosya adını not edin. Daha kolayı: sayfanın üstündeki <i>Önce yedek al</i> düğmesi; dosya adı ve geri yükleme komutu üstte yazar (tüm yedekler: <a href="{{ url_for('isletim.yedekler') }}">Yedekler</a>).</li>
+    {% if teknik %}<li><b>Yedek alın.</b> Sunucuda <code>sudo /usr/local/sbin/kanit-yedek.sh</code> çalıştırın ve çıktıdaki <code>YEDEK_DOGRULANDI: panel-YYYYMMDD.db.gz</code> satırındaki dosya adını not edin. Daha kolayı: sayfanın üstündeki <i>Önce yedek al</i> düğmesi; dosya adı ve geri yükleme komutu üstte yazar (tüm yedekler: <a href="{{ url_for('isletim.yedekler') }}">Yedekler</a>).</li>{% else %}<li><b>Sistem sahibinden yedek almasını isteyin.</b> Temizlik geri alınamaz; geri dönüş yalnız yedekten, sistem sahibi tarafından yapılır. Yedek alındı haberini almadan uygulamayın.</li>{% endif %}
     <li><b>Her tuhaf değer için "Şuna dönüştür" seçin</b> (ör. <code>30 GÜN</code> → <code>30gün</code>, <code>BTAGSIZ</code> → <code>btagsz</code>). Bir değerin kategorisi olmamalıysa <i>(boş) yap</i>. Emin değilseniz <i>— değiştirme —</i> bırakın.</li>
     <li><b>Önizle</b>: kaç kaydın değişeceğini görün. Sonra <b>Uygula</b>.</li>
-    <li><b>Geri almak</b> gerekirse: yalnız yedekten, sunucuda <code>sudo /usr/local/sbin/kanit-yedek.sh --geri-yukle /var/backups/kanit-paneli/gunluk/panel-YYYYMMDD.db.gz</code> (önce <code>--dry-run</code> ekleyip planı görün). Yedekten sonraki yeni kayıtlar da geri gider; bu yüzden temizliği yedekten hemen sonra yapın.</li>
+    {% if teknik %}<li><b>Geri almak</b> gerekirse: yalnız yedekten, sunucuda <code>sudo /usr/local/sbin/kanit-yedek.sh --geri-yukle /var/backups/kanit-paneli/gunluk/panel-YYYYMMDD.db.gz</code> (önce <code>--dry-run</code> ekleyip planı görün). Yedekten sonraki yeni kayıtlar da geri gider; bu yüzden temizliği yedekten hemen sonra yapın.</li>{% else %}<li><b>Geri almak</b> gerekirse sistem sahibine başvurun (yalnız yedekten geri dönülür; yedekten sonraki yeni kayıtlar da geri gider).</li>{% endif %}
   </ol>
-  <p class="kucukyazi">Sunucu komutu (aynı işlem): <code>python -m app.cli kategori-temizle --listele</code>, <code>--donustur "BTAGSIZ=btagsz" --onizle</code>, sonra <code>--onizle</code> olmadan.</p>
+  {% if teknik %}<p class="kucukyazi">Sunucu komutu (aynı işlem): <code>python -m app.cli kategori-temizle --listele</code>, <code>--donustur "BTAGSIZ=btagsz" --onizle</code>, sonra <code>--onizle</code> olmadan.</p>{% endif %}
 </section>
 </div>
 {% endblock %}

@@ -255,6 +255,11 @@ def yonetim_denetimi(islem_yapan_yk, hedef=None, yeni_yetki=None):
         raise Yasak(SAHIP_GEREKLI_MESAJ)
 
 
+def _rol_adi(metin):
+    """2.5.0: hesabın görünen rol adı (proje kullanıcısı için Proje admini / Düzenleyici / Görüntüleyici)."""
+    return yetki.rol_etiketi(yetki.coz(metin))
+
+
 def onay_gerekli(hedef, yeni_yetki=None, yeni_aktif=None):
     """Yazılı onay (hedef kullanıcı adını yazma) isteyen tehlikeli değişiklik mi? Açıklama metni ya da None.
     Kurallar: rol sınıfı değişikliği (proje kullanıcısı ↔ süperadmin ↔ sahip) ve süperadmin/sahip hesabını pasife alma."""
@@ -262,9 +267,9 @@ def onay_gerekli(hedef, yeni_yetki=None, yeni_aktif=None):
     if yeni_yetki is not None:
         yeni_rol = yetki.rol_kodu(yeni_yetki)
         if yeni_rol != eski_rol:
-            return 'Rol değişikliği: %s → %s' % (yetki.ROL_ADLARI[eski_rol], yetki.ROL_ADLARI[yeni_rol])
+            return 'Rol değişikliği: %s → %s' % (_rol_adi(hedef.get('yetki')), _rol_adi(yeni_yetki))
     if yeni_aktif is not None and not yeni_aktif and hedef.get('aktif') and eski_rol != 'proje':
-        return '%s hesabını pasife alma' % yetki.ROL_ADLARI[eski_rol]
+        return '%s hesabını pasife alma' % _rol_adi(hedef.get('yetki'))
     return None
 
 
@@ -280,6 +285,26 @@ def aktif_sahip_sayisi(conn):
 def aktif_sahip_var(ayar):
     with connection(ayar) as conn:
         return aktif_sahip_sayisi(conn) > 0
+
+
+SAHIP_ATA_YASAK_MESAJ = ('Sahip atamasını yalnız sahip yapar. Bu kurulumda daha önce bir sahip hesabı tanımlanmış; '
+                         'sahip hesabı pasif ya da kilitliyse sistem sahibi sunucuda "python -m app.cli kullanici-rol <ad> sahip" '
+                         'komutuyla düzeltir.')
+
+
+def sahip_gecmisi_var(ayar_veya_conn):
+    """2.5.0: bu kurulumda hiç sahip hesabı olmuş mu? (pasif dahil herhangi bir 'sahip' satırı ya da İşlem Geçmişi'nde
+    sahip ataması / sahibe yükseltme). Panelden ilk sahip ataması yalnız bu False iken süperadmine açıktır."""
+    def bak(conn):
+        if conn.execute("SELECT 1 FROM panel_kullanicilari WHERE yetki='sahip' LIMIT 1").fetchone():
+            return True
+        return bool(conn.execute(
+            "SELECT 1 FROM denetim WHERE islem='sahip_atama' OR (islem IN ('kullanici_ekle','kullanici_guncelle') "
+            "AND yeni LIKE '%\"yetki\": \"sahip\"%') LIMIT 1").fetchone())
+    if isinstance(ayar_veya_conn, dict):
+        with connection(ayar_veya_conn) as conn:
+            return bak(conn)
+    return bak(ayar_veya_conn)
 
 
 def sahip_ata(ayar, ad, islem_yapan, ip=None):

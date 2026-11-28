@@ -1,10 +1,10 @@
-{# 2.4.0 (B2) — Ana sayfa "Sistem durumu" kartı. Yalnız süperadmin/sahip görür. ana.html: {% include "_sistem_durumu.html" %} #}
-{% if yk and yk.admin and sistem_durumu is defined %}
+{# 2.4.0 (B2) — Ana sayfa "Sistem durumu" kartı. 2.5.0: yalnız sahip görür (teknik yüzey). ana.html: {% include "_sistem_durumu.html" %} #}
+{% if yk and teknik and sistem_durumu is defined %}
 {% set sd = sistem_durumu() %}
 <link rel="stylesheet" href="{{ url_for('static', filename='isletim.css', v=SURUM) }}">
 <section class="kart sd-kart" id="sistem-durumu" aria-labelledby="sistem-durumu-baslik">
   <div class="kart-baslik">
-    <div><p class="ust-etiket">Süperadmin</p><h2 id="sistem-durumu-baslik">Sistem durumu</h2></div>
+    <div><p class="ust-etiket">Yalnız sahip</p><h2 id="sistem-durumu-baslik">Sistem durumu</h2></div>
     <span class="durum-etiket {{ {'yesil':'onayli','sari':'bekliyor','kirmizi':'silinen'}.get(sd.ozet.genel,'notr') }} sd-genel" data-sd-genel="{{ sd.ozet.genel }}">{{ sd.ozet.metin }}</span>
   </div>
   <ul class="sd-liste">
@@ -18,7 +18,7 @@
     </li>
   {% endfor %}
   </ul>
-  <p class="kucukyazi" style="margin:12px 0 0">Yeşil: normal · Sarı: dikkat · Kırmızı: sorun (yanında sunucuda çalıştırılacak komut yazar; SSH ile, sudo/root). Kırmızı satır için süperadminlere günde bir "Sistem" bildirimi gider. Sayfayı yenileyince durum yeniden okunur.</p>
+  <p class="kucukyazi" style="margin:12px 0 0">Yeşil: normal · Sarı: dikkat · Kırmızı: sorun (yanında sunucuda çalıştırılacak komut yazar; SSH ile, sudo/root). Kırmızı satır için sahip hesaplarına günde bir "Sistem" bildirimi gider. Sayfayı yenileyince durum yeniden okunur.</p>
   <div class="sd-alt">
     <a class="btn kucuk" href="{{ url_for('isletim.yedekler') }}">Yedekler</a>
     <a class="btn kucuk" href="{{ url_for('isletim.ayarlar') }}">Çalışma ayarları</a>

@@ -3,7 +3,7 @@
 {% block icerik %}
 {% macro button(op,label,style='',confirm='') -%}<form method="post" class="satir-form" {% if confirm %}data-onay="{{ confirm }}"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="{{ op }}"><button class="btn {{ style }}">{{ label }}</button></form>{%- endmacro %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Süperadmin</p><h1>Bot yönetimi</h1><p>Telegram yönetim komutlarının site karşılıkları. Kanıt burada eklenmez; Telegram kullanıcılarını, açık akışları ve botun çalışma durumunu yönetirsiniz.</p></div>
+  <div><p class="ust-etiket">Yalnız sahip</p><h1>Bot yönetimi</h1><p>Telegram yönetim komutlarının site karşılıkları. Kanıt burada eklenmez; Telegram kullanıcılarını, açık akışları ve botun çalışma durumunu yönetirsiniz.</p></div>
   <div class="baslik-eylemler"><a class="btn" href="#kullanicilar">Kullanıcılar</a><a class="btn" href="{{ url_for('katalog_yonetim') }}">Proje / kategoriler</a><a class="btn" href="#istatistik">İstatistik</a><a class="btn" href="#hatalar">Hatalar</a></div>
 </section>
 {% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="status">{{ mesaj }}</div>{% endif %}

@@ -83,6 +83,9 @@ small, .kucukyazi { color: var(--soluk); font-size: 12.5px; line-height: 1.45; }
 .yonetim-acilir a:hover, .yonetim-acilir a.aktif { background: var(--yuzey-2) !important; color: var(--birincil) !important; text-decoration: none; }
 .yonetim-acilir a.aktif { font-weight: 600; box-shadow: none; }
 .yonetim-acilir small { display: block; padding: 6px 12px 2px; text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; }
+/* 2.5.0: Yönetim menüsü iki başlık (Firma / Yalnız sahip); üstte rolün kısa açıklaması */
+.yonetim-acilir small.yonetim-rol { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--soluk, inherit); padding-bottom: 4px; }
+.yonetim-grup + .yonetim-grup { border-top: 1px solid var(--cizgi); margin-top: 4px; padding-top: 2px; }
 .tema-dugmesi { white-space: nowrap; }
 .giris-tema { position: fixed; right: var(--b2); top: var(--b2); }
 

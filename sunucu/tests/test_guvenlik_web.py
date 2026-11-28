@@ -17,6 +17,7 @@ import pytest
 
 from app import db, kullanicilar, panel
 from tests.test_web import web, token, login, csrf, seed  # noqa: F401
+from tests.test_web import sahip_web  # noqa: F401,E402
 
 ROOT = Path(__file__).resolve().parents[1]
 XHR = {'X-Requested-With': 'XMLHttpRequest'}
@@ -149,7 +150,7 @@ def _csp_kontrol(r, html_bekle=True):
 
 
 def test_her_sayfada_csp_ve_nonce(web):
-    c, a = web
+    c, a = web; sahip_web(a)  # 2.5.0: teknik sayfa yalnız sahibe açık
     kid = seed(a)
     r = c.get('/giris'); assert r.status_code == 200; _csp_kontrol(r)
     r = c.get('/'); assert r.status_code == 302; _csp_kontrol(r)
@@ -187,7 +188,7 @@ def test_statik_js_csp_uyumlu():
 
 # ---- 5. /manus-routes.json yalnız süperadmin; /saglik sürümü yalnız yerelden -------------------------------
 def test_rota_listesi_ve_saglik_basligi(web):
-    c, a = web
+    c, a = web; sahip_web(a)  # 2.5.0: teknik sayfa yalnız sahibe açık
     assert c.get('/manus-routes.json').status_code in (302, 401)
     assert c.get('/manus-routes.json', headers=XHR).status_code == 401
     kullanicilar.ekle(a, 'okuyucu', 'OF:oku', SIFRE); kullanicilar.guncelle(a, 'okuyucu', sifre_degistir=0)

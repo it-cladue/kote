@@ -15,6 +15,11 @@ def web(tmp_path,monkeypatch):
     kullanicilar.ekle(config,'testadmin','admin','Test-Password-123!');kullanicilar.guncelle(config,'testadmin',sifre_degistir=0)
     return panel.app.test_client(),config
 
+def sahip_web(config,ad='testadmin'):
+    """2.5.0: teknik sayfalar (Bot, Arşiv, Yedekler, ayarlar, /durum.json, /manus-routes.json) yalnız sahibe açık; bu
+    sayfaları sınayan testler giriş yapmadan önce test hesabını sahip yapar."""
+    kullanicilar.guncelle(config,ad,yetki='sahip')
+
 def token(client):
     client.get('/giris')
     with client.session_transaction() as s:return s['csrf']
@@ -37,7 +42,7 @@ def seed(a,project='OF',key='tg:1:2:3',picture=True):
     c.close();return kid
 
 def test_health_login_and_no_site_submission(web):
-    c,a=web
+    c,a=web; sahip_web(a)  # 2.5.0: teknik sayfa yalnız sahibe açık
     assert c.get('/saglik').status_code==200
     assert c.get('/').status_code==302
     assert c.post('/giris',data={'kullanici':'testadmin','sifre':'Test-Password-123!'}).status_code==400

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import db, kullanicilar
 from test_web import web, seed, login, csrf, token
+from test_web import sahip_web  # noqa: F401,E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / 'app' / 'static'
@@ -60,7 +61,7 @@ def test_denetim_shows_delete_reason_and_readable_state_changes(web):
 # ---- G3. Ham işlem kodları Türkçe; sözlük tüm denetim_yaz kodlarını kapsar --------------------------------
 def test_all_audit_codes_have_turkish_names_and_unknown_codes_are_not_doubled(web):
     from app import panel
-    c, a = web; login(c)
+    c, a = web; sahip_web(a); login(c)
     codes = set()
     for path in (ROOT / 'app').glob('*.py'):
         text = path.read_text(encoding='utf-8')
@@ -225,7 +226,7 @@ def test_user_scope_summary_is_turkish_and_ordered(web):
     assert 'GA: yalnız okuma · HI: Onay, Düzenleme, Silme · OF: Onay, Düzenleme · PA: Onay' in html
     assert 'title="HI: Onay, Düzenleme, Silme"' in html and 'title="GA: yalnız okuma"' in html
     assert 'duzenle' not in html.split('class="kapsam-listesi"', 1)[1].split('</div>', 1)[0]
-    assert '<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">tüm projeler</small>' in html
+    assert '<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">firma yöneticisi · tüm projeler</small>' in html
     css = (STATIC / 'stil.css').read_text(encoding='utf-8')
     assert '.tek-satir { white-space: nowrap; }' in css
     assert re.search(r'@media \(max-width: 700px\) \{[^@]*\.ozet-baslik \{ flex-direction: column', css)

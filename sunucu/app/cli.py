@@ -70,7 +70,7 @@ def main():
     eri.add_argument('--tur',choices=('panel','api','hepsi'),default=None,metavar='TUR',help='Hangi liste: panel, api ya da hepsi (varsayılan: --temizle için hepsi, --ekle için panel)')
     dur=_alt(sub,'durum','Sistem durumu (bot, son yedek, gece görsel işi, hatırlatma işi, disk, kuyruk) ve kayıt/dosya özeti. Çıkış kodu: kırmızı satır varsa 1')
     dur.add_argument('--json',action='store_true',help='Yalnız sistem durumu satırlarını JSON olarak yaz')
-    dur.add_argument('--uyar',action='store_true',help='Kırmızı satırlar için süperadminlere günde bir "Sistem" bildirimi yaz (panelin 10 dakikalık işi de yapar)')
+    dur.add_argument('--uyar',action='store_true',help='Kırmızı satırlar için sahip hesaplarına (2.5.0) günde bir "Sistem" bildirimi yaz (panelin 10 dakikalık işi de yapar)')
     _alt(sub,'veritabani-kur','Veritabanı dosyasını ve şemayı oluştur')
     ia=_alt(sub,'2fa-sifirla','Acil durum (2.4.1): hesabın iki adımlı doğrulamasını sıfırla (anahtar, kurtarma kodları, güvenilen cihazlar silinir; açık oturumlar kapanır). Telefonunu kaybeden sahip için de kullanılır')
     ia.add_argument('ad',help='Kullanıcı adı');ia.add_argument('--kim',default='sunucu-cli',metavar='AD',help="İşlem Geçmişi'ne yazılacak kullanıcı adı (varsayılan sunucu-cli)")

@@ -18,7 +18,7 @@ from werkzeug.exceptions import SecurityError
 from functools import wraps
 from PIL import Image, UnidentifiedImageError
 from . import db, yetki, kullanicilar, gorsel, bot_yonetim, api, api_anahtarlari, personel_ozeti, erisim, hatirlatma
-from . import iki_adim, qr_svg
+from . import iki_adim, qr_svg, teknik_yuzey
 from .settings import AYAR, ROOT
 
 SURUM = '2.4.2'
@@ -327,6 +327,8 @@ def context():
                 proje_renkleri={p['code']:p['color'] for p in info},proje_bilgileri=info,
                 izin=lambda p,e:yetki.izin(g.yk,p,e),simdi=simdi,SURUM=SURUM,csp_nonce=g.get('csp_nonce',''),
                 rol_adi=yetki.rol_etiketi(g.get('yk')) if g.get('k') else '',
+                # 2.5.0: teknik yüzey yalnız sahibe (yetki.teknik_mi); şablonlarda {% if teknik %}.
+                teknik=bool(g.get('k') and yetki.teknik_mi(g.get('yk'))),rol_alt_adi=yetki.rol_alt_etiketi(g.get('yk')) if g.get('k') else '',
                 kanit_ekle_olur=bool(_ekleme_projeleri()) if g.get('k') else False,
                 iki_adim_kilit=bool(g.get('iki_adim_kilit')),iki_adim_acik=iki_adim.acik_mi(g.get('k')))
 
@@ -596,6 +598,9 @@ def _son_islemler(allowed,limit=10):
     if g.yk['admin']:where,params='1=1',[]
     elif allowed:where,params='k.proje IN ('+','.join('?' for _ in allowed)+')',list(allowed)
     else:return []
+    if not yetki.teknik_mi(g.yk):
+        # 2.5.0: teknik işlem kayıtları (erişim engeli, CSRF, ayar, yedek, API anahtarı...) yalnız sahibe (teknik_yuzey.py).
+        teknik_sql,teknik_par=teknik_yuzey.sql_disla('d.islem');where+=' AND '+teknik_sql;params=[*params,*teknik_par]
     gizli_sql,gizli_par=_gizli_kayit_sql('k',allowed,sol_birlesim=True)
     if gizli_sql:where+=' AND '+gizli_sql;params=[*params,*gizli_par]
     rows=[]
@@ -1784,6 +1789,9 @@ def yonetim_kullanicilar():
                 kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),aktif=0 if hedef['aktif'] else 1);mesaj='Hesap durumu değişti.'
             elif op=='sahip_ata':
                 # İlk sahip ataması: etkin sahip yokken süperadmin tek bir hesabı (kendisi dahil) sahip yapar; sonrası yalnız sahipte.
+                # 2.5.0: süperadmin için bu kapı yalnız HİÇ sahip olmamış kurulumda açıktır (teslimden sonra sahip hesabı pasife
+                # alınsa ya da kilitlense bile firma yöneticisi kendini sahip yapamaz). Kurtarma: sunucuda CLI kullanici-rol.
+                if not g.yk.get('sahip') and kullanicilar.sahip_gecmisi_var(AYAR):raise kullanicilar.Yasak(kullanicilar.SAHIP_ATA_YASAK_MESAJ)
                 if kullanicilar.aktif_sahip_var(AYAR):raise kullanicilar.Yasak('Zaten etkin bir sahip var; yeni sahip atamasını yalnız sahip, hesabın Düzenle formundan yapar.')
                 if not hedef:raise ValueError('Sahip yapılacak hesabı seçin.')
                 _onay_kontrol('Sahip ataması',ad)
@@ -1792,9 +1800,12 @@ def yonetim_kullanicilar():
                 mesaj=ad+' artık sahip. API anahtarları ve Erişim sınırı sayfaları yalnız sahibe açıktır.'
             elif op=='iki_adim_zorunlu':
                 # 2.4.2: hesap başına 2FA zorunluluğu (Zorunlu / Zorunlu değil / Politikaya göre). Yalnız süperadmin ve sahip
-                # değiştirir; bunlar HER hesap için değiştirebilir (diğer süperadminler, sahip, kendi hesapları dahil).
+                # değiştirir (2.5.0'dan beri süperadmin yalnız proje kullanıcılarında ve kendisinde; aşağıya bakın).
                 # Satırın diğer düzenleme kısıtları burada uygulanmaz. Açık oturum düşmez.
                 if not (g.yk.get('admin') or g.yk.get('sahip')):raise kullanicilar.Yasak('İki adımlı doğrulama zorunluluğunu yalnız süperadmin ve sahip değiştirebilir.')
+                # 2.5.0: süperadmin (firma yöneticisi) yalnız düzenleyebildiği hesaplarda (proje kullanıcıları) ve kendi hesabında
+                # değiştirir; başka süperadmin ve sahip hesaplarına dokunamaz. Sahip her hesapta değiştirir.
+                if not g.yk.get('sahip') and ad!=actor:kullanicilar.yonetim_denetimi(g.yk,hedef)
                 deger=iki_adim.hesap_ayari_degeri(request.form.get('iki_adim_zorunlu'))
                 u=kullanicilar.guncelle(AYAR,ad,expected_version=expected if expected not in (None,'','-1') else None,islem_yapan=actor,ip=ip(),iki_adim_zorunlu=deger)
                 mesaj='%s: iki adımlı doğrulama zorunluluğu → %s (şu an %s).' % (ad,iki_adim.HESAP_AYAR_ADLARI[iki_adim.hesap_ayari(u)],
@@ -1824,15 +1835,19 @@ def yonetim_kullanicilar():
         safe={k:v for k,v in user.items() if k not in ('sifre_hash','iki_adim_sir')}
         safe.update(iki_adim=iki_adim.durum_etiketi(user,pol),iki_adim_cihaz=cihaz_sayilari.get(user['kullanici_adi'],0),
                     iki_adim_hesap=iki_adim.hesap_ayari(user))
-        safe.update(ozet=yetki.ozet(user['yetki']),rol=rol,rol_adi=yetki.ROL_ADLARI[rol],
+        safe.update(ozet=yetki.ozet(user['yetki']),rol=rol,rol_adi=yetki.ROL_ADLARI[rol] if rol!='proje' else yetki.rol_etiketi(parsed),
                     duzenlenebilir=ben_sahip or rol=='proje',
+                    iki_adim_duzenlenebilir=ben_sahip or rol=='proje' or user['kullanici_adi']==g.k['kullanici_adi'],
+                    rol_aciklama=yetki.ROL_ACIKLAMALARI[rol],
                     parsed_yetkiler=dict(rol={'sahip':'sahip','superadmin':'superadmin'}.get(rol,'admin'),
                     projeler=list(parsed['projeler']),eylemler={p:list(a) for p,a in parsed['projeler'].items()}))
         users.append(safe)
     gecici=_gecici_sifre_al() if request.method=='GET' else None
     sahip_var=kullanicilar.aktif_sahip_var(AYAR)
+    # 2.5.0: "Sahip hesabını belirleyin" kartı süperadmine yalnız hiç sahip olmamış kurulumda görünür.
+    sahip_ata_acik=not sahip_var and (ben_sahip or not kullanicilar.sahip_gecmisi_var(AYAR))
     return render_template('kullanicilar.html',kullanicilar=users,mesaj=mesaj,tum_projeler=projeler(),gecici_sifre=gecici,
-                           ben_sahip=ben_sahip,sahip_var=sahip_var,sahip_adaylari=[u for u in users if u['aktif']],
+                           ben_sahip=ben_sahip,sahip_var=sahip_var,sahip_ata_acik=sahip_ata_acik,sahip_adaylari=[u for u in users if u['aktif']],
                            iki_adim_politika=pol,iki_adim_politika_adi=iki_adim.POLITIKA_ADLARI[pol],iki_adim_bekleyen=[u['kullanici_adi'] for u in users if u['aktif'] and u['iki_adim']=='zorunlu_bekliyor']),durum
 
 
@@ -1922,7 +1937,7 @@ def _api_kilavuz():
     return api_kilavuz.kilavuz(request.url_root,api.dakika_siniri())
 
 @app.route('/bot',methods=['GET','POST'])
-@admin_gerekli
+@sahip_gerekli  # 2.5.0: teknik (yalnız sahip)
 def bot_sayfasi():
     c=baglanti(); mesaj=None
     if request.method=='POST':
@@ -1954,7 +1969,7 @@ def bot_sayfasi():
     return render_template('bot.html',mesaj=mesaj,durum=durum_bilgisi(),istatistik=bot_yonetim.istatistik(c),kullanici_q=request.args.get('q','')[:100],kullanici_durum=tg_durum,kullanici_sure=sure,tg_kullanicilar=bot_yonetim.kullanicilari_ara(c,request.args.get('q',''),tg_durum,sure,limit=500),olu_mektuplar=[dict(r) for r in c.execute("SELECT bot_id,update_id,deneme,hata,guncelleme FROM tg_gelen WHERE durum='olu' ORDER BY guncelleme DESC LIMIT 50")],kategoriler=bot_yonetim.kategoriler(AYAR),bakim=bot_yonetim.bakim_modu(AYAR),oturumlar=bot_yonetim.oturumlar(AYAR),log=bot_yonetim.son_log(AYAR,150),hatalar=bot_yonetim.son_log(AYAR,40,True),cfg=bot_yonetim.config(AYAR),islemler=bot_yonetim.son_islemler(c))
 
 @app.route('/bot/islemler.json')
-@admin_gerekli
+@sahip_gerekli
 def bot_islemler_json():
     return jsonify(islemler=bot_yonetim.son_islemler(baglanti()),bekleyen=0)
 
@@ -2011,6 +2026,9 @@ def _denetim_sorgu(args):
         where.append('k.proje IN ('+','.join('?' for _ in allowed)+')');params.extend(allowed)
         gizli_sql,gizli_par=_gizli_kayit_sql('k',allowed,sol_birlesim=True)
         if gizli_sql:where.append(gizli_sql);params.extend(gizli_par)
+    if not yetki.teknik_mi(g.yk):
+        # 2.5.0: süperadmin (firma yöneticisi) ve proje kullanıcıları teknik işlem türlerini görmez (görünüm ve CSV).
+        teknik_sql,teknik_par=teknik_yuzey.sql_disla('d.islem');where.append(teknik_sql);params.extend(teknik_par)
     filters={key:args.get(key,'')[:100] for key in ('q','kullanici','islem','proje','tarih1','tarih2')}
     if filters['proje']:
         if filters['proje'] not in allowed:abort(403)
@@ -2023,7 +2041,7 @@ def _denetim_sorgu(args):
         like='%'+q.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
         kosul=["d.kullanici LIKE ? ESCAPE '\\'","d.islem LIKE ? ESCAPE '\\'","d.anahtar LIKE ? ESCAPE '\\'","d.hedef_id LIKE ? ESCAPE '\\'","k.personel LIKE ? ESCAPE '\\'","d.aciklama LIKE ? ESCAPE '\\'"]
         par=[like]*6
-        if g.yk['admin']:kosul.append("d.ip LIKE ? ESCAPE '\\'");par.append(like)
+        if yetki.teknik_mi(g.yk):kosul.append("d.ip LIKE ? ESCAPE '\\'");par.append(like)  # 2.5.0: IP araması yalnız sahip
         no=q.lstrip('#').strip()
         # 19+ haneli sayı SQLite INTEGER'a sığmaz (OverflowError → 500); o zaman yalnız LIKE aramaları kullanılır.
         if no.isascii() and no.isdigit() and len(no)<=18:kosul.append('k.id=?');par.append(int(no))
@@ -2052,8 +2070,14 @@ def _denetim_satiri(row):
     item['ayrinti'],item['ayrinti_katla']=_denetim_ayrinti(item)
     item['okunur']=_denetim_okunur(item)
     item['sebep_etiketi']='Sebep' if item['islem'] in ('sil','geri_al') else 'Açıklama'
-    if not g.yk['admin']:item['ip']=None  # IP adresleri yalnız yöneticiye görünür
+    if not yetki.teknik_mi(g.yk):item['ip']=None  # 2.5.0: IP adresleri yalnız sahibe görünür (teknik yüzey)
     return item
+
+def _denetim_islem_secenekleri():
+    """2.5.0: İşlem süzgeci önerileri; sahip olmayana teknik işlem kodları (satırları zaten gösterilmez) önerilmez."""
+    if yetki.teknik_mi(g.yk):return DENETIM_ADLARI
+    from . import teknik_yuzey
+    return {k:v for k,v in DENETIM_ADLARI.items() if not teknik_yuzey.teknik_islem_mi(k)}
 
 DENETIM_SORGU_KAYNAK=' FROM denetim d LEFT JOIN kayitlar k ON k.anahtar=d.anahtar WHERE '
 
@@ -2071,7 +2095,7 @@ def denetim():
     hizli_tarih=[dict(ad=ad,tarih1=t1.isoformat(),tarih2=t2.isoformat(),secili=filters['tarih1']==t1.isoformat() and filters['tarih2']==t2.isoformat()) for ad,t1,t2 in hizli]
     csv_args={k:v for k,v in filters.items() if v}
     return render_template('denetim.html',logs=rows,kayitlar=rows,toplam=total,sayfa=page,sayfa_sayisi=max(1,(total+49)//50),filters=filters,q=filters['q'],
-                           islem_adlari=DENETIM_ADLARI,uyari=uyari,ip_goster=bool(g.yk['admin']),hizli_tarih=hizli_tarih,csv_url=url_for('denetim_csv',**csv_args))
+                           islem_adlari=_denetim_islem_secenekleri(),uyari=uyari,ip_goster=yetki.teknik_mi(g.yk),hizli_tarih=hizli_tarih,csv_url=url_for('denetim_csv',**csv_args))
 
 @app.route('/denetim.csv')
 @giris_gerekli
@@ -2082,7 +2106,7 @@ def denetim_csv():
     where,params,filters,uyari=_denetim_sorgu(request.args)
     if uyari:abort(400,uyari)
     source=DENETIM_SORGU_KAYNAK+' AND '.join(where)
-    ip_goster=bool(g.yk['admin'])
+    ip_goster=yetki.teknik_mi(g.yk)  # 2.5.0: CSV'de IP sütunu yalnız sahip
     out=io.StringIO();w=csv.writer(out,delimiter=';',lineterminator='\r\n',quoting=csv.QUOTE_MINIMAL)
     w.writerow(['Zaman','Kullanıcı','İşlem','İşlem kodu','Hedef','Proje','Personel','Sonuç','Ayrıntı','Açıklama']+(['IP'] if ip_goster else []))
     adet=0
@@ -2099,7 +2123,7 @@ def denetim_csv():
 
 
 @app.route('/durum.json')
-@admin_gerekli
+@sahip_gerekli
 def durum_json():
     return jsonify(durum_bilgisi())
 
@@ -2151,7 +2175,7 @@ def _bildirim_hedef(row):
 @giris_gerekli
 def bildirim_json():
     from . import bildirim_gecmisi
-    data=bildirim_gecmisi.liste(baglanti(),g.k['kullanici_adi'],_allowed(),{'durum':'okunmamis'},20,gizli=_gizli_kayit_sql('k'))
+    data=bildirim_gecmisi.liste(baglanti(),g.k['kullanici_adi'],_allowed(),{'durum':'okunmamis'},20,gizli=_gizli_kayit_sql('k'),sistem=yetki.teknik_mi(g.yk))
     counts,stamp=_scoped_counts()
     alerts=[]
     for row in data['bildirimler']:
@@ -2170,16 +2194,16 @@ def bildirim_sayfasi():
     elif filters.get('okundu'):abort(400)
     if filters.get('tur')=='kayit':filters['tur']='kanit'
     if 'sayfa' in filters and 's' not in filters:filters['s']=filters['sayfa']
-    try:data=bildirim_gecmisi.liste(baglanti(),g.k['kullanici_adi'],_allowed(),filters,gizli=_gizli_kayit_sql('k'))
+    try:data=bildirim_gecmisi.liste(baglanti(),g.k['kullanici_adi'],_allowed(),filters,gizli=_gizli_kayit_sql('k'),sistem=yetki.teknik_mi(g.yk))
     except PermissionError:abort(403)
     except ValueError as error:
         # Ters tarih aralığı gibi girdi hataları: tam sayfa 400 yerine formun içinde uyarı; seçimler korunur.
         kept={key:str(filters.get(key,''))[:40] for key in ('tur','proje','tarih1','tarih2')}
         kept['okundu']=filters.get('okundu','') if filters.get('okundu') in ('0','1') else ''
-        return render_template('bildirimler.html',bildirimler=[],toplam=0,sayfa=1,sayfa_sayisi=1,counts={},turler=[],filters=kept,uyari=str(error))
+        return render_template('bildirimler.html',bildirimler=[],toplam=0,sayfa=1,sayfa_sayisi=1,counts={},turler=[],filters=kept,uyari=str(error),sistem_turu=yetki.teknik_mi(g.yk))
     data['filters']['okundu']='0' if data['filters']['durum']=='okunmamis' else '1' if data['filters']['durum']=='okundu' else ''
     for row in data['bildirimler']:row['url']=_bildirim_hedef(row)
-    return render_template('bildirimler.html',tur_adlari=BILDIRIM_TUR_ADLARI,**data)
+    return render_template('bildirimler.html',tur_adlari=BILDIRIM_TUR_ADLARI,sistem_turu=yetki.teknik_mi(g.yk),**data)
 
 @app.route('/bildirimler/okundu',methods=['POST'])
 @giris_gerekli
@@ -2209,7 +2233,7 @@ def kayit_yorum(kid):
     return jsonify(ok=True,yorum_id=cid,damga=_degisiklik_damgasi())
 
 @app.route('/arsiv',methods=['GET','POST'])
-@admin_gerekli
+@sahip_gerekli
 def arsiv():
     c=baglanti()
     if request.method=='POST':
@@ -2251,7 +2275,7 @@ def _arsiv_rapor_metni(report):
     return 'Arşiv tarandı: '+', '.join(parts)+'.'
 
 @app.route('/arsiv/gorsel/<int:aid>')
-@admin_gerekli
+@sahip_gerekli
 def arsiv_gorsel(aid):
     r=baglanti().execute('SELECT yol FROM arsiv_dosyalar WHERE id=?',(aid,)).fetchone()
     if not r: abort(404)
@@ -2479,7 +2503,7 @@ def disa_aktar_xlsx():
 
 
 @app.route('/bot/kullanici/<tg_id>')
-@admin_gerekli
+@sahip_gerekli
 def bot_kullanici_detay(tg_id):
     try: data=bot_yonetim.kullanici_durum(baglanti(),tg_id)
     except ValueError: abort(404)
@@ -2690,7 +2714,7 @@ def saglik():
     return 'OK',200,({'X-Kanit-Paneli':SURUM} if yerel else {})
 
 @app.route('/manus-routes.json')
-@admin_gerekli
+@sahip_gerekli
 def route_manifest():
     return jsonify(routes=[{'path':p,'title':t} for p,t in [('/','Ana sayfa'),('/giris','Giriş'),('/sifre','Parola'),('/kayitlar','Kayıtlar'),('/arsiv','Arşiv'),('/excel-kontrol','Excel kontrol'),('/bot','Bot'),('/yonetim/kullanicilar','Kullanıcılar'),('/denetim','Denetim'),('/disa-aktar','Çıktı'),('/telegram/kullanici/:tg_id/kanitlar','Ekleyen kanıt profili'),('/bot/kullanici/:tg_id','Telegram kullanıcı durumu')]])
 
@@ -2711,6 +2735,9 @@ HATA_BASLIKLARI={400:'Geçersiz istek',403:'Yetkiniz yok',404:'Sayfa bulunamadı
 def handle_error(error):
     messages={400:'Gönderilen bilgi geçersiz veya eksik. Sayfayı yenileyip tekrar deneyin.',403:'Bu sayfa veya işlem için hesabınızın yetkisi yok. Gerekirse süperadminden proje yetkisi isteyin.',404:'Aradığınız sayfa ya da kayıt bulunamadı; bağlantı eski olabilir.',405:'Bu adres bu şekilde çağrılamaz.',409:'Kayıt bu arada başka bir kullanıcı tarafından değiştirildi. Sayfayı yenileyip tekrar deneyin.',413:'Dosya boyutu sınırı (12 MB) aşıldı.',429:'Çok fazla istek gönderildi. Birkaç dakika bekleyip tekrar deneyin.'}
     ozel=error.description if isinstance(getattr(error,'description',None),str) and error.code in (400,409) and error.description and not error.description.startswith('The ') else None
+    if error.code==403 and g.get('k') and request.endpoint in yetki.SAHIP_GEREKLI_EYLEMLER and not yetki.teknik_mi(g.get('yk')):
+        # 2.5.0: teknik sayfa (Bot, Arşiv, Yedekler, ayarlar...) — süperadmine/proje kullanıcısına açıklayıcı metin.
+        ozel='Bu sayfa teknik bir sayfadır ve yalnız sistem sahibine açıktır. Bir sorun görüyorsanız sistem sahibine bildirin.'
     if _json_bekleniyor():
         return jsonify(ok=False,hata=ozel or messages[error.code]),error.code
     return render_template('hata.html',kod=error.code,baslik=HATA_BASLIKLARI.get(error.code,'Hata'),mesaj=ozel or messages[error.code]),error.code
@@ -2765,13 +2792,22 @@ def _start_hatirlatma_isi():
     import sqlite3,threading
     from . import hatirlatma
     # 2.4.0: aralık her turda yeniden okunur (panelden değiştirilebilir; app/ayarlar.py). Açılışta 0 ise iş hiç başlamaz.
-    # Her turdan sonra Sistem durumu kırmızıysa süperadminlere günde bir 'Sistem' bildirimi yazılır (durum.uyari_uret).
+    # Her turdan sonra Sistem durumu kırmızıysa sahip hesaplarına (2.5.0) günde bir 'Sistem' bildirimi yazılır (durum.uyari_uret).
     try:
         _c=db.baglan(AYAR['DB'])
         try:dk=hatirlatma.ayarlar(AYAR,_c)['kontrol_dk']
         finally:_c.close()
     except Exception:
         dk=hatirlatma.ayarlar(AYAR)['kontrol_dk']
+    # 2.5.0: 2.4.x'ten kalan, sahip olmayanlara yazılmış 'sistem' bildirimleri açılışta bir kez silinir (iş kapalı olsa bile).
+    try:
+        from . import durum as _durum
+        _c=db.baglan(AYAR['DB'])
+        try:
+            _durum.eski_uyarilari_temizle(_c)
+        finally:_c.close()
+    except Exception as error:
+        print('Eski sistem bildirimi temizliği: '+type(error).__name__,flush=True)
     if dk<=0:return None
     def loop():
         nonlocal dk

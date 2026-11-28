@@ -9,12 +9,15 @@ from . import db
 OZET_ONEKLERI = ('hatirlatma-ozet:', 'hatirlatma-saat-ozet:', 'gun-sonu:', 'bekleyen-ozet:', 'sistem:')
 
 
-def _base(username, allowed, gizli=None):
-    """gizli=(sql, params): 2.3.1 ONAYSIZ_GORUNUM=gizle için 'k' takma adlı ek koşul (kt yetkisi olmayan projelerde yalnız onaylı)."""
+def _base(username, allowed, gizli=None, sistem=True):
+    """gizli=(sql, params): 2.3.1 ONAYSIZ_GORUNUM=gizle için 'k' takma adlı ek koşul (kt yetkisi olmayan projelerde yalnız onaylı).
+    sistem=False: 2.5.0 'sistem' türü (sunucu komutu taşır) okunurken de dışarıda kalır; sahip olmayanlar için panel False verir.
+    Böylece 2.4.x'ten kalan eski satırlar temizlik turu beklenmeden (hatırlatma işi kapalı olsa bile) görünmez."""
     if not allowed:
         return "SELECT NULL id,NULL key,NULL tur,NULL proje,NULL kayit_id,NULL zaman,0 okundu,NULL kim,NULL metin,NULL personel,NULL kategori,NULL tarih,NULL ekleyen_ad,0 kt,NULL olay,NULL yorum_id WHERE 0", []
     places = ','.join('?' for _ in allowed)
     ek_sql, ek_params = ('', []) if not gizli or not gizli[0] else (' AND ' + gizli[0], list(gizli[1]))
+    sistem_sql = '' if sistem else " AND b.tur<>'sistem'"
     sql = f'''SELECT b.id,'kayit:'||b.id key,'kanit' tur,k.proje,k.id kayit_id,b.zaman,b.okundu,
               COALESCE(k.ekleyen_ad,'') kim,'Yeni kanıt eklendi' metin,k.personel,k.kategori,k.tarih,k.ekleyen_ad,k.kt,
               NULL olay,NULL yorum_id
@@ -25,15 +28,15 @@ def _base(username, allowed, gizli=None):
               b.kim,COALESCE(b.metin,'') metin,k.personel,k.kategori,k.tarih,k.ekleyen_ad,k.kt,
               b.olay,CASE WHEN b.olay LIKE 'yorum:%' THEN CAST(substr(b.olay,7) AS INTEGER) END yorum_id
               FROM mesaj_bildirimleri b JOIN kayitlar k ON k.id=b.kayit_id
-              WHERE b.kullanici_adi=? AND k.proje IN ({places}){ek_sql}
+              WHERE b.kullanici_adi=? AND k.proje IN ({places}){ek_sql}{sistem_sql}
               AND NOT (b.tur='hatirlatma' AND (b.olay LIKE 'hatirlatma:%' OR b.olay LIKE 'hatirlatma-saat:%') AND (k.kt=1 OR k.silindi=1))'''
     # 2.4.0: 'sistem' bildirimleri bir projeye ait değildir (kayıt yalnız tablo kısıtı için çapa); proje rozeti/süzgeci boş.
     return sql, [username, *allowed, *ek_params, username, *allowed, *ek_params]
 
 
-def liste(conn, username, allowed, filters=None, page_size=30, gizli=None):
+def liste(conn, username, allowed, filters=None, page_size=30, gizli=None, sistem=True):
     filters = filters or {}
-    sql, params = _base(username, allowed, gizli)
+    sql, params = _base(username, allowed, gizli, sistem)
     where = ['1=1']
     values = []
     status = filters.get('durum', 'hepsi')

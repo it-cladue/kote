@@ -1,7 +1,11 @@
 """Kanonik sahip / süperadmin veya açık, sonlu proje izinleri. Hatalı kural fail-closed.
 
 2.4.0: 'sahip' (sistem sahibi) süperadminin üstündedir: admin=True + sahip=True. Süperadminleri, API anahtarlarını ve
-erişim (IP) sınırını yalnız sahip yönetir. Saklanan metin tam olarak 'sahip'tir (eş anlamlılar kanonikle()'de çevrilir)."""
+erişim (IP) sınırını yalnız sahip yönetir. Saklanan metin tam olarak 'sahip'tir (eş anlamlılar kanonikle()'de çevrilir).
+
+2.5.0: üç katman (saklanan değerler değişmedi) — Sahip (sistem sahibi, teknik), Süperadmin (firma yöneticisi; teknik
+hiçbir şey görmez) ve proje kullanıcıları (onay hakkı olan: Proje admini; Düzenleyici; Görüntüleyici). Teknik yüzey:
+teknik_mi() == sahip_mi()."""
 import re
 
 EYLEMLER = ('oku', 'gorsel', 'kt', 'duzenle', 'sil')
@@ -101,6 +105,13 @@ def sahip_mi(yk_veya_metin):
     return bool(_yk(yk_veya_metin).get('sahip'))
 
 
+def teknik_mi(yk_veya_metin):
+    """2.5.0: teknik yüzey (Bot, Arşiv, Yedekler, Çalışma ayarları, Sistem durumu, API anahtarları, Erişim sınırı,
+    Veri aktarımı, IP verileri, teknik işlem kayıtları) yalnız sahibe açıktır. Bugün sahip_mi ile aynıdır; ayrı ad,
+    'teknik mi?' sorusunu tek yerden değiştirebilmek içindir."""
+    return sahip_mi(yk_veya_metin)
+
+
 def yonetici_mi(yk_veya_metin):
     """Süperadmin ya da sahip (admin=True)."""
     return bool(_yk(yk_veya_metin).get('admin'))
@@ -112,7 +123,19 @@ def rol_kodu(metin):
     return 'sahip' if parsed['sahip'] else 'superadmin' if parsed['admin'] else 'proje'
 
 
+# 2.5.0: yalnız arayüz adları değişti. Süperadmin = firma yöneticisi, Sahip = sistem sahibi (teknik), proje
+# kullanıcıları = Proje admini (onay hakkı) / Düzenleyici / Görüntüleyici (hesap etiketi rol_etiketi'nden). ROL_ADLARI['proje']
+# rol sınıfının nötr adıdır (onay metinleri); tek tek hesaplar rol_etiketi ile adlandırılır.
 ROL_ADLARI = {'sahip': 'Sahip', 'superadmin': 'Süperadmin', 'proje': 'Proje kullanıcısı'}
+ROL_ACIKLAMALARI = {'sahip': 'sistem sahibi (teknik)', 'superadmin': 'firma yöneticisi',
+                    'proje': 'seçili projelerde, seçili işlemler'}
+
+
+def rol_alt_etiketi(yk):
+    """Yönetim menüsü başlığı: 'Sahip — sistem sahibi (teknik)' / 'Süperadmin — firma yöneticisi'."""
+    yk = yk or {}
+    kod = 'sahip' if yk.get('sahip') else 'superadmin' if yk.get('admin') else 'proje'
+    return '%s — %s' % (ROL_ADLARI[kod], ROL_ACIKLAMALARI[kod])
 
 
 def rol_etiketi(yk):
@@ -124,7 +147,7 @@ def rol_etiketi(yk):
         return 'Süperadmin'
     projeler = yk.get('projeler') or {}
     if any('kt' in a for a in projeler.values()):
-        return 'Takım lideri'
+        return 'Proje admini'
     if any('duzenle' in a for a in projeler.values()):
         return 'Düzenleyici'
     return 'Görüntüleyici'
@@ -133,9 +156,9 @@ def rol_etiketi(yk):
 def ozet(metin):
     parsed = coz(metin)
     if parsed['sahip']:
-        return 'Sahip — her şey, süperadminleri ve API anahtarlarını yönetir'
+        return 'Sahip (sistem sahibi, teknik) — her şey: teknik sayfalar, süperadminler, API anahtarları, erişim sınırı'
     if parsed['admin']:
-        return 'Süperadmin — tüm projeler ve yönetim'
+        return 'Süperadmin (firma yöneticisi) — tüm projeler ve kayıtlar, proje adminleri; teknik sayfalar yok'
     if not parsed['gecerli']:
         return 'Geçersiz eski yetki; projeleri yeniden seçin'
     return '; '.join(p + ': ' + ('tam' if a == TAM else ', '.join(x for x in EYLEMLER if x in a))

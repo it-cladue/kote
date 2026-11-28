@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import db, bot_yonetim, katalog, kullanicilar
 from test_web import web, seed, login, csrf, token
+from test_web import sahip_web  # noqa: F401,E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / 'app' / 'static'
@@ -36,7 +37,7 @@ def tg_row(config, tg_id):
 
 # ---- 1. /bot?sure=bad artık 500 vermez ----------------------------------------------------------------
 def test_bot_invalid_time_filter_is_ignored(web):
-    c, a = web; login(c)
+    c, a = web; sahip_web(a); login(c)
     assert bot_yonetim.sure_normalle('bad') == '' and bot_yonetim.sure_normalle('24saat') == '24saat' and bot_yonetim.sure_normalle(None) == ''
     page = c.get('/bot?sure=bad&tg_durum=zzz')
     assert page.status_code == 200
@@ -51,7 +52,7 @@ def test_bot_invalid_time_filter_is_ignored(web):
 
 # ---- 2. Onayla: boş ad Telegram adlarını korur, manuel ad yalnız görünen ada yazılır ------------------
 def test_bot_approve_keeps_names_and_manual_name_only_sets_first_name(web):
-    c, a = web; login(c)
+    c, a = web; sahip_web(a); login(c)
     tg_user(a, '1003', '', 'İsimsiz')
     assert c.post('/bot', data={'csrf': csrf(c), 'islem': 'onayla', 'tg_id': '1003'}).status_code == 200
     row = tg_row(a, '1003')
@@ -75,7 +76,7 @@ def test_bot_approve_keeps_names_and_manual_name_only_sets_first_name(web):
 
 # ---- 3. Üç ayrı form, anlaşılır bot durumu, okunur arşiv raporu ----------------------------------------
 def test_bot_page_three_forms_and_status_message(web):
-    c, a = web; login(c)
+    c, a = web; sahip_web(a); login(c)
     html = c.get('/bot').data.decode()
     for text in ('id="bot-onayla-baslik"', 'id="bot-engelle-baslik"', 'id="bot-sifirla-baslik"', 'name="islem" value="onayla"', 'name="islem" value="engelle"', 'name="islem" value="tam_sifirla"', 'data-gecersiz="Telegram ID yalnız rakamlardan oluşur'):
         assert text in html, text
@@ -101,7 +102,7 @@ def test_bot_page_three_forms_and_status_message(web):
 
 def test_archive_scan_flash_is_plain_turkish(web):
     from app import panel
-    c, a = web; login(c)
+    c, a = web; sahip_web(a); login(c)
     page = c.post('/arsiv', data={'csrf': csrf(c), 'islem': 'tara'}, follow_redirects=True)
     html = page.data.decode()
     assert 'Arşiv tarandı: 0 dosya tarandı, 0 dosya indekslendi, 0 görsel kayıtla eşleşti.' in html

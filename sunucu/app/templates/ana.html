@@ -86,7 +86,7 @@
       <a href="{{ url_for('bildirim_sayfasi') }}">Bildirim geçmişi <small>Bildirimler</small></a>
       {% if yk.admin %}<a href="{{ url_for('katalog_yonetim') }}">Proje ve kategori yönetimi <small>Yönetim</small></a><a href="{{ url_for('yonetim_kullanicilar') }}">Panel kullanıcıları <small>Yönetim</small></a>{% endif %}
     </div>
-    <p class="kucukyazi" style="margin:14px 0 0">Sürüm {{ SURUM }} · {% if durum.bot.canli %}Bot çalışıyor{% else %}{{ durum.bot.mesaj or 'Bot bağlantısı kontrol edilmeli' }}{% endif %}</p>
+    <p class="kucukyazi" style="margin:14px 0 0" data-surum-satiri>Sürüm {{ SURUM }}{% if teknik %}{# 2.5.0: bot durumu teknik bilgidir, yalnız sahip #} · <span data-bot-durumu>{% if durum.bot.canli %}Bot çalışıyor{% else %}{{ durum.bot.mesaj or 'Bot bağlantısı kontrol edilmeli' }}{% endif %}</span>{% endif %}</p>
   </section>
 </div>
 {% endblock %}

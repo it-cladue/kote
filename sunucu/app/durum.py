@@ -8,7 +8,7 @@ Her satır: {kod, ad, renk ('yesil'|'sari'|'kirmizi'|'gri'), deger, aciklama, ko
   hatirlatma    son çalışma < max(20 dk, 2×aralık) yeşil, < max(60 dk, 6×aralık) sarı, değilse kırmızı; aralık 0 ise gri
   disk          veri klasörünün diski < %80 yeşil, < %90 sarı, değilse kırmızı
   kuyruk        ölü (işlenemeyen) mesaj yok ve bekleyen < 20 yeşil; ölü > 0 ya da bekleyen ≥ 20 sarı; bekleyen ≥ 200 kırmızı
-Kırmızı satır için günde bir, satır başına bir 'Sistem' bildirimi süperadminlere yazılır (uyari_uret; idempotent).
+Kırmızı satır için günde bir, satır başına bir 'Sistem' bildirimi sahip hesaplarına yazılır (2.5.0; süperadmin almaz) (uyari_uret; idempotent).
 Saat (simdi) ve işaretler test için dışarıdan verilebilir.
 """
 import json
@@ -239,15 +239,29 @@ def ozet(rows):
 
 
 def _alicilar(conn):
-    """Sahip / süperadminler (etkin). B1 'sahip' rolünü eklerse yetki metni 'admin' olmayan sahipler de buraya eklenmeli."""
-    # 2.4.0 (B1): 'sahip' rolü de süperadmindir; sistem uyarıları ikisine de gider.
-    return [r[0] for r in conn.execute("SELECT kullanici_adi FROM panel_kullanicilari WHERE aktif=1 AND yetki IN ('admin','sahip') ORDER BY kullanici_adi")]
+    """2.5.0: yalnız etkin sahip hesapları. Sistem uyarısı sunucu komutu içerir (teknik yüzey); süperadmin (firma
+    yöneticisi) almaz."""
+    return [r[0] for r in conn.execute("SELECT kullanici_adi FROM panel_kullanicilari WHERE aktif=1 AND yetki='sahip' ORDER BY kullanici_adi")]
+
+
+def eski_uyarilari_temizle(conn):
+    """2.5.0: 2.4.x'te süperadminlere yazılmış 'sistem' bildirimlerini siler (sahip olmayan alıcılar). Dönüş: silinen satır.
+    Uyarı metni sunucu komutu taşır; firma yöneticisinin zilinde ve bildirim geçmişinde kalmaz. Her turda çalışması ucuzdur."""
+    try:
+        n = conn.execute("DELETE FROM mesaj_bildirimleri WHERE tur='sistem' AND kullanici_adi NOT IN "
+                         "(SELECT kullanici_adi FROM panel_kullanicilari WHERE yetki='sahip')").rowcount
+        if n:
+            db.degisti(conn)
+        return n
+    except sqlite3.Error:
+        return 0
 
 
 def uyari_uret(conn, rows, simdi=None):
     """Kırmızı satır başına, günde bir 'sistem' bildirimi (olay 'sistem:<kod>:<YYYY-AA-GG>'). Dönüş: eklenen satır sayısı.
     Bildirim bir kayda bağlı olmak zorunda olduğundan (tablo kısıtı) en yeni kayıt 'çapa' olarak kullanılır; hiç kayıt yoksa
     bildirim yazılmaz (kart yine kırmızı gösterir). Proje boş yazılır: uyarı bir projeye ait değildir. Bildirime tıklayınca ana sayfadaki Sistem durumu kartı açılır."""
+    eski_uyarilari_temizle(conn)
     kirmizi = [r for r in rows if r['renk'] == 'kirmizi']
     if not kirmizi:
         return 0

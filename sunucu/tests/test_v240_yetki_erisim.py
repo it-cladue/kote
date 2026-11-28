@@ -70,13 +70,14 @@ def test_sahip_rolu_cozumleme_es_anlamlilar_ve_ozet():
         assert yetki.kanonikle(metin) == 'sahip', metin
     for metin in ('superadmin', 'Süperadmin', 'SÜPERADMİN', 'admin'):
         assert yetki.kanonikle(metin) == 'admin', metin
-    assert yetki.ozet('sahip') == 'Sahip — her şey, süperadminleri ve API anahtarlarını yönetir'
+    # 2.5.0: arayüz etiketleri (saklanan değerler aynı): Sahip = sistem sahibi (teknik), Süperadmin = firma yöneticisi
+    assert yetki.ozet('sahip') == 'Sahip (sistem sahibi, teknik) — her şey: teknik sayfalar, süperadminler, API anahtarları, erişim sınırı'
     assert yetki.ozet('admin').startswith('Süperadmin')
     # Rol adları proje kodu olamaz (SAHIP:oku gibi bir metin sahip yetkisi vermez; fail-closed).
     assert not yetki.coz('SAHIP:oku')['gecerli'] and not yetki.coz('OWNER')['gecerli']
     assert yetki.rol_kodu('sahip') == 'sahip' and yetki.rol_kodu('admin') == 'superadmin' and yetki.rol_kodu('OF:oku') == 'proje'
     assert [yetki.rol_etiketi(yetki.coz(m)) for m in ('sahip', 'admin', 'OF:oku,kt;PA:oku', 'OF:oku,duzenle', 'OF:oku', '')] == \
-        ['Sahip', 'Süperadmin', 'Takım lideri', 'Düzenleyici', 'Görüntüleyici', 'Görüntüleyici']
+        ['Sahip', 'Süperadmin', 'Proje admini', 'Düzenleyici', 'Görüntüleyici', 'Görüntüleyici']
     from app import panel  # noqa: F401  (uçlar içe aktarılınca kaydolur)
     assert 'yonetim_api_anahtarlari' in yetki.SAHIP_GEREKLI_EYLEMLER and 'yonetim_erisim' in yetki.SAHIP_GEREKLI_EYLEMLER
 
@@ -84,7 +85,7 @@ def test_sahip_rolu_cozumleme_es_anlamlilar_ve_ozet():
 def test_baslik_rol_etiketi_gercek_yetkiden(web):
     c, a = web
     hesap(a, 'lider', 'OF:oku,kt'); hesap(a, 'duzen', 'OF:oku,duzenle'); hesap(a, 'bakan', 'OF:oku')
-    beklenen = {'testadmin': 'Süperadmin', 'lider': 'Takım lideri', 'duzen': 'Düzenleyici', 'bakan': 'Görüntüleyici'}
+    beklenen = {'testadmin': 'Süperadmin', 'lider': 'Proje admini', 'duzen': 'Düzenleyici', 'bakan': 'Görüntüleyici'}
     for ad, etiket in beklenen.items():
         login(c, ad)
         html = c.get('/').data.decode()
@@ -130,11 +131,12 @@ def test_sahip_kapilari_admin_403_sahip_200(web):
                                               'rol': 'admin', 'projeler': ['OF'], 'eylemler_OF': ['kt'], 'aktif': '1'})
     assert r.status_code == 302 and kullanici(a, 'okur')['yetki'] == 'OF:oku,gorsel,kt'
     assert c.post('/yonetim/kullanicilar', data={'csrf': csrf(c), 'islem': 'ekle', 'ad': 'proje.kisi', 'rol': 'admin', 'projeler': ['OF']}).status_code == 302
-    for url in ('/yonetim/katalog', '/bot', '/denetim', '/disa-aktar', '/yonetim/katalog/kategori-temizligi'):
+    for url in ('/yonetim/katalog', '/denetim', '/disa-aktar', '/yonetim/katalog/kategori-temizligi'):
         assert c.get(url).status_code == 200, url
+    assert c.get('/bot').status_code == 403  # 2.5.0: Bot sayfası teknik, yalnız sahip
     # Süperadmin satırında düzenleme formu yok, açıklama var.
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert 'Süperadmin hesabını yalnız <b>sahip</b> düzenleyebilir' in html
+    assert 'Süperadmin (firma yöneticisi) hesabını yalnız <b>sahip</b> düzenleyebilir' in html
     # Sahip olunca hepsi açılır.
     c.post('/yonetim/kullanicilar', data={'csrf': csrf(c), 'islem': 'sahip_ata', 'ad': 'testadmin', 'onay': 'testadmin'})
     assert kullanici(a, 'testadmin')['yetki'] == 'sahip'
@@ -148,6 +150,7 @@ def test_sahip_kapilari_admin_403_sahip_200(web):
 def test_sahip_gerekli_kancasi_genisletilebilir(web):
     from app import panel
     c, a = web
+    vardi = 'bot_sayfasi' in yetki.SAHIP_GEREKLI_EYLEMLER  # 2.5.0: /bot zaten sahip_gerekli; küme eski hâline döner
     yetki.SAHIP_GEREKLI_EYLEMLER.add('bot_sayfasi')
     try:
         login(c)
@@ -155,7 +158,8 @@ def test_sahip_gerekli_kancasi_genisletilebilir(web):
         sahip_yap(a); login(c)
         assert c.get('/bot').status_code == 200
     finally:
-        yetki.SAHIP_GEREKLI_EYLEMLER.discard('bot_sayfasi')
+        if not vardi:
+            yetki.SAHIP_GEREKLI_EYLEMLER.discard('bot_sayfasi')
     assert callable(panel.sahip_gerekli)
 
 
@@ -437,6 +441,7 @@ def test_eski_veritabani_izinli_ipler_sutunu_eklenir(tmp_path):
 
 def test_denetim_arama_ip_okunur_ayrinti_ve_csv(web):
     c, a = web
+    sahip_yap(a)  # 2.5.0: IP sütunu/araması/CSV sütunu yalnız sahipte (süperadmin için test_v250_a.py)
     kid = seed(a)
     adres(c, '85.1.2.3'); login(c)
     d = c.get(f'/kayit/{kid}').json

@@ -17,6 +17,7 @@ import pytest
 
 from app import api, db, hatirlatma, katalog, kullanicilar, panel
 from tests.test_web import web, login  # noqa: F401
+from tests.test_web import sahip_web  # noqa: F401,E402
 from tests.test_personel_ozet_234 import anahtar, B, _playwright_var
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -408,7 +409,7 @@ def test_bot_sayfasi_kayit_raporu_pasif_kategori_ve_anlik(web):
     """İnceleme düzeltmeleri: bot sayfası ve /kayit_raporu panel ekleyenini Telegram ID gibi göstermez; pasif SMS
     kategorisi panel eklemeyi durdurur; soru anlık görüntüsü panel formunun kuralını yansıtır; görünmez karakterler atılır."""
     from app import admin_commands
-    c, a = web
+    c, a = web; sahip_web(a)  # 2.5.0: teknik sayfa yalnız sahibe açık
     hesap(a, 'lider', 'OF:oku,kt')
     k = istemci('lider')
     r = gonder(k, uye_id=None, personel='\u200bAYŞE.K', aciklama='a\u202eb\u200dc', onayli='1')

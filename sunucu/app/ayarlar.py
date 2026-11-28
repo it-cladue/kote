@@ -60,13 +60,13 @@ KAYIT = [
          okuyan='Hatırlatma işi', sifir='0 = kapalı'),
     Ayar('BEKLEYEN_OZET_PENCERE', 'Bildirimler', 'Bekleyen özeti saat penceresi (İstanbul)',
          'SS:DD-SS:DD biçiminde, ör. 08:00-20:00. Boş bırakılırsa bütün gün.', 'pencere', '08:00-20:00', okuyan='Hatırlatma işi'),
-    Ayar('BEKLEYEN_OZET_YONETICI', 'Bildirimler', 'Süperadminler de bekleyen özeti alsın',
+    Ayar('BEKLEYEN_OZET_YONETICI', 'Bildirimler', 'Süperadminler (firma yöneticisi) de bekleyen özeti alsın',
          'Kapalıysa özet yalnız proje onay yetkililerine gider.', 'evet', '1', secenekler=_EVET, okuyan='Hatırlatma işi'),
     Ayar('GUN_SONU_SAAT', 'Bildirimler', 'Gün sonu özeti saati (İstanbul)',
          'Her gün bu saatte "bugün onaylanmayan kayıtlar" özeti gider. SS:DD biçiminde; 0 = kapalı.', 'saat', '18:00',
          okuyan='Hatırlatma işi', sifir='0 = kapalı'),
     Ayar('GUN_SONU_ALICILAR', 'Bildirimler', 'Gün sonu özeti alıcıları',
-         'Virgülle ayrılmış panel kullanıcı adları. Boş = tüm etkin süperadminler.', 'kullanicilar', '', okuyan='Hatırlatma işi'),
+         'Virgülle ayrılmış panel kullanıcı adları. Boş = tüm etkin süperadminler (firma yöneticileri).', 'kullanicilar', '', okuyan='Hatırlatma işi'),
     # ---------------------------------------------------------------- Görünürlük
     Ayar('ONAYSIZ_GORUNUM', 'Görünürlük', 'Onaysız kayıtlar (onay yetkisi olmayana)',
          '"Uyar": kırmızı rozetle görünür. "Gizle": onay yetkisi olmayan kullanıcı onaysız kaydı liste, arama, ayrıntı ve çıktıda hiç görmez.',
@@ -88,14 +88,14 @@ KAYIT = [
          okuyan='Görsel gösterimi, gece görsel işi', yeniden='Panel görünümü için: sudo systemctl restart kanit-web (gece işi bir sonraki çalışmada uygular)'),
     # ---------------------------------------------------------------- Güvenlik (2.4.1: iki adımlı doğrulama)
     Ayar('IKI_ADIM_ZORUNLU', 'Güvenlik', 'İki adımlı doğrulama (Google Authenticator) zorunlu mu',
-         '"Kapalı": isteyen kendi açar. "Yöneticiler": sahip, süperadmin ve onay (kt) yetkisi olan herkes. "Herkes": bütün panel '
+         '"Kapalı": isteyen kendi açar. "Yöneticiler": sahip, süperadmin (firma yöneticisi) ve onay (kt) yetkisi olan herkes (proje adminleri). "Herkes": bütün panel '
          'kullanıcıları. Zorunlu olup henüz kurmamış kişi giriş yapabilir ama kurulumu bitirene kadar yalnız kurulum sayfasını görür '
          '(bekleme süresi yok; siz de kurmadıysanız kaydettiğiniz anda kurulum sayfasına yönlendirilirsiniz). Kimin kurmadığı '
          'Kullanıcılar sayfasındaki "2FA" sütununda görünür. API anahtarları ve Telegram botu etkilenmez. '
          '2.4.2: bu ayar yalnız kendi ayarı "Politikaya göre" olan hesaplara uygulanır (2.4.2 öncesinden kalan hesaplar ya da '
          'Düzenle formunda böyle seçilenler). Kullanıcılar sayfasındaki "Yeni kullanıcı" formundan açılan hesaplar varsayılan '
-         'olarak zorunludur (kutu işaretli = zorunlu); kutuyu kaldırmak ya da sonradan "Zorunlu değil" seçmek yalnız süperadmin '
-         've sahibe açıktır. Hesabın kendi ayarı (Zorunlu / Zorunlu değil) bu ayardan önce gelir.',
+         'olarak zorunludur (kutu işaretli = zorunlu); kutuyu kaldırmak ya da sonradan "Zorunlu değil" seçmek yalnız süperadmin (firma '
+         'yöneticisi; kendi düzenleyebildiği hesaplarda) ve sahibe açıktır. Hesabın kendi ayarı (Zorunlu / Zorunlu değil) bu ayardan önce gelir.',
          'secim', 'kapali', secenekler=[('kapali', 'Kapalı (isteğe bağlı)'), ('yonetici', 'Yöneticiler (sahip, süperadmin, onay yetkilileri)'),
                                          ('hepsi', 'Herkes')], okuyan='Panel (her istek)'),
     Ayar('IKI_ADIM_GUVEN_GUN', 'Güvenlik', '"Bu cihazda sorma" süresi (gün)',

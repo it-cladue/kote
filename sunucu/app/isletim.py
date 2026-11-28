@@ -1,7 +1,7 @@
 """2.4.0 (B2 — işletim): Sistem durumu kartı/JSON, Yedekler sayfası, Çalışma ayarları sayfası.
 
 Adresler: /yonetim/sistem-durumu.json, /yonetim/yedekler, /yonetim/ayarlar. panel.py dosyanın sonunda bu blueprint'i kaydeder.
-Yetki: sayfaları süperadmin (admin) görür; Çalışma ayarlarını yalnız 'sahip' değiştirir (süperadmin salt okunur görür).
+Yetki (2.5.0): üç sayfa da teknik yüzeydir, yalnız sahip açar (süperadmin = firma yöneticisi 403 alır).
 """
 import sys
 from functools import wraps
@@ -9,7 +9,7 @@ from functools import wraps
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 from . import ayarlar as calisma_ayarlari
-from . import durum, yedek
+from . import durum, yedek, yetki
 
 bp = Blueprint('isletim', __name__)
 
@@ -52,20 +52,19 @@ def _admin_gerekli(f):
 
 
 def sahip_gerekli(f):
-    """B1'in panel.sahip_gerekli'si varsa o kullanılır; yoksa admin_gerekli + _sahip_mi() denetimi.
-    TODO B1: sahip_gerekli (koordinatör: B1 birleşince bu geri dönüşü panel.sahip_gerekli'ye bağlayın)."""
+    """2.5.0: yalnız sahip (teknik yüzey). Giriş/şifre kuralları panel.admin_gerekli'den gelir; üstüne sahip denetimi.
+    Uç adı ('isletim.<ad>') yetki.SAHIP_GEREKLI_EYLEMLER kümesine de eklenir; panel.before() her istekte orada da bakar.
+    (panel.sahip_gerekli burada kullanılmaz: o, blueprint öneki olmadan yalnız işlev adını kaydeder.)"""
+    yetki.SAHIP_GEREKLI_EYLEMLER.add(bp.name + '.' + f.__name__)
+
+    def ic(*a, **kw):
+        if not _sahip_mi():
+            abort(403)
+        return f(*a, **kw)
+
     @wraps(f)
     def sarmal(*a, **kw):
-        panel = _panel()
-        b1 = getattr(panel, 'sahip_gerekli', None)
-        if callable(b1):
-            return b1(f)(*a, **kw)
-
-        def ic(*a2, **kw2):
-            if not _sahip_mi():
-                abort(403)
-            return f(*a2, **kw2)
-        return panel.admin_gerekli(ic)(*a, **kw)
+        return _panel().admin_gerekli(ic)(*a, **kw)
     return sarmal
 
 
@@ -102,7 +101,7 @@ def _sablon_yardimcilari():
 # ---------------------------------------------------------------- sistem durumu
 
 @bp.route('/yonetim/sistem-durumu.json')
-@_admin_gerekli
+@sahip_gerekli
 def sistem_durumu_json():
     return jsonify(durum_verisi())
 
@@ -115,7 +114,7 @@ def _guvenli_sonraki(hedef):
 
 
 @bp.route('/yonetim/yedekler', methods=['GET', 'POST'])
-@_admin_gerekli
+@sahip_gerekli
 def yedekler():
     panel = _panel()
     if request.method == 'POST':
@@ -135,7 +134,7 @@ def yedekler():
 # ---------------------------------------------------------------- çalışma ayarları
 
 @bp.route('/yonetim/ayarlar', methods=['GET', 'POST'])
-@_admin_gerekli
+@sahip_gerekli
 def ayarlar():
     panel = _panel()
     c = _baglanti()

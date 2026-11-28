@@ -4,7 +4,7 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='isletim.css', v=SURUM) }}">{% endblock %}
 {% block icerik %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Süperadmin</p><h1>Yedekler</h1><p>Veritabanı yedekleri (kayıtlar, kullanıcılar, yorumlar, bildirimler, ayarlar). Görseller ayrıca haftalık aynada yedeklenir. Geri yükleme yalnız sunucuda, komutla yapılır.</p></div>
+  <div><p class="ust-etiket">Yalnız sahip</p><h1>Yedekler</h1><p>Veritabanı yedekleri (kayıtlar, kullanıcılar, yorumlar, bildirimler, ayarlar). Görseller ayrıca haftalık aynada yedeklenir. Geri yükleme yalnız sunucuda, komutla yapılır.</p></div>
   <div class="baslik-eylemler">{{ yedek_dugmesi(url_for('isletim.yedekler'), 'Yedek al (geri yüklenebilir)') }}<a class="btn" href="{{ url_for('isletim.ayarlar') }}">Çalışma ayarları</a></div>
 </section>
 
