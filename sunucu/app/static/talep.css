@@ -1,0 +1,54 @@
+/* Kanıt Paneli 2.5.0 (B): düzeltme talepleri sayfası ve kayıt penceresindeki talep formu. */
+.talep-sekmeler { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 var(--b2); }
+.talep-sekmeler > a { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--cizgi-koyu); color: var(--yazi); text-decoration: none; font-weight: 600; font-size: 14px; background: var(--kart); }
+.talep-sekmeler > a.aktif { background: var(--birincil); border-color: var(--birincil); color: #fff; }
+.talep-sekmeler > a.aktif .sayi-rozet { background: rgba(255,255,255,.2); color: #fff; border-color: transparent; }
+.talep-suzgec { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.talep-suzgec select { min-width: 160px; }
+.sayi-rozet { display: inline-block; min-width: 18px; padding: 1px 7px; border-radius: 999px; background: var(--yuzey-2, #f1f5f9); color: var(--yazi); font-size: 11px; font-weight: 700; text-align: center; border: 1px solid var(--cizgi); }
+.gizli-etiket { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.talep-liste { display: grid; gap: 10px; }
+.talep-satir { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; background: var(--kart); border: 1px solid var(--cizgi); border-radius: var(--yuvarlak); box-shadow: var(--golge); padding: 12px 14px; }
+.talep-satir.vurgulu { outline: 3px solid var(--odak, #2457d6); outline-offset: 2px; }
+.talep-satir.durum-acik { border-left: 4px solid var(--sari); }
+.talep-kucuk { width: 72px; height: 72px; border-radius: 8px; background: var(--yuzey-2); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--soluk); font-weight: 700; }
+.talep-kucuk img { width: 100%; height: 100%; object-fit: cover; }
+.talep-govde { min-width: 0; }
+.talep-govde p { margin: 4px 0; overflow-wrap: anywhere; }
+.talep-ust { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.talep-tur { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--birincil-yumusak); color: var(--birincil); }
+.talep-durum { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--yuzey-2); color: var(--soluk); }
+.talep-durum.durum-acik { background: var(--sari-yumusak); color: var(--sari); }
+.talep-durum.durum-yapildi { background: var(--yesil-yumusak); color: var(--yesil); }
+.talep-durum.durum-reddedildi { background: var(--kirmizi-yumusak); color: var(--kirmizi); }
+.talep-kayit { font-weight: 600; }
+.talep-uyari { color: var(--turuncu); font-weight: 600; }
+.talep-eylemler { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 8px; }
+.talep-form-kutu { flex: 0 0 auto; min-width: 0; }
+.talep-form-kutu[open] { flex: 1 1 100%; }
+#m-talep-alanlar { display: grid; gap: 8px; }
+#m-talep-alanlar:empty { display: none; }
+.talep-form-kutu > summary { list-style: none; display: inline-flex; }
+.talep-form-kutu > summary::-webkit-details-marker { display: none; }
+.talep-form { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--cizgi); border-radius: var(--yuvarlak-kucuk); background: var(--yuzey-2); min-width: 0; }
+.talep-form.satir { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: 0; flex: 1 1 280px; }
+.talep-form label { display: grid; gap: 4px; margin: 0; font-size: 13.5px; font-weight: 600; min-width: 0; }
+.talep-form label small { font-weight: 400; color: var(--soluk); }
+.talep-form input:not([type=checkbox]), .talep-form select, .talep-form textarea { width: 100%; max-width: 100%; box-sizing: border-box; }
+.talep-form .talep-onay-kutu { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.talep-form-dugmeler { display: flex; gap: 8px; flex-wrap: wrap; }
+.talep-modal-form { margin: 10px 0; padding: 12px; border: 1px solid var(--cizgi-koyu); border-radius: var(--yuvarlak); background: var(--kart); }
+.talep-modal-form h3 { margin: 0 0 6px; font-size: 15px; }
+.talep-bilgi { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.talep-bilgi legend { font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 4px; }
+.talep-bilgi-satir { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 8px; align-items: center; }
+.talep-gecmis small { display: block; color: var(--soluk); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .talep-satir { grid-template-columns: 52px minmax(0, 1fr); gap: 10px; padding: 10px; }
+  .talep-kucuk { width: 52px; height: 52px; }
+  .talep-suzgec { margin-left: 0; width: 100%; }
+  .talep-suzgec select { flex: 1; min-width: 0; }
+  .talep-form.satir { grid-template-columns: 1fr; }
+  .talep-bilgi-satir { grid-template-columns: 1fr; }
+}
+.talep-form-kutu .talep-form { max-width: 760px; }

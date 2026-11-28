@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block baslik %}Düzeltme talepleri — Kanıt Paneli{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='talep.css', v=SURUM) }}">{% endblock %}
+{% block icerik %}
+<section class="sayfa-baslik">
+  <div><p class="ust-etiket">{{ 'Firma yönetimi' if yonetici else 'Kişisel' }}</p><h1>Düzeltme talepleri</h1>
+  <p>{% if yonetici %}Proje adminlerinin yanlış girilmiş kayıtlar için açtığı talepler. <b>Uygula</b> istenen değişikliği kayda yazar (kayıt numarası ve görsel değişmez), <b>Reddet</b> talebi not ile kapatır. Talebi açan kişiye sonuç bildirimi gider.{% else %}Açtığınız düzeltme talepleri ve sonuçları. Yeni talebi kaydın penceresindeki <b>Düzeltme talebi aç</b> düğmesiyle açarsınız.{% endif %}</p></div>
+</section>
+<nav class="talep-sekmeler" aria-label="Talep sekmeleri">
+  {% for kod, ad in sekmeler %}{% if yonetici or kod == 'benim' %}
+  <a href="{{ url_for('talepler', sekme=kod, tur=tur or None) }}" class="{{ 'aktif' if sekme == kod }}" {% if sekme == kod %}aria-current="page"{% endif %} data-talep-sekme="{{ kod }}">{{ ad }} <span class="sayi-rozet">{{ sayilar[kod] }}</span></a>
+  {% endif %}{% endfor %}
+  <form method="get" class="talep-suzgec"><input type="hidden" name="sekme" value="{{ sekme }}"><label for="talep-tur" class="gizli-etiket">Tür</label>
+    <select id="talep-tur" name="tur" data-otomatik-gonder><option value="">Tüm türler</option>{% for kod, ad in turler.items() %}<option value="{{ kod }}" {{ 'selected' if tur == kod }}>{{ ad }}</option>{% endfor %}</select>
+    <button class="btn kucuk">Süz</button></form>
+</nav>
+<div class="talep-liste" id="talep-liste">
+{% for t in talepler %}
+  {% set kayit = t.kayit %}
+  <article class="talep-satir durum-{{ t.durum }}" id="talep-{{ t.id }}" data-talep="{{ t.id }}" data-durum="{{ t.durum }}">
+    <div class="talep-kucuk">{% if t.gorunur and t.kucuk %}<img src="{{ t.kucuk }}" alt="Kayıt #{{ t.kayit_id }} görseli" loading="lazy">{% else %}<span aria-hidden="true">#</span>{% endif %}</div>
+    <div class="talep-govde">
+      <div class="talep-ust">
+        <b>Talep #{{ t.id }}</b>
+        <span class="talep-tur tur-{{ t.tur }}">{{ t.tur_adi }}</span>
+        <span class="talep-durum durum-{{ t.durum }}">{{ t.durum_adi }}</span>
+        {% if kayit %}<span class="rozet" style="background:{{ renk(kayit.proje) }};color:{{ metin_rengi(renk(kayit.proje)) }}">{{ kayit.proje }}</span>{% endif %}
+        {% if t.gorunur %}<a href="{{ t.kayit_url }}" class="talep-kayit">Kayıt #{{ t.kayit_id }}</a>{% else %}<span class="talep-kayit">Kayıt #{{ t.kayit_id }}</span>{% endif %}
+      </div>
+      <p class="talep-istenen"><b>İstenen:</b> {{ t.ozet }}</p>
+      {% if t.uygulanan_ozet %}<p class="talep-istenen talep-uygulanan"><b>Uygulanan (değiştirilerek):</b> {{ t.uygulanan_ozet }}</p>{% endif %}
+      <p class="talep-sebep"><b>Açıklama:</b> {{ t.sebep }}</p>
+      <p class="kucukyazi talep-meta">{{ t.acan }} · {{ t.acilis }} · {{ t.yas }} önce
+        {% if t.gorunur and kayit %} · {% if kayit.silindi %}Kayıt silinmiş{% elif kayit.kt %}Kayıt onaylı{% else %}Kayıt onay bekliyor{% endif %}{% if kayit.personel %} · Personel {{ kayit.personel }}{% endif %}{% if kayit.kategori %} · {{ kayit.kategori }}{% endif %}{% endif %}
+        {% if not t.gorunur %} · Kayıt şu an sizin projelerinizde görünmüyor{% endif %}
+        {% if t.degisti and t.durum == 'acik' %} · <span class="talep-uyari">Kayıt talep açıldıktan sonra değişti</span>{% endif %}</p>
+      {% if t.durum != 'acik' and t.cozen %}<p class="kucukyazi talep-sonuc">{{ t.durum_adi }}: {{ t.cozen }} · {{ t.cozum_zamani }}{% if t.cozum_notu %} · Not: {{ t.cozum_notu }}{% endif %}</p>{% endif %}
+      {% if t.durum == 'acik' %}
+      <div class="talep-eylemler">
+        {% if t.form %}
+        {% if t.tur != 'diger' %}
+        <details class="talep-form-kutu" {% if loop.first %}open{% endif %}><summary class="btn kucuk birincil">Uygula…</summary>
+          <form method="post" action="{{ url_for('talep_uygula', tid=t.id) }}" class="talep-form" data-talep-form="uygula">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="surum" value="{{ kayit.surum }}">
+            <input type="hidden" name="sonraki" value="{{ url_for('talepler', sekme=sekme, tur=tur or None) }}">
+            {% if t.tur == 'proje_tasi' %}
+              <label>Hedef proje<select name="hedef_proje" data-hedef-proje>{% for p in t.form.projeler %}<option value="{{ p.code }}" {{ 'selected' if p.code == t.istenen.proje }}>{{ p.code }} — {{ p.label }}</option>{% endfor %}</select></label>
+              <label>Hedef kategori<select name="hedef_kategori" data-hedef-kategori><option value="">Kaydın kategorisi korunsun ({{ kayit.kategori or 'yok' }})</option>{% for k in t.form.hedef_kategoriler %}<option value="{{ k.code }}" {{ 'selected' if k.code == t.istenen.kategori_code }}>{{ k.label }}</option>{% endfor %}</select></label>
+              <label class="talep-onay-kutu"><input type="checkbox" name="telegram" value="1" checked> Telegram ile ekleyene "kaydın taşındı" notu gönder</label>
+              <p class="kucukyazi">Kayıt numarası, tarih, onay durumu ve görsel değişmez. Kayıt onay bekliyorsa hedef projenin proje adminlerine bildirim gider.</p>
+            {% elif t.tur == 'kategori' %}
+              <label>Doğru kategori<select name="kategori_code">{% for k in t.form.kategoriler %}<option value="{{ k.code }}" {{ 'selected' if k.code == t.istenen.kategori_code }}>{{ k.label }}</option>{% endfor %}</select></label>
+            {% elif t.tur == 'bilgi' %}
+              {% for alan, deger in (t.istenen.alanlar or {}).items() %}<label>{{ bilgi_adlari.get(alan, alan) }} <small>(şu an: {{ kayit[alan] or 'boş' }})</small><input name="{{ alan }}" value="{{ deger }}" maxlength="500"></label>{% endfor %}
+            {% elif t.tur == 'gorsel' %}
+              <input type="hidden" name="gorsel_alan" value="{{ t.istenen.alan or 'link' }}">
+              <label>Yeni görsel bağlantısı<input name="yeni_link" value="{{ t.istenen.link }}" maxlength="2048" inputmode="url"></label>
+            {% elif t.tur == 'mukerrer' %}
+              <p class="kucukyazi">Kayıt #{{ t.kayit_id }} silinenlere taşınır; asıl kayıt <a href="{{ url_for('kayitlar', durum='hepsi', ac=t.istenen.asil_kayit_id) }}">#{{ t.istenen.asil_kayit_id }}</a> kalır.</p>
+            {% elif t.tur == 'sil' %}
+              <p class="kucukyazi">Kayıt #{{ t.kayit_id }} silinenlere taşınır (gerekirse kayıt penceresinden geri alınabilir).</p>
+            {% endif %}
+            <label>Not (isteğe bağlı; talebi açan görür)<input name="not" maxlength="500"></label>
+            <button class="btn birincil" data-talep-uygula="{{ t.id }}">Uygula</button>
+          </form>
+        </details>
+        {% else %}
+        <form method="post" action="{{ url_for('talep_yapildi', tid=t.id) }}" class="talep-form satir" data-talep-form="yapildi">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sonraki" value="{{ url_for('talepler', sekme=sekme, tur=tur or None) }}">
+          <label>Not (isteğe bağlı)<input name="not" maxlength="500"></label><button class="btn basari" data-talep-yapildi="{{ t.id }}">Yapıldı</button>
+        </form>
+        {% endif %}
+        <details class="talep-form-kutu"><summary class="btn kucuk tehlike">Reddet…</summary>
+          <form method="post" action="{{ url_for('talep_reddet', tid=t.id) }}" class="talep-form" data-talep-form="reddet">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sonraki" value="{{ url_for('talepler', sekme=sekme, tur=tur or None) }}">
+            <label>Red notu (zorunlu)<textarea name="not" required maxlength="500" rows="2" data-bos="Reddederken kısa bir not yazın."></textarea></label>
+            <button class="btn tehlike" data-talep-reddet="{{ t.id }}">Reddet</button>
+          </form>
+        </details>
+        {% endif %}
+        {% if t.acan == k.kullanici_adi %}
+        <form method="post" action="{{ url_for('talep_geri_cek', tid=t.id) }}" data-onay="Talep #{{ t.id }} geri çekilsin mi?">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sonraki" value="{{ url_for('talepler', sekme=sekme, tur=tur or None) }}">
+          <button class="btn kucuk" data-talep-geri-cek="{{ t.id }}">Geri çek</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </article>
+{% else %}
+  <div class="bos-durum"><h2>Talep yok</h2><p>{% if sekme == 'acik' %}Bekleyen düzeltme talebi yok.{% elif sekme == 'benim' %}Henüz düzeltme talebi açmadınız. Kaydı açıp <b>Düzeltme talebi aç</b> düğmesini kullanın.{% else %}Sonuçlanmış talep yok.{% endif %}</p></div>
+{% endfor %}
+</div>
+{% endblock %}
+{% block script %}<script src="{{ url_for('static', filename='talep.js', v=SURUM) }}"></script><script nonce="{{ csp_nonce }}">KanitTalep.sayfa();</script>{% endblock %}

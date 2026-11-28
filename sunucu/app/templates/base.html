@@ -24,8 +24,8 @@
 </header>
 {% elif k %}
 {% set ep = request.endpoint or '' %}
-{# 2.5.0: Kişiler (Takım C) ve Düzeltme talepleri (Takım B) sayfalarının uç adları da bu listeye eklenmeli. #}
-{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar') %}
+{# 2.5.0: Kişiler (Takım C) ve Veri aktarımı (Takım E) sayfalarının uç adları da bu listeye eklenmeli. #}
+{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar','talepler') %}
 <header class="ust" id="ust-menu" data-ana-menu>
   <a class="marka" href="{{ url_for('ana') }}" aria-label="Kanıt Paneli ana sayfa"><span class="marka-isaret" aria-hidden="true">K</span>Kanıt <span>Paneli</span></a>
   <nav class="menu" id="ana-menu" aria-label="Ana menü">
@@ -38,7 +38,7 @@
     <a href="{{ url_for('denetim') }}" class="{{ 'aktif' if ep == 'denetim' }}" {% if ep == 'denetim' %}aria-current="page"{% endif %}>İşlem Geçmişi</a>
     {% if yk.admin %}
     <div class="yonetim-menu">
-      <button type="button" class="menu-baglanti {{ 'aktif' if yonetim_aktif }}" data-acilir="yonetim-acilir" aria-expanded="false" aria-controls="yonetim-acilir" aria-haspopup="true">Yönetim <span aria-hidden="true">▾</span></button>
+      <button type="button" class="menu-baglanti {{ 'aktif' if yonetim_aktif }}" data-acilir="yonetim-acilir" aria-expanded="false" aria-controls="yonetim-acilir" aria-haspopup="true">Yönetim {# 2.5.0 (B): açık düzeltme talebi sayısı; 0 iken gizli, /bildirim.json ile güncellenir #}<span class="talep-sayi-rozet {{ 'gizli' if not talep_acik }}" data-talep-rozet title="Açık düzeltme talebi"><span data-talep-sayi>{{ talep_acik }}</span><span class="ekran-okuyucu"> açık talep</span></span> <span aria-hidden="true">▾</span></button>
       <div id="yonetim-acilir" class="yonetim-acilir" hidden>
         {# 2.5.0: iki başlık. "Firma": süperadmin (firma yöneticisi) ve sahip. "Yalnız sahip": teknik yüzey (yetki.teknik_mi). #}
         <small class="yonetim-rol" data-yonetim-rol>{{ rol_alt_adi }}</small>
@@ -47,7 +47,7 @@
         <a href="{{ url_for('katalog_yonetim') }}" class="{{ 'aktif' if ep in ('katalog_yonetim','kategori_temizligi') }}">Proje / Kategoriler</a>
         <a href="{{ url_for('yonetim_kullanicilar') }}" class="{{ 'aktif' if ep == 'yonetim_kullanicilar' }}">Kullanıcılar</a>
         {# KOORDİNATÖR / Takım C: "Kişiler" (/kisiler, Telegram kişileri) bağlantısı buraya gelir. #}
-        {# KOORDİNATÖR / Takım B: "Düzeltme talepleri" (/talepler) bağlantısı buraya gelir. #}
+        <a href="{{ url_for('talepler') }}" class="{{ 'aktif' if ep == 'talepler' }}" data-talep-baglanti>Düzeltme talepleri <span class="talep-sayi-rozet {{ 'gizli' if not talep_acik }}" data-talep-rozet><span data-talep-sayi>{{ talep_acik }}</span></span></a>
         </div>
         {% if teknik %}
         <div class="yonetim-grup" data-yonetim-grup="sahip" role="group" aria-label="Yalnız sahip">

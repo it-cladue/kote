@@ -1208,6 +1208,9 @@ def kayit_json(kid):
             if d['gorsel_yerel']:
                 yol,_=COZUCU.yerel_dosya(dict(r)); d['gorsel_bozuk']=bool(yol) and not COZUCU.gecerli(yol)
         except Exception: d['gorsel_bozuk']=False
+        try:  # 2.5.0 (B): düzeltme talepleri (açma izni, kaydın talepleri, form seçenekleri)
+            from . import talep_web; d.update(talep_web.modal_bilgisi(baglanti(),r))
+        except Exception: d.setdefault('talepler',[]); d['talep_olur']=False
         try: d['gecmis']=[log_row(x) for x in baglanti().execute('SELECT zaman,kullanici,islem,eski,yeni,aciklama FROM denetim WHERE anahtar=? ORDER BY id DESC LIMIT 30',(r['anahtar'],))] if r['anahtar'] else []
         except Exception: d['gecmis']=[]
         return jsonify(d)
@@ -1226,17 +1229,15 @@ def _kayit_al(kid,action):
     return r
 
 def _hatirlatmalari_kapat(c,kid):
-    """2.3.1: onaylanan ya da silinen kaydın açık hatırlatmaları okundu olur (zil sayacı düşer); akış da bunları süzer."""
-    # 2.3.3: 2 saat hatırlatması ('hatirlatma-saat:<id>') da kapanır; toplu ve gün sonu satırları listeye bağlı olduğu için kalır.
-    c.execute("UPDATE mesaj_bildirimleri SET okundu=1 WHERE kayit_id=? AND tur='hatirlatma' AND (olay LIKE 'hatirlatma:%' OR olay LIKE 'hatirlatma-saat:%') AND okundu=0",(kid,))
+    """2.3.1: onaylanan ya da silinen kaydın açık hatırlatmaları okundu olur (zil sayacı düşer); akış da bunları süzer.
+    2.5.0: gövde app/kayit_islem.py'de (düzeltme talepleri de aynı yardımcıyı kullanır)."""
+    from . import kayit_islem; kayit_islem.hatirlatmalari_kapat(c,kid)
 
 def _kayit_bildirimlerini_kapat(c,kid):
     """2.4.0: kayıt onaylanınca, onayı kaldırılınca, silinince ya da geri alınınca o kayda ait 'Yeni kanıt' satırları ve kayda özel
     hatırlatmalar HERKES için okundu olur (zil bir daha bu kaydı göstermez). Soru / yanıt / yorum satırlarına dokunulmaz;
     proje özeti, gün sonu ve bekleyen özeti gibi listeye bağlı satırlar da kalır (_hatirlatmalari_kapat ile aynı kural)."""
-    c.execute('UPDATE bildirimler SET okundu=1 WHERE kayit_id=? AND okundu=0',(kid,))
-    c.execute("UPDATE mesaj_bildirimleri SET okundu=1 WHERE kayit_id=? AND tur='kanit' AND okundu=0",(kid,))
-    _hatirlatmalari_kapat(c,kid)
+    from . import kayit_islem; kayit_islem.kayit_bildirimlerini_kapat(c,kid)  # 2.5.0: gövde app/kayit_islem.py'de
 
 def _bildirim_onay_acik():
     """2.4.0 BILDIRIM_ONAY (varsayılan 0): 1 ise onay / onay kaldırma diğer proje sorumlularına bildirim olarak da gider.
@@ -1249,13 +1250,14 @@ def version_check(r):
         _json_hata(409,'Bu kayıt az önce başka bir kullanıcı tarafından değiştirildi. Yenileyip tekrar deneyin.')
 
 def _kt_uygula(c,r,v):
-    """Tek kayit icin onay/onay kaldirma; kayit_kt ve toplu-kt ayni kurali kullanir."""
-    from . import discussion
-    c.execute('UPDATE kayitlar SET kt=?,kt_kaynak=\'panel\',kt_kim=?,kt_zaman=?,surum=surum+1,guncelleme=? WHERE id=?',(v,g.k['kullanici_adi'],simdi(),simdi(),r['id']))
-    _kayit_bildirimlerini_kapat(c,r['id'])  # 2.4.0: onayda da onay kaldırmada da kaydın "Yeni kanıt" / hatırlatma satırları okundu
-    if _bildirim_onay_acik(): discussion.approval_notice(c,r,g.k['kullanici_adi'],v,r['surum']+1)
-    from . import bot_bildirim; bot_bildirim.onay_kuyruga(c,r,v)  # 2.4.0 (Takım C): Telegram ekleyene onay bildirimi
-    db.denetim_yaz(c,g.k['kullanici_adi'],'onayla' if v else 'onay_kaldir',r['proje'],r['anahtar'],r['kt'],v,ip())
+    """Tek kayit icin onay/onay kaldirma; kayit_kt ve toplu-kt ayni kurali kullanir.
+    2.5.0: gövde app/kayit_islem.kt_uygula (onay bildirimleri, Telegram notu ve denetim aynı)."""
+    from . import kayit_islem
+    kayit_islem.kt_uygula(c,r,v,g.k['kullanici_adi'],ip(),bildirim_onay=_bildirim_onay_acik())
+
+def _islem_hatasi(hata):
+    """2.5.0: kayit_islem.IslemHatasi → JSON hata yanıtı (abort)."""
+    _json_hata(hata.kod,hata.mesaj,**hata.ek)
 
 @app.route('/kayit/<int:kid>/kt',methods=['POST'])
 @giris_gerekli
@@ -1368,27 +1370,13 @@ def kayit_duzenle(kid):
     c=baglanti()
     with db.transaction(c):
         r=_kayit_al(kid,'duzenle'); version_check(r)
-        if r['silindi']: _json_hata(400,'Silinen kayıt düzenlenemez; önce geri alın.')
-        vals={k:request.form[k].strip()[:500] for k in DUZENLE_ALANLARI if k in request.form}
-        for k,v in vals.items():
-            if re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f]',v): _json_hata(400,'Alanlarda kontrol karakteri kullanılamaz.')
-        if 'kategori' in vals and vals['kategori'] and vals['kategori']!=(r['kategori'] or ''):
-            tanimli=_scoped_categories([r['proje']]); eslesen=next((k for k in tanimli if _tr_kucuk(k)==_tr_kucuk(vals['kategori'])),None)
-            if eslesen is None:_json_hata(403 if not g.yk['admin'] else 400,'"'+vals['kategori']+'" kategorisi '+r['proje']+' projesinde tanımlı değil; yalnız listeden seçin. Yeni kategori gerekiyorsa Yönetim → Katalog bölümünden eklenir.')
-            vals['kategori']=eslesen
-        if r['cevaplar_json']:
-            try:answers=json.loads(r['cevaplar_json'])
-            except (ValueError,TypeError):answers={}
-            if not isinstance(answers,dict):answers={}
-            previous_answers=dict(answers)
-            questions=_snapshot_questions(r['soru_anlik_json'])
-            for question in questions:
-                if question.get('preset') in vals:answers[question['key']]=vals[question['preset']]
-            if answers!=previous_answers:vals['cevaplar_json']=json.dumps(answers,ensure_ascii=False)
-        vals={k:v for k,v in vals.items() if (r[k] or '')!=v}
-        if vals:
-            c.execute('UPDATE kayitlar SET '+','.join(f'{k}=?' for k in vals)+',surum=surum+1,guncelleme=? WHERE id=?',(*vals.values(),simdi(),kid))
-            db.denetim_yaz(c,g.k['kullanici_adi'],'duzenle',r['proje'],r['anahtar'],json.dumps({k:r[k] for k in vals},ensure_ascii=False),json.dumps(vals,ensure_ascii=False),ip()); db.degisti(c)
+        # 2.5.0: gövde app/kayit_islem.duzenle (düzeltme taleplerinin "Uygula"sı da aynı kuralı çalıştırır);
+        # kategori değişince kategori_code / kategori_mode da katalogdaki karşılığıyla yazılır.
+        from . import kayit_islem
+        try:vals=kayit_islem.duzenle(c,r,{k:request.form[k] for k in DUZENLE_ALANLARI if k in request.form},g.k['kullanici_adi'],ip(),
+                                     kategori_adlari=_scoped_categories([r['proje']]) if request.form.get('kategori') else None,admin=g.yk['admin'])
+        except kayit_islem.IslemHatasi as hata:_islem_hatasi(hata)
+        if vals: db.degisti(c)
     return jsonify(ok=True,degisiklik=bool(vals),damga=_degisiklik_damgasi())
 
 # ---------- 2.3.6: panelden kanıt ekleme (kategori SMS) ----------
@@ -1598,12 +1586,10 @@ def _delete_state(kid,value):
     c=baglanti()
     with db.transaction(c):
         r=_kayit_al(kid,'sil'); version_check(r)
-        if bool(r['silindi'])==bool(value): return jsonify(ok=True,degisiklik=False)
-        reason=db.metin_temizle(request.form.get('sebep') or '',300).strip()
-        c.execute('UPDATE kayitlar SET silindi=?,silen=?,silme_zamani=?,surum=surum+1,guncelleme=? WHERE id=?',(value,g.k['kullanici_adi'] if value else None,simdi() if value else None,simdi(),kid))
-        _kayit_bildirimlerini_kapat(c,kid)  # 2.4.0: silmede de geri almada da
-        if value: from . import bot_bildirim; bot_bildirim.silme_kuyruga(c,r,reason)  # 2.4.0 (Takım C)
-        db.denetim_yaz(c,g.k['kullanici_adi'],'sil' if value else 'geri_al',r['proje'],r['anahtar'],r['silindi'],value,ip(),aciklama=reason or None); db.degisti(c)
+        # 2.5.0: gövde app/kayit_islem.silme_durumu (bildirim kapatma, Telegram silme notu ve denetim aynı).
+        from . import kayit_islem
+        if not kayit_islem.silme_durumu(c,r,value,g.k['kullanici_adi'],ip(),request.form.get('sebep') or ''): return jsonify(ok=True,degisiklik=False)
+        db.degisti(c)
     return jsonify(ok=True,degisiklik=True,damga=_degisiklik_damgasi())
 
 def _yer_tutucu_yaniti(kucuk,baslik,aciklama,durum):
@@ -2152,6 +2138,8 @@ def _bildirim_hedef(row):
     2.3.8: bekleyen özeti → kullanıcının onay yetkisi olan projelerinin bekleyen listesi (yönetici ya da tüm projelerinde
     onay yetkisi olan kullanıcı: proje süzgeci yok)."""
     olay=str(row.get('olay') or '')
+    if olay.startswith('talep:'):  # 2.5.0 (B): düzeltme talebi → /talepler (yöneticiye Açık, açana Benim sekmesi)
+        from . import talep_web; return talep_web.bildirim_hedefi(olay)
     if olay.startswith('bekleyen-ozet:'):
         yk=g.get('yk') or yetki.coz('')
         izinli=yetki.izinli_projeler(yk,projeler()) if g.get('yk') else []
@@ -2183,7 +2171,8 @@ def bildirim_json():
         item['kayit_id']=row['kayit_id'];item['personel']=row.get('personel') or '';item['kategori']=row.get('kategori') or ''
         item['url']=_bildirim_hedef(row);item['etiket']=BILDIRIM_TUR_ADLARI.get(row.get('tur'),row.get('tur') or 'Bildirim');item['ozet']=bool(row.get('ozet'))
         alerts.append(item)
-    return jsonify(bildirimler=alerts,okunmamis=data['counts']['okunmamis'],sayac=counts,degisiklik=stamp,kuyruk_bekleyen=0)
+    from . import talep_web  # 2.5.0 (B): başlıktaki "Talepler (n)" rozeti (süperadmin / sahip)
+    return jsonify(bildirimler=alerts,okunmamis=data['counts']['okunmamis'],sayac=counts,degisiklik=stamp,kuyruk_bekleyen=0,talep_acik=talep_web.json_sayaci())
 
 @app.route('/bildirimler')
 @giris_gerekli
@@ -2864,11 +2853,7 @@ def calistir():
 
 
 def _snapshot_questions(raw):
-    try:questions=json.loads(raw) if isinstance(raw,str) else (raw or [])
-    except (ValueError,TypeError):return []
-    if isinstance(questions,dict):questions=questions.get('questions',[])
-    if not isinstance(questions,list):return []
-    return [question for question in questions if isinstance(question,dict) and isinstance(question.get('key'),str) and isinstance(question.get('label'),str)]
+    from . import kayit_islem; return kayit_islem.soru_anligi(raw)  # 2.5.0: gövde app/kayit_islem.py'de
 
 def _question_answers(row):
     try:
@@ -2955,6 +2940,10 @@ def kategori_temizligi():
 from . import isletim as _isletim
 import sys as _sys
 _isletim.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))  # __main__ olarak çalışırken de panel modülü isletim'e tanıtılır
+
+# 2.5.0 (B): düzeltme talepleri (/talepler) ve kaydı başka projeye taşıma; ayrıntı app/talep_web.py
+from . import talep_web as _talep_web
+_talep_web.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
 
 if __name__=='__main__':
     calistir()

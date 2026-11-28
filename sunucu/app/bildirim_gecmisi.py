@@ -24,14 +24,19 @@ def _base(username, allowed, gizli=None, sistem=True):
               FROM bildirimler b JOIN kayitlar k ON k.id=b.kayit_id
               WHERE b.kullanici_adi=? AND k.proje IN ({places}){ek_sql}
               UNION ALL
-              SELECT b.id,'mesaj:'||b.id key,b.tur,CASE WHEN b.tur='sistem' THEN '' ELSE k.proje END proje,k.id kayit_id,b.zaman,b.okundu,
-              b.kim,COALESCE(b.metin,'') metin,k.personel,k.kategori,k.tarih,k.ekleyen_ad,k.kt,
+              SELECT b.id,'mesaj:'||b.id key,b.tur,CASE WHEN b.tur='sistem' THEN '' WHEN b.tur='talep' AND k.proje NOT IN ({places}) THEN b.proje ELSE k.proje END proje,k.id kayit_id,b.zaman,b.okundu,
+              b.kim,COALESCE(b.metin,'') metin,
+              CASE WHEN b.tur='talep' THEN NULL ELSE k.personel END personel,CASE WHEN b.tur='talep' THEN NULL ELSE k.kategori END kategori,
+              CASE WHEN b.tur='talep' THEN NULL ELSE k.tarih END tarih,CASE WHEN b.tur='talep' THEN NULL ELSE k.ekleyen_ad END ekleyen_ad,
+              CASE WHEN b.tur='talep' THEN NULL ELSE k.kt END kt,
               b.olay,CASE WHEN b.olay LIKE 'yorum:%' THEN CAST(substr(b.olay,7) AS INTEGER) END yorum_id
               FROM mesaj_bildirimleri b JOIN kayitlar k ON k.id=b.kayit_id
-              WHERE b.kullanici_adi=? AND k.proje IN ({places}){ek_sql}{sistem_sql}
+              WHERE b.kullanici_adi=? AND (b.tur='talep' OR (k.proje IN ({places}){ek_sql})){sistem_sql}
               AND NOT (b.tur='hatirlatma' AND (b.olay LIKE 'hatirlatma:%' OR b.olay LIKE 'hatirlatma-saat:%') AND (k.kt=1 OR k.silindi=1))'''
     # 2.4.0: 'sistem' bildirimleri bir projeye ait değildir (kayıt yalnız tablo kısıtı için çapa); proje rozeti/süzgeci boş.
-    return sql, [username, *allowed, *ek_params, username, *allowed, *ek_params]
+    # 2.5.0 (B): 'talep' satırları (düzeltme talebi açıldı / sonuçlandı) kişiye özeldir; kayıt artık kullanıcının projelerinde
+    # olmasa da (ör. başka projeye taşındıysa) görünür. Kayıt ayrıntısı (personel, kategori, tarih, ekleyen, onay durumu) bu satırlarda verilmez.
+    return sql, [username, *allowed, *ek_params, *allowed, username, *allowed, *ek_params]
 
 
 def liste(conn, username, allowed, filters=None, page_size=30, gizli=None, sistem=True):
@@ -108,8 +113,10 @@ def okundu(conn, username, allowed, identifiers=None, all_visible=False):
             if not all_visible and not ids:
                 continue
             params = [username, *allowed]
-            clause = f'''kullanici_adi=? AND okundu=0 AND EXISTS
-                        (SELECT 1 FROM kayitlar k WHERE k.id={table}.kayit_id AND k.proje IN ({places}))'''
+            # 2.5.0 (B): kişiye özel talep satırları (tur='talep') proje kapsamı dışında da okundu sayılır.
+            talep_ek = "tur='talep' OR " if table == 'mesaj_bildirimleri' else ''
+            clause = f'''kullanici_adi=? AND okundu=0 AND ({talep_ek}EXISTS
+                        (SELECT 1 FROM kayitlar k WHERE k.id={table}.kayit_id AND k.proje IN ({places})))'''
             if not all_visible:
                 clause += ' AND id IN (' + ','.join('?' for _ in ids) + ')'; params.extend(ids)
             changed += conn.execute('UPDATE ' + table + ' SET okundu=1 WHERE ' + clause, params).rowcount
