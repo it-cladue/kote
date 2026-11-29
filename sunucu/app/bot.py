@@ -219,6 +219,19 @@ class KisiReddi(TelegramHatasi):
         self.proje = bool(proje)
 
 
+class PanelKategoriReddi(TelegramHatasi):
+    """2.5.1: oturumdaki kategori yalnız panelden eklenir (SMS). Akış içinde yakalanır; kişi kategori adımına döner,
+    update yeniden denenmez."""
+
+
+# 2.5.1: kategori seçimi henüz yapılmamış ya da kategori bilgisi taşımayan adımlar (panel kategorisi denetimi gerekmez).
+_KATEGORI_ONCESI_ADIMLAR = frozenset({None, "", "idle", "storage", "project", "category", "lead_confirm", "lead_write"})
+# 2.5.1: eski akışı hiçbir şey yazmadan terk eden düğmeler; panel kategorisi denetiminden önce işlenir (çıkış yolu kapanmasın).
+_PANEL_KONTROL_DISI_DUGMELER = frozenset({"cancel:start", "yarim:yeni", "lead:exit", "dup:vazgec", "duzelt:iptal"})
+_KATEGORI_ALANLARI = ("category_code", "category_label", "category_mode", "category_revision", "questions",
+                      "question_snapshot", "answers", "question_index", "personel", "uye_id", "ana_uye_id", "tip")
+
+
 def _simdi() -> str:
     return db.simdi()
 
@@ -1267,7 +1280,9 @@ class KanitBot:
             else:
                 self._say(chat_id, "Kullanım: /bakim ac|kapat")
         elif cmd == "/kategori_liste":
-            rows = conn.execute("SELECT code,label,mode FROM kategoriler WHERE aktif=1 ORDER BY label").fetchall()
+            gizli = self._panel_kodlari(conn)
+            rows = [r for r in conn.execute("SELECT code,label,mode FROM kategoriler WHERE aktif=1 ORDER BY label").fetchall()
+                    if str(r["code"]).lower() not in gizli]  # 2.5.1: panel kategorisi botta listelenmez
             text_out = "<b>KATEGORİLER</b>\n" + ("\n".join(f"{_h(r['label'])} — <code>{_h(r['code'])}</code> ({_h(r['mode'])})" for r in rows) or "Kayıt yok.")
             self._say(chat_id, text_out)
         elif cmd == "/engel":
@@ -1458,19 +1473,96 @@ class KanitBot:
         if project not in self._project_codes(conn) or not kisi_kisit.durum(conn, uid).proje_izinli(project):
             return None
         category = self._category_snapshot(conn, str(row["kategori_code"]).lower(), project)
-        if not category:
+        if not category or str(category["code"]).lower() in self._panel_kodlari(conn):
+            # 2.5.1: son kategori yalnız panelden eklenen kategoriyse (SMS) kısayol hiç önerilmez.
             return None
         return {"project": project, "code": str(category["code"]), "label": str(category.get("label") or category["code"])}
 
+    def _panel_kodlari(self, conn) -> set[str]:
+        """2.5.1: yalnız panelden eklenen kategori(ler) (PANEL_EKLEME_KATEGORI, varsayılan SMS); bot bunları sunmaz."""
+        catalog = self._catalog()
+        if catalog and hasattr(catalog, "panel_kategori_kodlari"):
+            return catalog.panel_kategori_kodlari(conn)
+        return set()
+
+    def _panel_kategorisinde(self, conn, session: Optional[dict]) -> bool:
+        """2.5.1: güncellemeden önce panel kategorisi (SMS) seçilmiş, hâlâ açık oturum mu? (kod ya da ad eşleşmesi)
+
+        Kategori adımı geçilmemiş oturumlar ve /son düzeltme oturumları (var olan kaydı düzenler) denetlenmez."""
+        if not session or session.get("duzelt_kayit") or session.get("step") in _KATEGORI_ONCESI_ADIMLAR:
+            return False
+        code = str(session.get("category_code") or "").strip().lower()
+        label = str(session.get("category_label") or "").strip().casefold()
+        if not code and not label:
+            return False
+        gizli = self._panel_kodlari(conn)
+        if code and code in gizli:
+            return True
+        if code and conn.execute("SELECT 1 FROM kategoriler WHERE lower(code)=?", (code,)).fetchone():
+            # Var olan, panel dışı bir kategori: adı panel kategorisininkine benzese de botun kendi sunduğu kategoridir;
+            # ad eşleşmesi yalnız artık çözülemeyen (eski / yeniden adlandırılmış) kodlar için yedektir.
+            return False
+        if not label:
+            return False
+        if gizli:
+            isaret = ",".join("?" * len(gizli))
+            for row in conn.execute(f"SELECT label FROM kategoriler WHERE lower(code) IN ({isaret})", tuple(sorted(gizli))):
+                if str(row["label"] or "").strip().casefold() == label:
+                    return True
+        catalog = self._catalog()
+        if catalog and hasattr(catalog, "panel_kategori_etiketi"):
+            with contextlib.suppress(Exception):
+                return str(catalog.panel_kategori_etiketi(conn)).strip().casefold() == label
+        return False
+
+    def _hazir_kopyalari_sil(self) -> None:
+        """Onay için transaction öncesi hazırlanan final kopyaları siler (kayıt yazılmadığında)."""
+        for name in ("prepared_final", "prepared_final2"):
+            prepared = (self._outbox_context or {}).get(name)
+            if prepared:
+                final = (self.media_root / str(prepared)).resolve()
+                if self.media_root in final.parents and final.parent.name != "pending":
+                    with contextlib.suppress(OSError):
+                        final.unlink(missing_ok=True)
+
+    def _kategori_adimina_don(self, conn, uid: str, session: dict, chat_id: str, metin: str) -> None:
+        """Kategoriye bağlı tüm alanları temizler ve kategori adımını (filtreli klavye) gösterir; proje ve görsel korunur."""
+        for key in _KATEGORI_ALANLARI:
+            session.pop(key, None)
+        for key in ("dup_ok", "dup_id", "yarim_onceki", "bekleyen_metin", "bekleyen_mesaj_id"):
+            session.pop(key, None)
+        session["step"] = "category"
+        self._save_session(conn, uid, session)
+        self._show(conn, uid, session, chat_id, metin, self._category_keyboard(conn, str(session.get("project") or "")))
+
+    def _panel_kategorisinden_don(self, conn, uid: str, session: dict, chat_id: str) -> None:
+        """2.5.1: panel kategorisi (SMS) taşıyan açık oturum kayıt yazmadan kategori adımına döner."""
+        self._hazir_kopyalari_sil()
+        db.denetim_yaz(conn, uid, "telegram_panel_kategori_red", proje=str(session.get("project") or "") or None,
+                       yeni=str(session.get("category_code") or session.get("category_label") or "")[:200],
+                       sonuc="uyari", hedef_turu="tg_kisi", hedef_id=uid)
+        if not str(session.get("project") or "").strip():
+            for key in _KATEGORI_ALANLARI + ("dup_ok", "dup_id", "yarim_onceki", "bekleyen_metin", "bekleyen_mesaj_id"):
+                session.pop(key, None)
+            self._proje_adimina_gec(conn, uid, session, chat_id, "Bu kategori yalnız panelden eklenir; başka bir kategori seçin.\n\n")
+            return
+        self._kategori_adimina_don(conn, uid, session, chat_id, "Bu kategori yalnız panelden eklenir; başka bir kategori seçin.\n\n"
+                                   + self._screen({**session, "step": "category"}))
+
     def _category_rows(self, conn, project: str) -> list[dict]:
+        rows = None
         catalog = self._catalog()
         if catalog and hasattr(catalog, "list_categories"):
             try:
-                return [dict(row) for row in catalog.list_categories(conn, project_code=project, active_only=True)]
+                rows = [dict(row) for row in catalog.list_categories(conn, project_code=project, active_only=True)]
             except Exception as exc:
                 self._log(logging.WARNING, f"Katalog kategori seçimi okunamadı: {exc}")
-        return [dict(row) for row in conn.execute(
-            "SELECT code,label,mode,aktif FROM kategoriler WHERE aktif=1 ORDER BY label COLLATE NOCASE").fetchall()]
+        if rows is None:
+            rows = [dict(row) for row in conn.execute(
+                "SELECT code,label,mode,aktif FROM kategoriler WHERE aktif=1 ORDER BY label COLLATE NOCASE").fetchall()]
+        # 2.5.1: panel kategorisi (SMS) katalogda etkin ve bağlı kalır, ama bot klavyesinde hiç görünmez.
+        gizli = self._panel_kodlari(conn)
+        return [row for row in rows if str(row.get("code") or "").lower() not in gizli]
 
     def _category_keyboard(self, conn, project: str):
         rows = self._category_rows(conn, project)
@@ -2165,13 +2257,7 @@ class KanitBot:
     def _kisi_reddi_sonrasi(self, conn, uid: str, session: dict, chat_id: str, message_id: int, red: "KisiReddi") -> None:
         """2.5.0: onay anında kişi kısıtı reddi. Hazırlanan kalıcı kopyalar silinir; izinsiz projede proje adımına dönülür,
         askı / günlük sınırda akış kapanır. Kayıt yazılmaz, update yeniden denenmez."""
-        for name in ("prepared_final", "prepared_final2"):
-            prepared = (self._outbox_context or {}).get(name)
-            if prepared:
-                final = (self.media_root / str(prepared)).resolve()
-                if self.media_root in final.parents and final.parent.name != "pending":
-                    with contextlib.suppress(OSError):
-                        final.unlink(missing_ok=True)
+        self._hazir_kopyalari_sil()
         db.denetim_yaz(conn, uid, "telegram_kisi_red", proje=str(session.get("project") or "") or None, yeni=str(red)[:200],
                        sonuc="uyari", hedef_turu="tg_kisi", hedef_id=uid)
         if red.proje:
@@ -2200,6 +2286,8 @@ class KanitBot:
         # from being attached even when an old inline keyboard is replayed.
         project = str(session.get("project") or "").upper()
         category = self._category_snapshot(conn, str(session.get("category_code") or ""), project)
+        if str(session.get("category_code") or "").lower() in self._panel_kodlari(conn):
+            raise PanelKategoriReddi("Bu kategori yalnız panelden eklenir; başka bir kategori seçin.")
         if project not in self._project_codes(conn) or not category:
             raise TelegramHatasi("Proje veya kategori artık etkin değil; yeniden seçim yapın")
         # 2.5.0: açık kalmış oturum ya da yeniden oynatılan düğme kişi kısıtını aşamaz (aynı transaction).
@@ -2444,6 +2532,10 @@ class KanitBot:
 
     def _resume_ui(self,conn,uid,session,chat_id,note='',fresh=True):
         """Durumu değiştirmeden doğru düğmeleri görünür son mesaj olarak yeniler."""
+        if self._panel_kategorisinde(conn, session):
+            # 2.5.1: güncellemeden önce SMS seçilmiş açık / yarım oturum özete değil kategori adımına döner.
+            self._panel_kategorisinden_don(conn, uid, session, chat_id)
+            return
         # Önceki sürümden kalan yarım fotoğraf yeni seçim sorusunu atlamaz.
         if session.get('source_type') == 'resim' and session.get('save_mode') not in ('local','gyazo'):
             session['step'] = 'storage'
@@ -2515,6 +2607,11 @@ class KanitBot:
             db.denetim_yaz(conn,uid,'telegram_eski_buton',yeni=str(session.get('step')))
             self._resume_ui(conn,uid,session,chat_id,'Bu düğme eski seçim ekranına ait. Güncel adımdan devam edin.');return
         step = session.get("step")
+        if data not in _PANEL_KONTROL_DISI_DUGMELER and self._panel_kategorisinde(conn, session):
+            # 2.5.1: kategori adımı geçilmiş oturumda panel kategorisi (SMS) varsa hiçbir düğme akışı ilerletmez
+            # (eski akışı terk eden Başa dön / İptal et ve yeni başla gibi düğmeler hariç).
+            self._panel_kategorisinden_don(conn, uid, session, chat_id)
+            return
         if data == "yarim:devam" and step == "yarim":
             session["step"] = session.pop("yarim_onceki", None) or "idle"
             session.pop("bekleyen_metin", None)
@@ -2660,6 +2757,9 @@ class KanitBot:
             prepared = (self._outbox_context or {}).get("prepared_final")
             try:
                 kid, created = self._commit_record(conn, user, session, prepared)
+            except PanelKategoriReddi:
+                self._panel_kategorisinden_don(conn, uid, session, chat_id)
+                return
             except KisiReddi as red:
                 self._kisi_reddi_sonrasi(conn, uid, session, chat_id, int(message["message_id"]), red)
                 return
@@ -2707,6 +2807,12 @@ class KanitBot:
             self._resume_ui(conn,uid,session,chat_id,'Bu seçenek mevcut adım için geçerli değil. Güncel ekran yenilendi.')
 
     def _select_category(self, conn, uid: str, session: dict, chat_id: str, code: str) -> None:
+        if str(code or "").lower() in self._panel_kodlari(conn):
+            # 2.5.1: eski / elle üretilmiş düğmeyle de panel kategorisi seçilemez; akış kategori adımında kalır.
+            session["step"] = "category"
+            self._save_session(conn, uid, session)
+            self._show(conn, uid, session, chat_id, "Bu kategori yalnız panelden eklenir.", self._category_keyboard(conn, str(session.get("project") or "")))
+            return
         row = self._category_snapshot(conn, code, str(session.get("project") or ""))
         if not row:
             session["step"] = "category"
@@ -2907,6 +3013,10 @@ class KanitBot:
             return
         if text.startswith("/"):
             self._say(chat_id, "Başlamak için görsel gönderin veya Lead ID yazın. /iptal ile işlem iptal edilir.")
+            return
+        if self._panel_kategorisinde(conn, session):
+            # 2.5.1: SMS seçilmiş açık oturumda yazılan metin akışı ilerletmez; kişi kategori adımına döner.
+            self._panel_kategorisinden_don(conn, uid, session, chat_id)
             return
         if session and self._text_input(conn, chat_id, uid, session, text, int(message["message_id"])):
             return

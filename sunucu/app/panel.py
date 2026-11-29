@@ -2917,7 +2917,7 @@ def katalog_yonetim():
         except (ValueError,TypeError) as error:message=str(error);status=400
     from . import kategori_temizlik
     return render_template('katalog.html',proje_bilgileri=katalog.list_projects(c,False),kategoriler=katalog.list_categories(c,active_only=False),mesaj=message,
-                           kayit_sayilari=kategori_temizlik.katalog_sayilari(c)),status
+                           kayit_sayilari=kategori_temizlik.katalog_sayilari(c),panel_kodlari=katalog.panel_kategori_kodlari(c)),status
 
 # 2.3.5 — Kategori temizliği (yalnız süperadmin): kayıtlardaki kategori yazımlarını katalog adlarında birleştirir.
 # Önizleme yazmaz; Uygula önizleme damgasını transaction içinde yeniden doğrular. Ayrıntı: app/kategori_temizlik.py

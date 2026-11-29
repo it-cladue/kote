@@ -33,11 +33,13 @@ ISLEM_ADLARI = {
     'tg_kisi_askiya': 'Telegram kişisinin gönderimini durdurdu', 'tg_kisi_askidan': 'Telegram kişisinin gönderimini yeniden açtı',
     'tg_kisi_not': 'Telegram kişisinin notunu değiştirdi', 'telegram_proje_red': 'Telegram: izinsiz proje seçimi reddedildi',
     'telegram_kisi_red': 'Telegram: kişi kısıtı kaydı reddetti',
+    'telegram_panel_kategori_red': 'Telegram: yalnız panelden eklenen kategori reddedildi',
 }
 DENETIM_ADLARI = {
     'tg_kisi_proje': 'Kişi: proje kuralı', 'tg_kisi_sinir': 'Kişi: günlük sınır', 'tg_kisi_askiya': 'Kişi: gönderim durduruldu',
     'tg_kisi_askidan': 'Kişi: gönderim açıldı', 'tg_kisi_not': 'Kişi: not', 'telegram_proje_red': 'Telegram: izinsiz proje',
     'telegram_kisi_red': 'Telegram: kısıt reddi',
+    'telegram_panel_kategori_red': 'Telegram: panel kategorisi reddi',
 }
 ALAN_ADLARI = {'kural': 'Proje kuralı', 'gunluk_sinir': 'Günlük sınır', 'askida': 'Gönderim durduruldu',
                'askiya_sebep': 'Durdurma sebebi', 'not_metni': 'Not'}

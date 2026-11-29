@@ -360,6 +360,29 @@ def panel_kategori_hazirla(conn, etiket: str | None = None) -> dict[str, Any] | 
     return row
 
 
+def panel_kategori_kodlari(conn, etiket: str | None = None) -> set[str]:
+    """2.5.1: yalnız panelden eklenen kategorinin kod(lar)ı; bot bunları hiç göstermez ve seçtirmez.
+
+    Okur, oluşturmaz: panel_kategori_hazirla ile aynı çözüm (ayardaki kod → 'sms' → aynı ad) ve ayrıca adı
+    PANEL_EKLEME_KATEGORI ile harf duyarsız aynı olan her kategori. Okuma hatasında boş küme döner.
+    """
+    try:
+        if not _table_exists(conn, "kategoriler"):
+            return set()
+        etiket = etiket or panel_kategori_etiketi(conn)
+        anahtar = _etiket_anahtari(etiket)
+        kodlar = set()
+        bulunan = _panel_kategori_bul(conn, etiket)
+        if bulunan:
+            kodlar.add(str(bulunan["code"]).lower())
+        for row in conn.execute("SELECT code,label FROM kategoriler"):
+            if _etiket_anahtari(row["label"]) == anahtar:
+                kodlar.add(str(row["code"]).lower())
+        return kodlar
+    except Exception:
+        return set()
+
+
 def panel_kategori(conn) -> dict[str, Any] | None:
     """Panelden eklenen kanıtların kategorisi: {code,label,mode,aktif} (gerekirse önce oluşturulur)."""
     ensure_schema(conn)
