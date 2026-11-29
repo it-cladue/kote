@@ -22,7 +22,7 @@ from . import db, yetki, kullanicilar, gorsel, bot_yonetim, api, api_anahtarlari
 from . import iki_adim, qr_svg, teknik_yuzey
 from .settings import AYAR, ROOT
 
-SURUM = '2.5.1'
+SURUM = '2.5.2'
 secret_path = Path(AYAR['BOT_KLASOR']) / 'session.key'
 secret = os.getenv('SESSION_SECRET')
 if not secret:
