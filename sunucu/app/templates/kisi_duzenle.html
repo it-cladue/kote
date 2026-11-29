@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block baslik %}{{ ad }} — Kişiler — Kanıt Paneli{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='kisiler.css', v=SURUM) }}">{% endblock %}
+{% block icerik %}
+{% macro gizli(islem) -%}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="{{ islem }}"><input type="hidden" name="surum" value="{{ surum }}">{%- endmacro %}
+{% macro bildir_kutusu(id) -%}<label class="satir-label kisi-bildir" for="{{ id }}"><input id="{{ id }}" type="checkbox" name="bildir" value="1" checked> Kişiye Telegram'dan bilgi ver</label>{%- endmacro %}
+<section class="sayfa-baslik">
+  <div><p class="ust-etiket"><a href="{{ url_for('kisiler.liste') }}">Kişiler</a></p><h1>{{ ad }}</h1>
+  <p>Telegram ID <code>{{ u.id }}</code>{% if u.username and u.first_name %} · {{ u.first_name }}{% endif %} · {% for sinif,metin in durum_cipleri %}<span class="durum-etiket {{ sinif }}">{{ metin }}</span> {% endfor %}</p></div>
+  <div class="baslik-eylemler"><a class="btn birincil" href="{{ url_for('telegram_kayitlari', tg_id=u.id) }}">Kişinin kanıtları</a><a class="btn" href="{{ url_for('kisiler.liste') }}">Kişilere dön</a></div>
+</section>
+{% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="status" id="kisi-mesaj">{{ mesaj }}</div>{% endif %}
+<div class="kisi-sayac"><span><b>{{ bugun if yonetici else (sayi.bugun or 0) }}</b>{% if yonetici and d.gunluk_sinir is not none %}/{{ d.gunluk_sinir }}{% endif %} {{ 'bugün' if yonetici else 'bugün (projelerinizde)' }}</span><span><b>{{ sayi.ay or 0 }}</b> bu ay</span><span><b>{{ sayi.toplam or 0 }}</b> toplam</span><span>Son gönderim: <b>{{ son_goreli or '—' }}</b></span></div>
+<div class="kisi-izgara">
+
+<section class="kart" aria-labelledby="kimlik-baslik" id="kimlik">
+  <h2 id="kimlik-baslik">Kimlik</h2>
+  <dl class="deger-liste">
+    <dt>Kullanıcı adı</dt><dd>{{ ('@' ~ u.username) if u.username else '—' }}</dd>
+    <dt>Ad</dt><dd>{{ u.first_name or '—' }}</dd>
+    <dt>Son görülme</dt><dd>{{ u.last_seen or '—' }}</dd>
+    {% if beklenen %}<dt>Beklenen proje</dt><dd><span class="rozet" style="background:{{ renk(beklenen) }};color:{{ metin_rengi(renk(beklenen)) }}">{{ beklenen }}</span></dd>{% endif %}
+  </dl>
+  {% if yonetici %}
+  <form method="post" class="kisi-form">{{ gizli('not') }}
+    <label for="kisi-not">Not <small>(yalnız panelde görünür; kişiye gösterilmez)</small></label>
+    <textarea id="kisi-not" name="not_metni" rows="3" maxlength="1000">{{ d.not_metni }}</textarea>
+    <button class="btn">Notu kaydet</button>
+  </form>
+  {% elif d.not_metni %}<p class="kucukyazi"><b>Not:</b> {{ d.not_metni }}</p>{% endif %}
+</section>
+
+<section class="kart" aria-labelledby="proje-baslik" id="projeler">
+  <h2 id="proje-baslik">Projeler</h2>
+  {% if yonetici %}
+  <p class="kucukyazi">"İzinli" hiçbir projede işaretli değilse kişi <b>tüm projelere</b> gönderebilir. İzinli işaretlenirse yalnız o projelere gönderir; tek proje kalırsa Telegram'da proje sorulmaz. "Gönderemez" o projeyi her durumda kapatır.</p>
+  {% if oneri %}<form method="post" class="kisi-oneri">{{ gizli('yalniz_beklenen') }}<input type="hidden" name="proje" value="{{ oneri }}"><input type="hidden" name="bildir" value="1"><span>Beklenen proje <b>{{ oneri }}</b>.</span> <button class="btn kucuk">Yalnız beklenen projeye sınırla</button></form>{% endif %}
+  {% else %}
+  <p class="kucukyazi">Yalnız kendi projeleriniz gösterilir. "Gönderemez" işaretlerseniz kişi bu projeye Telegram'dan kanıt gönderemez.</p>
+  {% endif %}
+  <form method="post" class="kisi-form">{{ gizli('projeler') }}
+    <div class="kisi-proje-izgara" role="group" aria-label="Proje kuralları">
+    {% for p in proje_satirlari %}
+      <div class="kisi-proje-satir" data-proje="{{ p.code }}">
+        <span class="rozet" style="background:{{ renk(p.code) }};color:{{ metin_rengi(renk(p.code)) }}">{{ p.code }}</span>{% if not p.aktif %} <small>(pasif)</small>{% endif %}
+        {% if yonetici %}<label><input type="checkbox" name="izinli" value="{{ p.code }}" {{ 'checked' if p.kural=='izinli' }}> İzinli</label>{% elif p.kural == 'izinli' %}<small>izinli</small>{% endif %}
+        <label><input type="checkbox" name="yasak" value="{{ p.code }}" {{ 'checked' if p.kural=='yasak' }}> Gönderemez</label>
+        <small class="kisi-etkin {{ 'evet' if p.izinli_mi else 'hayir' }}">{{ 'gönderebilir' if p.izinli_mi else 'gönderemez' }}</small>
+      </div>
+    {% else %}<p class="kucukyazi">Etkin proje yok.</p>{% endfor %}
+    </div>
+    {{ bildir_kutusu('bildir-proje') }}
+    <button class="btn birincil">Projeleri kaydet</button>
+  </form>
+</section>
+
+<section class="kart" aria-labelledby="sinir-baslik" id="sinir">
+  <h2 id="sinir-baslik">Günlük sınır</h2>
+  {% if yonetici %}
+  <form method="post" class="kisi-form">{{ gizli('sinir') }}
+    <label for="kisi-sinir">Günde en çok kaç kanıt <small>(boş = sınırsız; gün İstanbul saatiyle gece yarısı başlar)</small></label>
+    <input id="kisi-sinir" name="gunluk_sinir" type="number" min="1" max="{{ GUNLUK_SINIR_EN_COK }}" inputmode="numeric" value="{{ d.gunluk_sinir if d.gunluk_sinir is not none else '' }}" placeholder="Sınırsız">
+    {{ bildir_kutusu('bildir-sinir') }}
+    <button class="btn birincil">Sınırı kaydet</button>
+  </form>
+  {% else %}<p>{% if d.gunluk_sinir is not none %}Günde en çok <b>{{ d.gunluk_sinir }}</b> kanıt.{% else %}Sınır yok.{% endif %} <small class="kucukyazi">Süperadmin değiştirir.</small></p>{% endif %}
+</section>
+
+<section class="kart" aria-labelledby="durdur-baslik" id="durdur">
+  <h2 id="durdur-baslik">Gönderimi durdur</h2>
+  {% if d.askida %}
+  <p><span class="durum-etiket bekliyor">Gönderim durduruldu</span>{% if d.sebep %} Sebep: {{ d.sebep }}{% endif %}</p>
+  {% if yonetici %}<form method="post" class="kisi-form">{{ gizli('askidan_cikar') }}{{ bildir_kutusu('bildir-ac') }}<button class="btn birincil">Gönderimi yeniden aç</button><p class="kucukyazi">Kişi parola girmeden kaldığı yerden devam eder.</p></form>{% endif %}
+  {% elif yonetici %}
+  <form method="post" class="kisi-form" data-onay="Bu kişinin Telegram'dan kanıt göndermesi durdurulsun mu?">{{ gizli('askiya_al') }}
+    <label for="kisi-sebep">Sebep <small>(zorunlu; kişiye Telegram'da gösterilir)</small></label>
+    <input id="kisi-sebep" name="sebep" maxlength="300" required placeholder="Örn. eğitim tamamlanana kadar" data-gecersiz="Sebep yazın; kişiye gösterilir.">
+    {{ bildir_kutusu('bildir-durdur') }}
+    <button class="btn tehlike">Gönderimi durdur</button>
+    <p class="kucukyazi">Engelden farklıdır: onay ve bot girişi silinmez, kişi /son ile kayıtlarını görmeye devam eder.</p>
+  </form>
+  {% else %}<p>Gönderim açık.</p>{% endif %}
+</section>
+
+{% if yonetici %}
+<section class="kart" aria-labelledby="bot-baslik" id="bot-islemleri">
+  <h2 id="bot-baslik">Bot erişimi</h2>
+  <p class="kucukyazi">Onay: kişi bot parolasını bir kez yazarak başlar. Engel: kişinin hiçbir mesajı işlenmez. Tam sıfırla: onay ve engel kaldırılır, kişi yeniden parola girer.</p>
+  <div class="buton-satir">
+    {% if u.engelli %}
+    <form method="post" class="satir-form" data-onay="Engel kaldırılsın mı?">{{ gizli('engel_kaldir') }}<button class="btn">Engeli kaldır</button></form>
+    {% elif not u.onayli %}
+    <form method="post" class="satir-form" data-onay="Bu kişi onaylansın mı?">{{ gizli('onayla') }}<button class="btn basari">Onayla</button></form>
+    {% endif %}
+    <form method="post" class="satir-form" data-onay="Onay, engel ve açık oturum silinecek; kişi yeniden bot parolası girecek. Devam edilsin mi?">{{ gizli('tam_sifirla') }}<button class="btn">Tam sıfırla</button></form>
+  </div>
+  {% if not u.engelli %}
+  <form method="post" class="kisi-form kisi-engel" data-onay="Bu kişi engellensin mi? Bot girişi silinir; engel kaldırılınca kişi bot parolasını yeniden yazar.">{{ gizli('engelle') }}
+    <label for="kisi-engel-sebep">Engel sebebi <small>(isteğe bağlı; yalnız panelde görünür)</small></label>
+    <input id="kisi-engel-sebep" name="sebep" maxlength="300" placeholder="Örn. yanlış kişi">
+    <button class="btn tehlike">Engelle</button>
+  </form>
+  {% elif u.engel_sebep %}<p class="kucukyazi">Engel sebebi: {{ u.engel_sebep }}</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="kart kisi-gecmis" aria-labelledby="gecmis-baslik" id="gecmis">
+  <h2 id="gecmis-baslik">Değişiklik geçmişi</h2>
+  {% if gecmis %}
+  <ul class="kisi-gecmis-liste">
+  {% for r in gecmis %}
+    <li><span class="nowrap kucukyazi">{{ r.zaman }}</span> <b>{{ r.kullanici }}</b> — {{ r.islem_adi }}{% if r.proje %} <span class="rozet" style="background:{{ renk(r.proje) }};color:{{ metin_rengi(renk(r.proje)) }}">{{ r.proje }}</span>{% endif %}
+      {% if r.okunur %}<br><small>{{ r.okunur|join(' · ') }}</small>{% elif r.yeni and r.islem.startswith('telegram_') %}<br><small>{{ r.yeni|striptags }}</small>{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% else %}<p class="kucukyazi">Henüz değişiklik yok.</p>{% endif %}
+</section>
+</div>
+{% endblock %}

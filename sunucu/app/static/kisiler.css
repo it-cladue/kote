@@ -1,0 +1,42 @@
+/* 2.5.0 (Takım C): Kişiler dizini ve kişi sayfası. Renkler stil.css değişkenlerinden; koyu tema kendiliğinden uyar. */
+.kisi-ozet, .kisi-sayac { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 12px; font-size: 14px; color: var(--soluk); }
+.kisi-ozet b, .kisi-sayac b { color: var(--yazi); font-variant-numeric: tabular-nums; }
+.kisi-tablo td { vertical-align: top; }
+.kisi-filtre input[name=q] { min-width: 300px; }
+.kisi-tablo .soluk { color: var(--soluk); }
+.kisi-ad { overflow-wrap: anywhere; }
+.kisi-eylem { white-space: nowrap; text-align: right; }
+.kisi-proje { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 2px solid var(--renk, var(--cizgi-koyu)); font-size: 12px; font-weight: 700; line-height: 1.5; margin: 1px 0; }
+.kisi-proje.yasak { text-decoration: line-through; color: var(--soluk); border-style: dashed; }
+.kisi-dolu { color: var(--kirmizi); font-weight: 700; }
+.kisi-izgara { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--b3, 18px); align-items: start; }
+.kisi-izgara > * { min-width: 0; }
+.kisi-gecmis { grid-column: 1 / -1; }
+.kisi-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.kisi-form .btn { align-self: flex-start; }
+.kisi-form textarea, .kisi-form input[type=number], .kisi-form input:not([type]) { width: 100%; max-width: 420px; box-sizing: border-box; }
+.kisi-engel { margin-top: 14px; border-top: 1px solid var(--cizgi); padding-top: 12px; }
+.kisi-bildir { font-size: 13px; color: var(--soluk); }
+.kisi-oneri { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin: 8px 0; border-radius: var(--yuvarlak-kucuk, 6px); background: var(--mavi-yumusak); }
+.kisi-proje-izgara { display: flex; flex-direction: column; gap: 6px; }
+.kisi-proje-satir { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 0; border-bottom: 1px solid var(--cizgi); }
+.kisi-proje-satir label { margin: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+.kisi-proje-satir .rozet { min-width: 48px; text-align: center; }
+.kisi-etkin { margin-left: auto; font-weight: 600; }
+.kisi-etkin.evet { color: var(--yesil); } .kisi-etkin.hayir { color: var(--kirmizi); }
+.kisi-gecmis-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.kisi-gecmis-liste li { overflow-wrap: anywhere; border-bottom: 1px solid var(--cizgi); padding-bottom: 6px; }
+@media (max-width: 720px) {
+  .kisi-izgara { grid-template-columns: 1fr; }
+  .kisi-sarici { overflow: visible; border: 0; box-shadow: none; background: transparent; }
+  .kisi-tablo, .kisi-tablo tbody, .kisi-tablo tr, .kisi-tablo td { display: block; width: 100%; box-sizing: border-box; }
+  .kisi-tablo { min-width: 0 !important; }
+  .kisi-tablo thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .kisi-tablo tr { background: var(--kart); border: 1px solid var(--cizgi); border-radius: var(--yuvarlak, 10px); padding: 10px 12px; margin-bottom: 10px; }
+  .kisi-tablo td { border: 0; padding: 3px 0; background: transparent !important; }
+  .kisi-filtre input[name=q] { min-width: 0; }
+  .kisi-tablo td[data-baslik]::before { content: attr(data-baslik) ": "; color: var(--soluk); font-size: 12px; }
+  .kisi-tablo td[data-baslik="Kişi"]::before { content: none; }
+  .kisi-eylem { text-align: left; white-space: normal; padding-top: 8px !important; }
+  .kisi-etkin { margin-left: 0; }
+}

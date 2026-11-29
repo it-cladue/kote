@@ -24,8 +24,8 @@
 </header>
 {% elif k %}
 {% set ep = request.endpoint or '' %}
-{# 2.5.0: Kişiler (Takım C) ve Veri aktarımı (Takım E) sayfalarının uç adları da bu listeye eklenmeli. #}
-{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar','talepler') %}
+{# 2.5.0: Veri aktarımı (Takım E) sayfasının uç adı da bu listeye eklenmeli. #}
+{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar','talepler','kisiler.liste','kisiler.duzenle') %}
 <header class="ust" id="ust-menu" data-ana-menu>
   <a class="marka" href="{{ url_for('ana') }}" aria-label="Kanıt Paneli ana sayfa"><span class="marka-isaret" aria-hidden="true">K</span>Kanıt <span>Paneli</span></a>
   <nav class="menu" id="ana-menu" aria-label="Ana menü">
@@ -36,6 +36,9 @@
     <a href="{{ url_for('excel_kontrol') }}" class="{{ 'aktif' if ep == 'excel_kontrol' }}" {% if ep == 'excel_kontrol' %}aria-current="page"{% endif %}>Kanıt Kontrolü</a>
     <a href="{{ url_for('bildirim_sayfasi') }}" class="{{ 'aktif' if ep == 'bildirim_sayfasi' }}" {% if ep == 'bildirim_sayfasi' %}aria-current="page"{% endif %}>Bildirimler</a>
     <a href="{{ url_for('denetim') }}" class="{{ 'aktif' if ep == 'denetim' }}" {% if ep == 'denetim' %}aria-current="page"{% endif %}>İşlem Geçmişi</a>
+    {% if not yk.admin and kisiler_menu %}{# 2.5.0 (C): proje adminine Telegram kişileri (yalnız kendi projeleri) #}
+    <a href="{{ url_for('kisiler.liste') }}" class="{{ 'aktif' if ep in ('kisiler.liste','kisiler.duzenle') }}" {% if ep in ('kisiler.liste','kisiler.duzenle') %}aria-current="page"{% endif %}>Kişiler</a>
+    {% endif %}
     {% if yk.admin %}
     <div class="yonetim-menu">
       <button type="button" class="menu-baglanti {{ 'aktif' if yonetim_aktif }}" data-acilir="yonetim-acilir" aria-expanded="false" aria-controls="yonetim-acilir" aria-haspopup="true">Yönetim {# 2.5.0 (B): açık düzeltme talebi sayısı; 0 iken gizli, /bildirim.json ile güncellenir #}<span class="talep-sayi-rozet {{ 'gizli' if not talep_acik }}" data-talep-rozet title="Açık düzeltme talebi"><span data-talep-sayi>{{ talep_acik }}</span><span class="ekran-okuyucu"> açık talep</span></span> <span aria-hidden="true">▾</span></button>
@@ -46,7 +49,7 @@
         <small class="yonetim-grup-baslik">Firma</small>
         <a href="{{ url_for('katalog_yonetim') }}" class="{{ 'aktif' if ep in ('katalog_yonetim','kategori_temizligi') }}">Proje / Kategoriler</a>
         <a href="{{ url_for('yonetim_kullanicilar') }}" class="{{ 'aktif' if ep == 'yonetim_kullanicilar' }}">Kullanıcılar</a>
-        {# KOORDİNATÖR / Takım C: "Kişiler" (/kisiler, Telegram kişileri) bağlantısı buraya gelir. #}
+        <a href="{{ url_for('kisiler.liste') }}" class="{{ 'aktif' if ep in ('kisiler.liste','kisiler.duzenle') }}">Kişiler</a>
         <a href="{{ url_for('talepler') }}" class="{{ 'aktif' if ep == 'talepler' }}" data-talep-baglanti>Düzeltme talepleri <span class="talep-sayi-rozet {{ 'gizli' if not talep_acik }}" data-talep-rozet><span data-talep-sayi>{{ talep_acik }}</span></span></a>
         </div>
         {% if teknik %}

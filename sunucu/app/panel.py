@@ -2009,7 +2009,9 @@ def _denetim_sorgu(args):
     allowed=_allowed();where=['1=1'];params=[]
     if not g.yk['admin']:
         if not allowed:abort(403)
-        where.append('k.proje IN ('+','.join('?' for _ in allowed)+')');params.extend(allowed)
+        # 2.5.0 (C): Telegram kişi kuralları (kayıtsız satır, hedef_turu='tg_kisi') proje alanıyla kapsamlanır.
+        yer=','.join('?' for _ in allowed)
+        where.append("(k.proje IN ("+yer+") OR (k.id IS NULL AND d.hedef_turu='tg_kisi' AND d.proje IN ("+yer+")))");params.extend(allowed);params.extend(allowed)
         gizli_sql,gizli_par=_gizli_kayit_sql('k',allowed,sol_birlesim=True)
         if gizli_sql:where.append(gizli_sql);params.extend(gizli_par)
     if not yetki.teknik_mi(g.yk):
@@ -2940,6 +2942,9 @@ def kategori_temizligi():
 from . import isletim as _isletim
 import sys as _sys
 _isletim.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))  # __main__ olarak çalışırken de panel modülü isletim'e tanıtılır
+# 2.5.0 (C): Telegram Kişiler sayfaları (/kisiler, /kisiler/<id>); ayrıntı app/kisiler.py
+from . import kisiler as _kisiler
+_kisiler.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
 
 # 2.5.0 (B): düzeltme talepleri (/talepler) ve kaydı başka projeye taşıma; ayrıntı app/talep_web.py
 from . import talep_web as _talep_web

@@ -35,6 +35,7 @@ from PIL import Image, UnidentifiedImageError
 from . import db
 from . import bot_bildirim
 from . import donusum_isleri
+from . import kisi_kisit
 from .guvenli_log import text as _guvenli_metin
 
 LOG = logging.getLogger("kanit.telegram")
@@ -82,7 +83,7 @@ YARDIM_METNI = (
     "/yanit 1203 metin — takım liderinin sorusuna yanıt (soru mesajına Reply ile de yanıtlayabilirsiniz)\n"
     "/gyazo — görseli ayrıca Gyazo bağlantısına dönüştürmeyi aç/kapat (varsayılan: yalnız sunucu)\n"
     "/iptal — yarım kalan işlemi iptal eder\n"
-    "/kimim — Telegram ID'nizi gösterir"
+    "/kimim — Telegram ID'nizi ve varsa gönderim kısıtlarınızı gösterir"
 )
 
 
@@ -208,6 +209,14 @@ class TelegramHatasi(RuntimeError):
 
 class GorselReddedildi(TelegramHatasi):
     """Kalıcı içerik/boyut reddi: yeniden indirme işe yaramaz, kullanıcıya bildirilir."""
+
+
+class KisiReddi(TelegramHatasi):
+    """2.5.0: kişi kısıtı kaydı reddetti (askı, günlük sınır, izinsiz proje). Akış içinde yakalanır, yeniden denenmez."""
+
+    def __init__(self, message: Any = "", proje: bool = False):
+        super().__init__(message)
+        self.proje = bool(proje)
 
 
 def _simdi() -> str:
@@ -1333,6 +1342,10 @@ class KanitBot:
 
     def _show(self, conn, user_id: str, session: dict, chat_id: str, text: str, keyboard: Optional[list]) -> None:
         """Her aktif adımı altta yeni bir UI ile teslim eder; eski UI sonra silinir."""
+        if keyboard and session.get("proje_otomatik"):
+            # 2.5.0: proje otomatik seçildiyse "← Geri" (projeye) ve "Proje seç" düğmeleri gösterilmez.
+            keyboard = [[b for b in row if b.get("callback_data") not in ("back:project", "cancel:project")] for row in keyboard]
+            keyboard = [row for row in keyboard if row]
         keyboard = self._decorate_keyboard(conn, user_id, keyboard)
         revision = int(session.get("ui_revision") or 0) + 1
         session["ui_revision"] = revision
@@ -1385,8 +1398,44 @@ class KanitBot:
     def _project_codes(self, conn) -> set[str]:
         return {str(row.get("code") or "").upper() for row in self._project_rows(conn)}
 
-    def _project_keyboard(self, conn, uid: Optional[str] = None):
+    def _proje_adimina_gec(self, conn, uid: str, session: dict, chat_id: str, onek: str = "") -> None:
+        """2.5.0: proje adımına giden her dal buradan geçer. Kişinin tek izinli projesi varsa klavye gösterilmez,
+        proje otomatik seçilir (geri/iptal → proje düğmeleri _show'da gizlenir); hiç izinli proje yoksa akış kapanır."""
+        session.pop("proje_otomatik", None)
+        kisi = kisi_kisit.durum(conn, uid)
+        if kisi.proje_kisitli:
+            codes = kisi.izinli_projeler(str(row.get("code") or "") for row in self._project_rows(conn))
+            if not codes:
+                self._cancel_conversion(conn, session)
+                self._remove_pending(session)
+                self._delete_session(conn, uid)
+                self._terminal(conn, chat_id, int(session.get("ui_message_id") or 0) or None, onek + kisi_kisit.bos_proje_metni())
+                return
+            if len(codes) == 1:
+                session.update({"project": codes[0], "step": "category", "proje_otomatik": 1})
+                self._show(conn, uid, session, chat_id,
+                           onek + f"<b>Proje:</b> {_h(codes[0])} (size tanımlı tek proje, otomatik seçildi).\n\nŞimdi <b>kategoriyi</b> seçin.",
+                           self._category_keyboard(conn, codes[0]))
+                return
+        session["step"] = "project"
+        self._show(conn, uid, session, chat_id, onek + self._screen(session), self._project_keyboard(conn, uid, kisi))
+
+    def _akis_reddi(self, conn, uid: str, chat_id: str, group: str = "") -> bool:
+        """2.5.0: yeni kanıt akışı başlarken askı / günlük sınır. Reddedilirse kişiye neden yazılır ve True döner."""
+        red = kisi_kisit.durum(conn, uid).red_nedeni()
+        if not red:
+            return False
+        # Albümün her fotoğrafı için ayrı mesaj gönderilmez.
+        if not group or self._uyari_izinli(uid, "kisi_red:" + group, _ALBUM_SANIYE):
+            self._say(chat_id, red)
+        return True
+
+    def _project_keyboard(self, conn, uid: Optional[str] = None, kisi: Optional[kisi_kisit.Durum] = None):
         rows = self._project_rows(conn)
+        if uid:
+            # 2.5.0: kişinin izinli projeleri (kural yoksa hepsi).
+            kisi = kisi or kisi_kisit.durum(conn, uid)
+            rows = [row for row in rows if kisi.proje_izinli(row.get("code"))]
         keys = [[self._button(str(row.get("label") or row.get("code")), f"p:{str(row.get('code')).upper()}")
                  for row in rows[i:i + 3]] for i in range(0, len(rows), 3)]
         last = self._son_kullanilan(conn, uid) if uid else None
@@ -1406,7 +1455,7 @@ class KanitBot:
         if not row:
             return None
         project = str(row["proje"] or "").upper()
-        if project not in self._project_codes(conn):
+        if project not in self._project_codes(conn) or not kisi_kisit.durum(conn, uid).proje_izinli(project):
             return None
         category = self._category_snapshot(conn, str(row["kategori_code"]).lower(), project)
         if not category:
@@ -1726,6 +1775,10 @@ class KanitBot:
             self._save_session(conn, uid, old_session)
             self._resume_ui(conn, uid, old_session, chat_id, "2. görsel de bu kanıta eklendi.")
             return
+        if self._akis_reddi(conn, uid, chat_id, group):
+            # 2.5.0: askı / günlük sınır. Yarım kalan eski akış bozulmaz; bu görselin geçici kopyası silinir.
+            self._remove_pending({"pending_path": pending})
+            return
         self._cancel_conversion(conn, old_session)
         self._remove_pending(old_session)
         session = {
@@ -1747,7 +1800,7 @@ class KanitBot:
         if os.environ.get("GYAZO_TOKEN", "").strip() and bot_bildirim.gyazo_tercihi(conn, uid):
             self._gyazo_kuyruga(conn, uid, chat_id, session)
         self._save_session(conn, uid, session)
-        self._show(conn, uid, session, chat_id, "<b>Görsel alındı.</b>\n\n" + self._screen(session), self._project_keyboard(conn, uid))
+        self._proje_adimina_gec(conn, uid, session, chat_id, "<b>Görsel alındı.</b>\n\n")
 
     def _gyazo_kuyruga(self, conn, uid: str, chat_id: str, session: dict) -> None:
         """Gyazo dönüşümü için yalnız kalıcı iş satırı; yükleme bot döngüsünde, transaction dışında yapılır."""
@@ -1772,6 +1825,8 @@ class KanitBot:
         db.degisti(conn)
 
     def _start_lead(self, conn, chat_id: str, user_id: str, text: str, message_id: int, old_session: Optional[dict]) -> None:
+        if self._akis_reddi(conn, user_id, chat_id):
+            return
         self._cancel_conversion(conn, old_session)
         self._remove_pending(old_session)
         session = {"step": "lead_confirm", "chat_id": str(chat_id), "source_type": "yazili", "source_message_id": int(message_id), "lead_id": text[:500]}
@@ -2107,6 +2162,29 @@ class KanitBot:
                     temp.unlink(missing_ok=True)
         return relative
 
+    def _kisi_reddi_sonrasi(self, conn, uid: str, session: dict, chat_id: str, message_id: int, red: "KisiReddi") -> None:
+        """2.5.0: onay anında kişi kısıtı reddi. Hazırlanan kalıcı kopyalar silinir; izinsiz projede proje adımına dönülür,
+        askı / günlük sınırda akış kapanır. Kayıt yazılmaz, update yeniden denenmez."""
+        for name in ("prepared_final", "prepared_final2"):
+            prepared = (self._outbox_context or {}).get(name)
+            if prepared:
+                final = (self.media_root / str(prepared)).resolve()
+                if self.media_root in final.parents and final.parent.name != "pending":
+                    with contextlib.suppress(OSError):
+                        final.unlink(missing_ok=True)
+        db.denetim_yaz(conn, uid, "telegram_kisi_red", proje=str(session.get("project") or "") or None, yeni=str(red)[:200],
+                       sonuc="uyari", hedef_turu="tg_kisi", hedef_id=uid)
+        if red.proje:
+            for key in ("project", "category_code", "category_label", "category_mode", "category_revision", "questions",
+                        "question_snapshot", "answers", "question_index", "personel", "uye_id", "ana_uye_id", "tip", "dup_ok", "dup_id"):
+                session.pop(key, None)
+            self._proje_adimina_gec(conn, uid, session, chat_id, str(red) + "\n\n")
+            return
+        self._cancel_conversion(conn, session)
+        self._remove_pending(session)
+        self._delete_session(conn, uid)
+        self._terminal(conn, chat_id, message_id, str(red))
+
     def _commit_record(self, conn, user: dict, session: dict, prepared_gorsel: Optional[str] = None) -> tuple[int, bool]:
         """Commit local evidence first, then bind any already-enqueued Gyazo job."""
         uid, chat_id = str(user["id"]), str(session["chat_id"])
@@ -2124,6 +2202,12 @@ class KanitBot:
         category = self._category_snapshot(conn, str(session.get("category_code") or ""), project)
         if project not in self._project_codes(conn) or not category:
             raise TelegramHatasi("Proje veya kategori artık etkin değil; yeniden seçim yapın")
+        # 2.5.0: açık kalmış oturum ya da yeniden oynatılan düğme kişi kısıtını aşamaz (aynı transaction).
+        kisi = kisi_kisit.durum(conn, uid)
+        if kisi.red_nedeni():
+            raise KisiReddi(kisi.red_nedeni())
+        if not kisi.proje_izinli(project):
+            raise KisiReddi(kisi_kisit.proje_red_metni(kisi, [str(r.get("code") or "") for r in self._project_rows(conn)]), proje=True)
         questions = session.get("question_snapshot") or session.get("questions") or []
         answers = dict(session.get("answers") or {})
         # Legacy wizard answers are also written under their snapshot keys so
@@ -2364,6 +2448,9 @@ class KanitBot:
         if session.get('source_type') == 'resim' and session.get('save_mode') not in ('local','gyazo'):
             session['step'] = 'storage'
         step=session.get('step')
+        if step=='project':
+            # 2.5.0: tek izinli projede otomatik seçim; filtreli klavye.
+            self._proje_adimina_gec(conn,uid,session,chat_id,(note+'\n\n' if note else ''));return
         keyboard={
             'storage':self._storage_keyboard(),
             'project':self._project_keyboard(conn, uid),
@@ -2472,7 +2559,7 @@ class KanitBot:
         if data == "son:kullan" and step == "project":
             last = self._son_kullanilan(conn, uid)
             if not last:
-                self._show(conn, uid, session, chat_id, "Son kullanılan proje/kategori artık etkin değil; yeniden seçim yapın.", self._project_keyboard(conn, uid))
+                self._proje_adimina_gec(conn, uid, session, chat_id, "Son kullanılan proje/kategori artık etkin değil; yeniden seçim yapın.\n\n")
                 return
             session.update({"project": last["project"], "step": "category"})
             self._select_category(conn, uid, session, chat_id, last["code"])
@@ -2481,20 +2568,14 @@ class KanitBot:
             session["save_mode"] = "local"
             session.pop("gyazo_url", None)
             session.pop("gyazo_error", None)
-            session["step"] = "project"
-            self._save_session(conn, uid, session)
-            self._show(conn, uid, session, chat_id, self._screen(session), self._project_keyboard(conn, uid))
+            self._proje_adimina_gec(conn, uid, session, chat_id)
         elif data == "storage:gyazo" and step == "storage":
             # Only a durable DB row is created here. Upload/verify run later on
             # this bot process' worker loop, never in callback or transaction.
             self._gyazo_kuyruga(conn, uid, chat_id, session)
-            session["step"] = "project"
-            self._save_session(conn, uid, session)
-            self._show(conn, uid, session, chat_id, self._screen(session), self._project_keyboard(conn, uid))
+            self._proje_adimina_gec(conn, uid, session, chat_id)
         elif data == "lead:ok" and step == "lead_confirm":
-            session["step"] = "project"
-            self._save_session(conn, uid, session)
-            self._show(conn, uid, session, chat_id, self._screen(session), self._project_keyboard(conn, uid))
+            self._proje_adimina_gec(conn, uid, session, chat_id)
         elif data == "lead:change" and step == "lead_confirm":
             session["step"] = "lead_write"
             self._save_session(conn, uid, session)
@@ -2506,6 +2587,13 @@ class KanitBot:
             project = data[2:].upper()
             if project not in self._project_codes(conn):
                 self._show(conn, uid, session, chat_id, "Bu proje artık etkin değil; yeniden seçim yapın.", self._project_keyboard(conn, uid))
+                return
+            kisi = kisi_kisit.durum(conn, uid)
+            if not kisi.proje_izinli(project):
+                # 2.5.0: eski / elle üretilmiş düğme izinsiz projeyi seçemez.
+                db.denetim_yaz(conn, uid, "telegram_proje_red", proje=project, yeni=project, sonuc="uyari", hedef_turu="tg_kisi", hedef_id=uid)
+                aktif = [str(row.get("code") or "") for row in self._project_rows(conn)]
+                self._proje_adimina_gec(conn, uid, session, chat_id, kisi_kisit.proje_red_metni(kisi, aktif) + "\n\n")
                 return
             session.update({"project": project, "step": "category"})
             self._save_session(conn, uid, session)
@@ -2544,9 +2632,7 @@ class KanitBot:
         elif data == "back:project" and step == "category":
             for key in ("project", "category_code", "category_label", "category_mode", "personel", "uye_id", "ana_uye_id", "tip"):
                 session.pop(key, None)
-            session["step"] = "project"
-            self._save_session(conn, uid, session)
-            self._show(conn, uid, session, chat_id, self._screen(session), self._project_keyboard(conn, uid))
+            self._proje_adimina_gec(conn, uid, session, chat_id)
         elif data == "back:category" and step == "personel":
             for key in ("category_code", "category_label", "category_mode", "personel", "uye_id", "ana_uye_id", "tip"):
                 session.pop(key, None)
@@ -2572,7 +2658,11 @@ class KanitBot:
             self._to_summary(conn, uid, session, chat_id)
         elif data == "confirm" and step == "summary":
             prepared = (self._outbox_context or {}).get("prepared_final")
-            kid, created = self._commit_record(conn, user, session, prepared)
+            try:
+                kid, created = self._commit_record(conn, user, session, prepared)
+            except KisiReddi as red:
+                self._kisi_reddi_sonrasi(conn, uid, session, chat_id, int(message["message_id"]), red)
+                return
             message_text = "<b>✅ Kanıtınız panele işlendi, teşekkürler.</b>" if created else "Bu kaynak mesaj zaten kaydedilmişti; tekrar kayıt oluşturulmadı."
             # 2.4.0: kayıt numarası her saklama yönteminde hemen gönderilir (geç gelince
             # kullanıcılar görseli yeniden gönderiyordu). Gyazo bağlantısının sonucu ayrıca
@@ -2599,9 +2689,7 @@ class KanitBot:
             elif choice == "project":
                 for key in ("project", "category_code", "category_label", "category_mode", "personel", "uye_id", "ana_uye_id", "tip"):
                     session.pop(key, None)
-                session["step"] = "project"
-                self._save_session(conn, uid, session)
-                self._show(conn, uid, session, chat_id, self._screen(session), self._project_keyboard(conn, uid))
+                self._proje_adimina_gec(conn, uid, session, chat_id)
             elif choice == "category":
                 for key in ("category_code", "category_label", "category_mode", "personel", "uye_id", "ana_uye_id", "tip"):
                     session.pop(key, None)
@@ -2656,7 +2744,13 @@ class KanitBot:
         if text.split(" ", 1)[0].lower() == "/kimim":
             # Yetkili kullanıcıya her zaman; engelli/onaysız kişiye hız sınırıyla yanıt.
             if authorized or self._uyari_izinli(uid, "kimim", 60):
-                self._say(chat_id, f"<b>Telegram ID:</b> <code>{_h(uid)}</code>\n<b>Ad:</b> {_h(user.get('username') or user.get('first_name') or '-')}")
+                kimlik = f"<b>Telegram ID:</b> <code>{_h(uid)}</code>\n<b>Ad:</b> {_h(user.get('username') or user.get('first_name') or '-')}"
+                kisi = kisi_kisit.durum(conn, uid) if authorized else None
+                if kisi is not None and kisi.kisitli:
+                    # 2.5.0: kişinin gönderim kısıtları (yalnız kendisine).
+                    aktif = [str(row.get("code") or "") for row in self._project_rows(conn)]
+                    kimlik += "\n\n" + "\n".join(kisi_kisit.ozet_satirlari(kisi, aktif))
+                self._say(chat_id, kimlik)
             return
         session = self._get_session(conn, uid)
         if profile.get("engelli"):

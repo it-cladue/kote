@@ -183,11 +183,13 @@ def _ready(conn):
         # 2.4.1: iki adımlı doğrulama sütunları ve iki_adim_kurtarma / iki_adim_cihazlar tabloları (core_schema_241_iki_adim).
         # 2.4.2: hesap başına iki adımlı doğrulama zorunluluğu, panel_kullanicilari.iki_adim_zorunlu (core_schema_242_iki_adim_hesap).
         # 2.5.0 (B): düzeltme talepleri tablosu, app/talep.py (core_schema_250_talep).
+        # 2.5.0 (C): Telegram kişi kısıtları, tg_kisi_ayar / tg_kisi_proje (core_schema_250_kisi; app/kisi_kisit.py).
         return (ayar_al(conn, 'core_schema_23') == '1' and ayar_al(conn, 'core_schema_24') == '1'
                 and ayar_al(conn, 'core_schema_25') == '1' and ayar_al(conn, 'core_schema_240_erisim') == '1'
                 and ayar_al(conn, 'core_schema_241_iki_adim') == '1'
                 and ayar_al(conn, 'core_schema_242_iki_adim_hesap') == '1'
-                and ayar_al(conn, 'core_schema_250_talep') == '1')
+                and ayar_al(conn, 'core_schema_250_talep') == '1'
+                and ayar_al(conn, 'core_schema_250_kisi') == '1')
     except sqlite3.OperationalError:
         return False
 
@@ -231,8 +233,9 @@ def baglan(yol):
                                                         ('iki_adim_son_sayac','INTEGER DEFAULT 0'),('iki_adim_tarih','TEXT')])
             # 2.4.2: hesap başına zorunluluk. NULL = politikaya göre (mevcut hesaplar böyle kalır), 1 = zorunlu, 0 = zorunlu değil.
             _add_columns(conn, 'panel_kullanicilari', [('iki_adim_zorunlu','INTEGER')])
-            from . import katalog, donusum_isleri, yetki
+            from . import katalog, donusum_isleri, yetki, kisi_kisit
             katalog.ensure_schema(conn)
+            kisi_kisit.ensure_schema(conn)  # 2.5.0 (C): satır yoksa bugünkü davranış
             donusum_isleri.ensure_schema(conn)
             from . import talep
             talep.ensure_schema(conn)  # 2.5.0 (B): düzeltme talepleri
@@ -243,6 +246,7 @@ def baglan(yol):
             ayar_yaz(conn, 'core_schema_241_iki_adim', '1')
             ayar_yaz(conn, 'core_schema_242_iki_adim_hesap', '1')
             ayar_yaz(conn, 'core_schema_250_talep', '1')
+            ayar_yaz(conn, 'core_schema_250_kisi', '1')
         return conn
     except BaseException:
         conn.close()
