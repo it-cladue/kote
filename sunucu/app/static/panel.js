@@ -534,13 +534,18 @@ window.Panel = (function () {
     /* 2.5.1 (H): satırdaki/karttaki kategori hücresi kayitlar.html ile aynı işaretleme: 'Manuel kayıt · CD' ya da başlık. */
     function kategoriHucre(k){var c=cardOf(k.id),kt=c&&c.querySelector('td.k-kategori, .satir1 .kat');if(!kt)return;var b=k.kategori_basligi||'—';
       kt.title=k.kategori||'';kt.innerHTML=k.kategori_manuel?'<span class="kategori-manuel">Manuel kayıt</span> <small class="kategori-ham">·&nbsp;'+esc(k.kategori)+'</small>':(kt.tagName==='TD'&&k.kaynak==='panel'&&k.kategori?'<span class="kategori-rozet">'+esc(b)+'</span>':esc(b));}
-    function kategoriSecenekleri(k){var sel=form.elements.kategori,ipucu=document.getElementById('m-kategori-ipucu'),mevcut=k.kategori||'';sel.classList.remove('hatali');
-      function doldur(liste){var bulundu=false,html='<option value="">— Kategori yok —</option>';liste.forEach(function(x){var secili=x.toLowerCase()===mevcut.toLowerCase();if(secili)bulundu=true;html+='<option value="'+esc(x)+'"'+(secili?' selected':'')+'>'+esc(x)+'</option>';});
-        if(mevcut&&!bulundu)html+='<option value="'+esc(mevcut)+'" selected>'+esc(mevcut)+' (bu projede tanımlı değil)</option>';
+    /* 2.5.1 (H2): liste sunucudan gelir (d.secenekler): yalnız projenin katalog kategorileri + kaydın kendi yazımı (katalog adıyla
+       birebir değilse tek ek seçenek, seçili: 'CD (kayıttaki yazım — Manuel kayıt)'). Kategoriye dokunmadan kaydetmek kayıttaki
+       yazımı aynen gönderir; sunucu onu hiç yazmaz. Başka kayıtlardaki ham yazımlar (DDST, '30 GÜN' …) sunulmaz. */
+    function kategoriSecenekleri(k){var sel=form.elements.kategori,ipucu=document.getElementById('m-kategori-ipucu'),mevcut=(k.kategori||'').trim();sel.classList.remove('hatali');
+      function eskiBicim(adlar){var bulundu=false,l=adlar.map(function(x){var s=x===mevcut;if(s)bulundu=true;return {deger:x,ad:x,secili:s};});
+        if(mevcut&&!bulundu)l.push({deger:mevcut,ad:mevcut+' (bu projede tanımlı değil)',secili:true,kayittaki:true});return l;}
+      function doldur(liste,katalogSayisi){var html='<option value="">— Kategori yok —</option>',kendi=null;
+        liste.forEach(function(x){if(x.kayittaki)kendi=x;html+='<option value="'+esc(x.deger)+'"'+(x.secili?' selected':'')+(x.kayittaki?' data-kayittaki="1"':'')+'>'+esc(x.ad)+'</option>';});
         sel.innerHTML=html;sel.disabled=false;
-        if(ipucu)ipucu.textContent=liste.length?(k.proje+' projesine tanımlı '+liste.length+' kategori. Listede olmayan bir kategori gerekiyorsa Yönetim → Katalog bölümünden eklenir.'):('Bu projeye tanımlı kategori yok; Yönetim → Katalog bölümünden eklenebilir.');}
+        if(ipucu)ipucu.textContent=(katalogSayisi?(k.proje+' projesine tanımlı '+katalogSayisi+' kategori. Listede olmayan bir kategori gerekiyorsa Yönetim → Katalog bölümünden eklenir.'):('Bu projeye tanımlı kategori yok; Yönetim → Katalog bölümünden eklenebilir.'))+(kendi?' Kayıttaki yazım ('+kendi.deger+') değiştirilmezse aynen kalır.':'');}
       sel.innerHTML='<option value="'+esc(mevcut)+'" selected>'+(mevcut?esc(mevcut):'— Kategori yok —')+'</option>';sel.disabled=true;if(ipucu)ipucu.textContent='Kategoriler yükleniyor…';
-      kayitIstek('/kategoriler.json?proje='+encodeURIComponent(k.proje||'')).then(function(d){doldur(d.kategoriler||[]);}).catch(function(e){doldur(mevcut?[mevcut]:[]);if(ipucu)ipucu.textContent='Kategori listesi alınamadı ('+e.message+'); yalnız mevcut kategori korunabilir.';});}
+      kayitIstek('/kategoriler.json?proje='+encodeURIComponent(k.proje||'')+'&kayit='+encodeURIComponent(k.id)).then(function(d){var adlar=d.kategoriler||[];doldur(Array.isArray(d.secenekler)?d.secenekler:eskiBicim(adlar),adlar.length);}).catch(function(e){doldur(eskiBicim([]),0);if(ipucu)ipucu.textContent='Kategori listesi alınamadı ('+e.message+'); yalnız mevcut kategori korunabilir.';});}
     function validateEdit(d){var errors=[];['personel','uye_id','ana_uye_id','lead_id','tip','kategori','aciklama'].forEach(function(n){form.elements[n].classList.remove('hatali');if(d[n].length>500){errors.push('Alanlar en çok 500 karakter olabilir.');form.elements[n].classList.add('hatali');}if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(d[n])){errors.push('Alanlarda kontrol karakteri kullanılamaz.');form.elements[n].classList.add('hatali');}});
       if(!d.personel&&!d.uye_id&&!d.ana_uye_id&&!d.lead_id){errors.push('Personel kodu, üye ID, ana üye ID veya lead ID alanlarından en az biri dolu olmalı.');form.elements.personel.classList.add('hatali');}
       ['uye_id','ana_uye_id','lead_id'].forEach(function(n){if(d[n]&&/\s/.test(d[n])){errors.push((n==='uye_id'?'Üye ID':n==='ana_uye_id'?'Ana üye ID':'Lead ID')+' boşluk içeremez.');form.elements[n].classList.add('hatali');}});

@@ -229,7 +229,7 @@ def test_edit_category_must_come_from_project_catalog(web):
     c.post('/cikis', data={'csrf': csrf(c)}); login(c, 'ofedit')
     r = c.post(f'/kayit/{kid}/duzenle', data={'csrf': csrf(c), 'kategori': 'YOK_BOYLE'})
     assert r.status_code == 403 and 'tanımlı değil' in r.json['hata']
-    js = static('panel.js'); assert "kayitIstek('/kategoriler.json?proje='+encodeURIComponent(k.proje||''))" in js and 'bu projede tanımlı değil' in js
+    js = static('panel.js'); assert "kayitIstek('/kategoriler.json?proje='+encodeURIComponent(k.proje||'')+'&kayit='+encodeURIComponent(k.id))" in js and 'bu projede tanımlı değil' in js  # 2.5.1 (H2): kaydın kendi yazımı için ?kayit=
 
 
 # ---------------------------------------------------------------- 23: ?ac derin bağlantı adres çubuğunda kalır

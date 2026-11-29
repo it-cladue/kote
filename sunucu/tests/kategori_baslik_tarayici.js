@@ -73,14 +73,24 @@ async function senaryo(browser, genislik) {
   if (genislik === 1366) {
     // düzenleyip kaydedince satır ham metne dönmez: çip ve küçük ham yazım kalır (panel.js kategoriHucre)
     const ilkId = await page.$eval('tr.kayit', (r) => r.getAttribute('data-id'));
+    const hamOnce = await page.$eval('tr.kayit[data-id="' + ilkId + '"] td.k-kategori .kategori-ham', (e) => e.textContent.trim().replace(/^·\s*/, ''));
     await page.locator('#modal [data-eylem="duzenle"], #modal button:has-text("Düzenle")').first().click();
+    // 2.5.1 (H2): Düzenle kategori listesi = katalog adları + kaydın kendi yazımı (seçili), başka ham yazım yok
+    await page.waitForFunction(() => { const s = document.getElementById('m-kategori-secim'); return s && !s.disabled && s.options.length > 2; }, null, { timeout: 10000 });
+    const duz = await page.$eval('#m-kategori-secim', (s) => ({ secili: s.value, ops: Array.from(s.options).map((o) => [o.value, o.textContent.trim(), o.selected]) }));
+    const KATALOG = ['ARK', 'DDS', 'DDT', 'HGST', 'PRCST', 'LPST', 'CVPS', 'btagsz', '30gün', 'S.ARK', 'SMS'];
+    const kendi = duz.ops.filter((o) => /\(kayıttaki yazım — Manuel kayıt\)$/.test(o[1]));
+    dogrula(kendi.length === 1 && kendi[0][0] === hamOnce && kendi[0][2] && duz.secili === hamOnce, 'Düzenle kendi yazımı: ' + JSON.stringify(duz));
+    dogrula(JSON.stringify(duz.ops.map((o) => o[0])) === JSON.stringify([''].concat(KATALOG, [hamOnce])), 'Düzenle listesi: ' + JSON.stringify(duz.ops));
+    HAM.filter((h) => h !== hamOnce).forEach((h) => dogrula(!duz.ops.some((o) => o[0] === h), 'Düzenle listesinde başka ham yazım: ' + h));
+    await ekran(page, 'duzenle-kategori-listesi-' + genislik);
     await page.fill('#modal form [name=aciklama]', 'tarayici duzenleme');
     await page.locator('#modal form button[type=submit]').first().click();
     await page.waitForFunction(() => /tarayici duzenleme/.test(document.getElementById('m-alanlar').innerText), null, { timeout: 10000 });
     const hucre2 = await page.$eval('tr.kayit[data-id="' + ilkId + '"] td.k-kategori', (e) => [
       e.querySelector('.kategori-manuel') ? e.querySelector('.kategori-manuel').textContent.trim() : '',
       e.querySelector('.kategori-ham') ? e.querySelector('.kategori-ham').textContent.trim() : '']);
-    dogrula(hucre2[0] === 'Manuel kayıt' && HAM.includes(hucre2[1].replace(/^·\s*/, '')), 'kayıt sonrası satır: ' + JSON.stringify(hucre2));
+    dogrula(hucre2[0] === 'Manuel kayıt' && hucre2[1].replace(/^·\s*/, '') === hamOnce, 'kayıt sonrası satır (yazım aynen kalmalı): ' + JSON.stringify(hucre2) + ' ' + hamOnce);
   }
   await page.keyboard.press('Escape');
   // 3. Rapor: tek "Manuel kayıt" sütunu

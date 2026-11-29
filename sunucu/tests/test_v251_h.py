@@ -552,3 +552,185 @@ def test_durumlar_manuel_sutunu_kiyaslanmaz(web):
                 assert x['sutun'] != M, (grp['kod'], x)
     finally:
         con.close()
+
+
+# ---------------------------------------------------------------- 8. 2.5.1-H2: Düzenle listesi yalnız katalog
+# Operatör: "sadece ana başlıklar kalsın". Kayıt penceresindeki Düzenle kategori listesi, talep formları ve Projeye taşı yalnız
+# projenin katalog kategorilerini sunar; düzenlenen kaydın kendi (katalog adıyla birebir olmayan) yazımı tek ek seçenek olarak
+# seçili gelir. Sunucu katalogda olmayan ve kaydın kendi yazımı olmayan kategoriyi 400 "Kategori katalogdan seçilmeli." ile reddeder.
+KATALOG_ADLARI = ['ARK', 'DDS', 'DDT', 'HGST', 'PRCST', 'LPST', 'CVPS', 'btagsz', '30gün', 'S.ARK', 'SMS']
+XHR = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
+KATALOGDAN = 'Kategori katalogdan seçilmeli.'
+
+
+def _csrf(c):
+    with c.session_transaction() as s:
+        return s['csrf']
+
+
+def _post(c, url, **data):
+    data.setdefault('csrf', _csrf(c))
+    return c.post(url, data=data, headers=XHR)
+
+
+def _kayit_satiri(a, kid):
+    con = db.baglan(a['DB'])
+    try:
+        return dict(con.execute('SELECT * FROM kayitlar WHERE id=?', (kid,)).fetchone())
+    finally:
+        con.close()
+
+
+def _duzenle_listesi(c, proje, kid=None):
+    r = c.get('/kategoriler.json?proje=' + proje + ('&kayit=%d' % kid if kid else ''))
+    assert r.status_code == 200, r.get_data(as_text=True)
+    return r.get_json()
+
+
+def test_h2_duzenle_listesi_manuel_kayit_katalog_ve_kendi_yazimi(web):
+    c, a = web
+    ids = tohumla(a)
+    login(c)
+    d = _duzenle_listesi(c, 'OF', ids[14])                       # 'CD' (Manuel kayıt)
+    assert d['kategoriler'] == KATALOG_ADLARI                    # eski alan: yalnız katalog adları, katalog sırası
+    sec = d['secenekler']
+    assert [s['deger'] for s in sec] == KATALOG_ADLARI + ['CD']
+    assert all(s['katalog'] and not s['kayittaki'] and not s['secili'] for s in sec[:-1])
+    assert sec[-1] == dict(deger='CD', ad='CD (kayıttaki yazım — Manuel kayıt)', katalog=False, kayittaki=True, secili=True, baslik=M)
+    tum = json.dumps(d, ensure_ascii=False)
+    for ham in MANUEL_HAM - {'CD'}:
+        assert '"%s"' % ham not in tum, ham
+    # kayıt belirtilmeyen istek: yalnız katalog
+    d2 = _duzenle_listesi(c, 'OF')
+    assert d2['kategoriler'] == KATALOG_ADLARI and [s['deger'] for s in d2['secenekler']] == KATALOG_ADLARI
+
+
+def test_h2_duzenle_listesi_katalog_kategorili_kayit_ek_secenek_yok(web):
+    c, a = web
+    ids = tohumla(a)
+    login(c)
+    d = _duzenle_listesi(c, 'OF', ids[10])                       # 'DDS' (katalog adı birebir)
+    assert [s['deger'] for s in d['secenekler']] == KATALOG_ADLARI
+    assert [s['deger'] for s in d['secenekler'] if s['secili']] == ['DDS'] and not any(s['kayittaki'] for s in d['secenekler'])
+    # katalog adından farklı yazılmış katalog kaydı (BTAGSZ → btagsz): yazım korunur, başlığıyla etiketlenir
+    d = _duzenle_listesi(c, 'OF', ids[0])
+    assert d['secenekler'][-1] == dict(deger='BTAGSZ', ad='BTAGSZ (kayıttaki yazım — btagsz)', katalog=False, kayittaki=True,
+                                       secili=True, baslik='btagsz')
+    assert [s['deger'] for s in d['secenekler'] if s['secili']] == ['BTAGSZ']
+    # kategorisiz kayıt: ek seçenek yok, hiçbiri seçili değil
+    d = _duzenle_listesi(c, 'OF', ids[18])
+    assert [s['deger'] for s in d['secenekler']] == KATALOG_ADLARI and not any(s['secili'] for s in d['secenekler'])
+
+
+def test_h2_proje_kendi_kategori_alt_kumesi(web):
+    c, a = web
+    ids = tohumla(a)
+    con = db.baglan(a['DB'])
+    try:
+        katalog.save_category(con, 'paozel', 'PA Özel', mode='tek_uye', projects=['PA'], questions=None, actor='test')
+        with db.transaction(con):
+            con.execute('UPDATE proje_kategorileri SET aktif=0 WHERE proje_code=? AND kategori_code=?', ('PA', 'hgst'))
+    finally:
+        con.close()
+    login(c)
+    of = _duzenle_listesi(c, 'OF', ids[14])
+    pa = _duzenle_listesi(c, 'PA', ids[23])                      # PA 'TLSKRT' (Manuel kayıt)
+    assert 'PA Özel' not in of['kategoriler'] and 'HGST' in of['kategoriler']
+    assert 'PA Özel' in pa['kategoriler'] and 'HGST' not in pa['kategoriler']
+    assert [s['deger'] for s in pa['secenekler']] == pa['kategoriler'] + ['TLSKRT']
+    # talep formları ve Projeye taşı aynı kaynak: hedef projenin etkin katalog kategorileri
+    assert [k['label'] for k in c.get('/talep/kategoriler.json?proje=PA').get_json()['kategoriler']] == pa['kategoriler']
+    assert [k['label'] for k in c.get('/talep/kategoriler.json?proje=OF').get_json()['kategoriler']] == of['kategoriler']
+    m = c.get('/kayit/%d' % ids[14], headers=XHR).get_json()
+    assert [k['label'] for k in m['talep_kategoriler']] == of['kategoriler']
+    # Düzenle: PA kaydına PA'da kapatılmış HGST ya da başka kaydın yazımı verilemez
+    once = _kayit_satiri(a, ids[23])
+    for kat in ('HGST', 'CD'):
+        r = _post(c, '/kayit/%d/duzenle' % ids[23], kategori=kat)
+        assert r.status_code == 400 and KATALOGDAN in r.get_json()['hata'], (kat, r.get_json())
+    assert _kayit_satiri(a, ids[23]) == once
+    assert _post(c, '/kayit/%d/duzenle' % ids[23], kategori='PA Özel').get_json()['ok']
+    k = _kayit_satiri(a, ids[23])
+    assert (k['kategori'], k['kategori_code']) == ('PA Özel', 'paozel')
+
+
+def test_h2_kategoriye_dokunmadan_kaydetmek_ham_yazimi_korur(web):
+    c, a = web
+    ids = tohumla(a)
+    login(c)
+    for i, gonderilen in ((14, 'CD'), (17, 'HGST'), (0, 'BTAGSZ'), (4, 'BTAGSIZ'), (7, '30 GÜN')):
+        once = _kayit_satiri(a, ids[i])
+        # tarayıcı alanları kırpar: ' HGST ' kaydı formdan 'HGST' olarak gelir
+        r = _post(c, '/kayit/%d/duzenle' % ids[i], kategori=gonderilen, personel=once['personel'], aciklama='h2 açıklama %d' % i,
+                  surum=str(once['surum']))
+        assert r.status_code == 200 and r.get_json()['ok'], r.get_json()
+        sonra = _kayit_satiri(a, ids[i])
+        assert sonra['kategori'].encode() == once['kategori'].encode(), (i, sonra['kategori'])
+        assert sonra['kategori_code'] == once['kategori_code'] and sonra['kategori_mode'] == once['kategori_mode']
+        assert sonra['aciklama'] == 'h2 açıklama %d' % i
+        # yalnız kaydın kendi yazımı gönderilirse değişiklik yok
+        r = _post(c, '/kayit/%d/duzenle' % ids[i], kategori=gonderilen)
+        assert r.get_json()['ok'] and r.get_json()['degisiklik'] is False, (i, r.get_json())
+        assert _kayit_satiri(a, ids[i])['surum'] == sonra['surum']
+
+
+def test_h2_katalogda_olmayan_baska_yazim_400_ve_yazilmaz(web):
+    c, a = web
+    ids = tohumla(a)
+    login(c)
+    once = ham_durum(a)
+    for kid, kat in ((ids[14], 'DDST'), (ids[14], 'BTAGSIZ'), (ids[10], 'CD'), (ids[10], '30 GÜN'), (ids[18], 'YENIYAZIM'),
+                     (ids[16], 'CD')):
+        r = _post(c, '/kayit/%d/duzenle' % kid, kategori=kat, aciklama='yazılmamalı')
+        assert r.status_code == 400, (kid, kat, r.get_json())
+        assert r.get_json()['hata'].startswith(KATALOGDAN), r.get_json()
+    assert ham_durum(a) == once
+    # katalog kategorisi seçmek çalışır (ad + kod + mod birlikte)
+    assert _post(c, '/kayit/%d/duzenle' % ids[14], kategori='DDT').get_json()['ok']
+    k = _kayit_satiri(a, ids[14])
+    assert (k['kategori'], k['kategori_code']) == ('DDT', 'ddt')
+    # kategoriyi boşaltmak (yeni yazım üretmez) eskisi gibi serbest
+    assert _post(c, '/kayit/%d/duzenle' % ids[15], kategori='').get_json()['ok']
+    assert _kayit_satiri(a, ids[15])['kategori'] == ''
+
+
+def test_h2_talep_kategori_uygula_katalog_disi_kod_reddedilir(web):
+    c, a = web
+    ids = tohumla(a)
+    login(c)
+    r = _post(c, '/kayit/%d/talep' % ids[14], tur='kategori', kategori_code='dds', sebep='Yanlış girilmiş.')
+    assert r.get_json()['ok'], r.get_json()
+    tid = r.get_json()['talep']
+    once = ham_durum(a)
+    for kod in ('CD', 'DDST', 'yok'):
+        r = _post(c, '/talep/%d/uygula' % tid, kategori_code=kod)
+        assert r.status_code == 400 and r.get_json()['hata'].startswith(KATALOGDAN), (kod, r.get_json())
+    assert ham_durum(a) == once
+    # talep açarken de katalog dışı kod kabul edilmez
+    assert _post(c, '/kayit/%d/talep' % ids[15], tur='kategori', kategori_code='CD', sebep='x').status_code == 400
+    assert _post(c, '/talep/%d/uygula' % tid).get_json()['ok']
+    assert _kayit_satiri(a, ids[14])['kategori_code'] == 'dds'
+
+
+def test_h2_projeye_tasi_hedef_kategori_katalogdan(web):
+    c, a = web
+    ids = tohumla(a)
+    login(c)
+    once = ham_durum(a)
+    for kod in ('CD', 'TLSKRT', 'BTAGSIZ'):
+        r = _post(c, '/kayit/%d/tasi' % ids[10], hedef_proje='PA', hedef_kategori=kod, telegram='0')
+        assert r.status_code == 400 and r.get_json()['hata'].startswith(KATALOGDAN), (kod, r.get_json())
+    # kaydın manuel yazımı hedef projede katalogda olmadığı için kategori seçmeden taşınamaz
+    assert _post(c, '/kayit/%d/tasi' % ids[14], hedef_proje='PA', telegram='0').status_code == 400
+    assert ham_durum(a) == once
+    assert _post(c, '/kayit/%d/tasi' % ids[14], hedef_proje='PA', hedef_kategori='ark', telegram='0').get_json()['ok']
+    k = _kayit_satiri(a, ids[14])
+    assert (k['proje'], k['kategori'], k['kategori_code']) == ('PA', 'ARK', 'ark')
+
+
+def test_h2_panel_js_ve_belge():
+    js = (ROOT / 'app' / 'static' / 'panel.js').read_text(encoding='utf-8')
+    assert "'/kategoriler.json?proje='+encodeURIComponent(k.proje||'')+'&kayit='+encodeURIComponent(k.id)" in js
+    assert 'd.secenekler' in js and 'x.kayittaki' in js
+    belge = (ROOT / 'DEGISIKLIKLER_v2.5.1-H.md').read_text(encoding='utf-8')
+    assert '## Düzenle listesi' in belge and KATALOGDAN in belge and 'Operatöre sorulacak (yapılmadı)' not in belge

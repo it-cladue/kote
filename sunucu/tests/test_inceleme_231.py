@@ -139,7 +139,12 @@ def test_gizle_denetim_son_islemler_akis_ve_kategori(web):
     assert {x['kayit_id'] for x in d['bildirimler']} == {acik} and d['okunmamis'] == len(d['bildirimler'])
     assert 'GIZLI YORUM METNI' not in c.get('/bildirimler').data.decode() and 'Kayıt #%d' % gizli not in c.get('/bildirimler').data.decode()
     logout(c); login(c)  # süperadmin her şeyi görür
-    assert 'GIZLI YORUM METNI' in c.get('/denetim').data.decode() and 'YALNIZGIZLIKAT' in c.get('/kategoriler.json?proje=OF').json['kategoriler']
+    assert 'GIZLI YORUM METNI' in c.get('/denetim').data.decode()
+    # 2.5.1 (H2): Düzenle listesi yalnız katalog kategorilerini sunar; kayıttaki yazım yalnız o kayıt düzenlenirken (?kayit=) gelir
+    assert 'YALNIZGIZLIKAT' not in c.get('/kategoriler.json?proje=OF').json['kategoriler']
+    assert [s['deger'] for s in c.get('/kategoriler.json?proje=OF&kayit=%d' % gizli_kat).json['secenekler'] if s['kayittaki']] == ['YALNIZGIZLIKAT']
+    logout(c); login(c, 'raporcu')
+    assert c.get('/kategoriler.json?proje=OF&kayit=%d' % gizli_kat).status_code == 403  # gizli kaydın yazımı sızmaz
 
 
 # ---- 3. [ORTA] gizle: ana sayfa / zil sayaçları gizlenen sayıları sızdırmaz, bağlantılar Onaylı listesine düşmez

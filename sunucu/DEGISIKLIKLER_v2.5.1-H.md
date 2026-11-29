@@ -88,6 +88,34 @@ kayıt)" yazar.
    Bir grubun **Kayıtlarda gör** bağlantısını açın: Kayıtlar'daki sayı o satırın Toplam'ıyla aynıdır.
 9. **Bekleyen onaylar → Kategori: Manuel kayıt:** her satırda `Manuel kayıt · <yazım>` görünür.
 
+## Düzenle listesi
+
+"Sadece ana başlıklar kalsın" kayıt penceresindeki **Düzenle** formunu da kapsar. Önceden kategori listesi katalog adlarının yanında
+kayıtlarda geçen bütün yazımları (CD, "30 GÜN", BTAGSIZ, DDST …) sunuyordu; oradan bir kayda yeni bir manuel yazım verilebiliyordu.
+
+- Liste artık yalnız kaydın projesinin **etkin katalog kategorilerini** katalog sırasıyla sunar (Yönetim → Katalog'da o projeye
+  bağlı olanlar). Başka kayıtlardaki ham yazımlar listede yoktur.
+- Tek istisna düzenlenen kaydın **kendi yazımıdır**: katalog adıyla birebir aynı değilse listenin sonunda ve seçili gelir, ör.
+  "CD (kayıttaki yazım — Manuel kayıt)" ya da "BTAGSZ (kayıttaki yazım — btagsz)". Neden: kategoriye dokunmadan yalnız açıklamayı
+  ya da personel kodunu düzeltip **Kaydet**'e basmak kayıttaki metni değiştirmemeli. Bu seçenek seçili kalırsa kategori
+  veritabanına hiç yazılmaz; metin (baş/son boşluklar dahil) aynen kalır, kayıt yalnız değişen alanlar için güncellenir.
+- Katalogdan bir kategori seçilirse eskisi gibi ad + kod + mod birlikte yazılır. Kategoriyi boşaltmak ("— Kategori yok —")
+  serbesttir.
+- Sunucu da aynı kuralı uygular: katalogda olmayan ve kaydın kendi yazımı olmayan bir kategori gönderilirse (ör. eski bir sekmeden
+  ya da elle) kayıt değişmez ve **"Kategori katalogdan seçilmeli."** iletisi döner (yönetici için 400; düzenleme yetkili proje
+  kullanıcısı için eskisi gibi 403). Aynı ileti düzeltme talebinin **Uygula**'sında (kategori türü) ve **Projeye taşı**'da
+  hedef kategori katalogda değilse de görünür. Talep formları ve Projeye taşı zaten yalnız hedef projenin etkin katalog
+  kategorilerini sunuyordu; değişmedi.
+- `/kategoriler.json` geriye uyumludur: `kategoriler` alanı hâlâ ad listesidir (artık yalnız katalog adları); yeni alan
+  `secenekler` her seçenek için `deger`, `ad`, `katalog`, `kayittaki`, `secili`, `baslik` verir. Kaydın kendi yazımı yalnız
+  `?kayit=<id>` ile ve kaydı görme yetkisi varsa döner.
+- Değişmeyenler: Kayıtlar / Rapor süzgeçleri (eski bağlantılardaki ham yazımlar çalışır), Kategori temizliği, panelden kanıt
+  ekleme (SMS), API (yalnız okuma), Telegram botu (yalnız katalog kategorileri). Veritabanında değişiklik yok.
+
+Doğrulama: bir CD kaydını açın → **Düzenle** → Kategori listesinde katalog adları ve en sonda seçili "CD (kayıttaki yazım — Manuel
+kayıt)" görünür; DDST, BTAGSIZ gibi başka yazımlar yoktur. Yalnız açıklamayı değiştirip kaydedin: satır yine `Manuel kayıt · CD`
+gösterir.
+
 ## Koordinatör için
 
 - **README** (§6 "Proje, kategori ve sorular" sonuna bir cümle): "2.5.1'den itibaren katalogda olmayan kategori yazımları (CD,
@@ -104,10 +132,13 @@ kayıt)" yazar.
   tests/kategori_baslik_tarayici.js, tests/test_v251_h.py) manifestte olmadığı için düşer; bu yüzden koşuda hariç tutuldu.
 - **Bilinen sınır (API önbelleği):** `/api/v1/kayit/<id>` ETag'i başlığı içerir (katalog adı değişince yenilenir). Liste
   uçlarında (`/kayitlar`, `/degisiklikler`) ETag yoktur, her istek güncel başlığı verir.
-- **Operatöre sorulacak (yapılmadı):** Kayıt penceresinde **Düzenle** formundaki kategori listesi hâlâ katalog adlarıyla birlikte
-  kayıtlardaki bütün yazımları (CD, "30 GÜN", BTAGSIZ …) sunar; oradan yeni manuel yazım seçilebilir. "Sadece ana başlıklar
-  kalsın" bu listeyi de kapsıyor mu? Kapsıyorsa öneri: liste yalnız projenin katalog kategorileri + kaydın mevcut yazımı
-  ("CD (kayıttaki yazım — Manuel kayıt)") olsun; kayıt yalnız açıklama düzenlenince kategorisi değişmesin. Bu, Takım G'nin de
-  düzenlediği pencere kodunu (panel.js kategoriSecenekleri, /kategoriler.json) etkiler; birleştirmeden sonra yapılmalı.
+- **Düzenle listesi (2.5.1-H2, yapıldı):** önceki açık soru ("sadece ana başlıklar kalsın" Düzenle listesini de kapsıyor mu?)
+  kapsıyor olarak uygulandı: liste yalnız projenin katalog kategorileri + kaydın kendi yazımı; katalog dışı başka yazım 400
+  "Kategori katalogdan seçilmeli." (ayrıntı yukarıda "Düzenle listesi"). Takım G birleştirildikten sonra yapıldı; inceleme kilidi
+  davranışı değişmedi. tests/test_v251_h.py'ye 8 test eklendi (toplam 30); kategori_baslik_tarayici.js'e Düzenle listesi adımı
+  (ekran görüntüsü duzenle-kategori-listesi-1366). Güncellenen eski testler: test_inceleme_231 (`/kategoriler.json` artık gizli
+  kaydın ham yazımını değil yalnız katalog adlarını verir; kaydın kendi yazımı `?kayit=` ile, yetki denetimiyle) ve
+  test_fixpass_kayitlar (panel.js isteğine `&kayit=` eklendi). TEST_SONUCLARI satırına eklenecek: "2.5.1-H2: Düzenle kategori
+  listesi yalnız katalog — tests/test_v251_h.py 30 test; tam koşu (`tests --deselect tests/test_paket_manifesti.py`): 955 passed, 0 failed, 2 deselected."
 - **deploy/update-support.py `_REQUIRED_APP_FILES`:** `"kategori_baslik.py"` eklenmeli.
 - Yeni ayar anahtarı yok; şema değişikliği yok; yeni Python bağımlılığı yok.

@@ -15,6 +15,7 @@ import json
 import re
 
 from . import db
+from .kategori_baslik import KATALOGDAN_SECILMELI
 
 KONTROL_RX = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 DUZENLE_ALANLARI = ('personel', 'uye_id', 'ana_uye_id', 'lead_id', 'tip', 'kategori', 'aciklama')
@@ -91,8 +92,11 @@ def _genel_kategori(c, etiket):
 # ---------------------------------------------------------------- düzenleme
 def duzenle(c, r, degerler, kim, ip=None, kategori_adlari=None, admin=False, aciklama=None):
     """Panel 'Düzenle' formunun kuralı. degerler: DUZENLE_ALANLARI'ndan gelen ham metinler (eksik alan değişmez).
-    kategori_adlari: projede seçilebilen kategori adları (panel._scoped_categories). Dönüş: değişen alanlar sözlüğü.
-    2.5.0: kategori değişince kategori_code / kategori_mode da katalogdaki karşılığıyla birlikte yazılır."""
+    kategori_adlari: projenin seçilebilen (etkin katalog) kategori adları (kategori_baslik.proje_katalog_adlari). Dönüş: değişen
+    alanlar sözlüğü. 2.5.0: kategori değişince kategori_code / kategori_mode da katalogdaki karşılığıyla birlikte yazılır.
+    2.5.1 (H2): gönderilen kategori kaydın kendi yazımıysa (baş/son boşluk hariç) kategori hiç yazılmaz — ham metin baytı baytına
+    kalır; başka bir değer yalnız katalog adıysa kabul edilir, yoksa "Kategori katalogdan seçilmeli." (yeni manuel yazım üretilmez).
+    Kategoriyi boşaltmak eskisi gibi serbesttir."""
     _kilit(c, r, kim)
     if r['silindi']:
         raise IslemHatasi(400, 'Silinen kayıt düzenlenemez; önce geri alın.')
@@ -100,12 +104,14 @@ def duzenle(c, r, degerler, kim, ip=None, kategori_adlari=None, admin=False, aci
     for v in vals.values():
         if KONTROL_RX.search(v):
             raise IslemHatasi(400, 'Alanlarda kontrol karakteri kullanılamaz.')
-    if 'kategori' in vals and vals['kategori'] != (r['kategori'] or ''):
+    if 'kategori' in vals and vals['kategori'] == str(r['kategori'] or '').strip()[:500]:
+        del vals['kategori']   # kaydın kendi yazımı: dokunulmaz (ör. ' HGST ', 'CD', 'BTAGSZ' aynen kalır)
+    if 'kategori' in vals:
         if vals['kategori']:
             tanimli = list(kategori_adlari or [])
             eslesen = next((k for k in tanimli if tr_kucuk(k) == tr_kucuk(vals['kategori'])), None)
             if eslesen is None:
-                raise IslemHatasi(403 if not admin else 400, '"' + vals['kategori'] + '" kategorisi ' + str(r['proje']) + ' projesinde tanımlı değil; yalnız listeden seçin. Yeni kategori gerekiyorsa Yönetim → Katalog bölümünden eklenir.')
+                raise IslemHatasi(403 if not admin else 400, KATALOGDAN_SECILMELI + ' "' + vals['kategori'] + '" kategorisi ' + str(r['proje']) + ' projesinde tanımlı değil; yalnız listeden seçin. Yeni kategori gerekiyorsa Yönetim → Katalog bölümünden eklenir.')
             vals['kategori'] = eslesen
             kat = katalog_kategorisi(c, r['proje'], etiket=eslesen) or _genel_kategori(c, eslesen)
             if kat:
@@ -143,7 +149,7 @@ def kategori_duzelt(c, r, kategori_code, kim, ip=None, aciklama=None):
         raise IslemHatasi(400, 'Silinen kaydın kategorisi değiştirilemez; önce geri alın.')
     kat = katalog_kategorisi(c, r['proje'], code=kategori_code)
     if not kat:
-        raise IslemHatasi(400, 'Seçilen kategori ' + str(r['proje']) + ' projesinin kataloğunda yok ya da pasif.')
+        raise IslemHatasi(400, KATALOGDAN_SECILMELI + ' Seçilen kategori ' + str(r['proje']) + ' projesinin kataloğunda yok ya da pasif.')
     eski = {'kategori': r['kategori'], 'kategori_code': r['kategori_code'], 'kategori_mode': r['kategori_mode']}
     yeni = {'kategori': kat['label'], 'kategori_code': kat['code'], 'kategori_mode': kat['mode']}
     if eski == yeni:
@@ -272,7 +278,7 @@ def kayit_tasi(c, r, hedef_proje, hedef_kategori_code, kim, sebep='', ip=None, c
     if kod:
         kat = katalog_kategorisi(c, hedef, code=kod)
         if not kat:
-            raise IslemHatasi(400, 'Seçilen kategori ' + hedef + ' projesinin kataloğunda yok ya da pasif; hedef projenin kategorilerinden birini seçin.')
+            raise IslemHatasi(400, KATALOGDAN_SECILMELI + ' Seçilen kategori ' + hedef + ' projesinin kataloğunda yok ya da pasif; hedef projenin kategorilerinden birini seçin.')
     else:
         kat = katalog_kategorisi(c, hedef, code=r['kategori_code']) if r['kategori_code'] else None
         if not kat and r['kategori']:

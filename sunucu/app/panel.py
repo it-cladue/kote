@@ -1456,9 +1456,11 @@ def kayit_duzenle(kid):
         r=_kayit_al(kid,'duzenle'); version_check(r)
         # 2.5.0: gövde app/kayit_islem.duzenle (düzeltme taleplerinin "Uygula"sı da aynı kuralı çalıştırır);
         # kategori değişince kategori_code / kategori_mode da katalogdaki karşılığıyla yazılır.
-        from . import kayit_islem
+        # 2.5.1 (H2): seçilebilen kategoriler yalnız projenin etkin katalog adları (kayıtlardaki ham yazımlar değil); kaydın kendi
+        # yazımı gönderilirse kategori hiç yazılmaz (kayit_islem.duzenle).
+        from . import kayit_islem, kategori_baslik as _kb
         try:vals=kayit_islem.duzenle(c,r,{k:request.form[k] for k in DUZENLE_ALANLARI if k in request.form},g.k['kullanici_adi'],ip(),
-                                     kategori_adlari=_scoped_categories([r['proje']]) if request.form.get('kategori') else None,admin=g.yk['admin'])
+                                     kategori_adlari=_kb.proje_katalog_adlari(c,[r['proje']]) if request.form.get('kategori') else None,admin=g.yk['admin'])
         except kayit_islem.IslemHatasi as hata:_islem_hatasi(hata)
         if vals: db.degisti(c)
     return jsonify(ok=True,degisiklik=bool(vals),damga=_degisiklik_damgasi())
@@ -3041,8 +3043,18 @@ def _question_answers(row):
 @app.route('/kategoriler.json')
 @giris_gerekli
 def kategori_secenekleri():
+    """2.5.1 (H2): Düzenle formunun kategori listesi — yalnız seçili projelerin etkin katalog kategorileri (katalog sırası).
+    ?kayit=<id> verilirse (kayıt seçili projelerden birindeyse) kaydın kendi yazımı, katalog adına birebir eşit değilse, tek ek
+    seçenek olarak seçili gelir ('CD (kayıttaki yazım — Manuel kayıt)'). 'kategoriler' eski biçimdedir (ad listesi);
+    'secenekler' ek alandır. Başka kayıtlardaki ham yazımlar artık sunulmaz (app/kategori_baslik.duzenle_secenekleri)."""
+    from . import kategori_baslik as _kb
     selected=_selected_projects(request.args,_allowed())
-    return jsonify(kategoriler=_scoped_categories(selected))
+    kayit=None;kid=str(request.args.get('kayit') or '').strip()
+    if kid.isdigit():
+        r=_kayit_al(int(kid),'oku')
+        if r['proje'] in selected:kayit=r
+    adlar,secenekler=_kb.duzenle_secenekleri(baglanti(),list(selected),kayit)
+    return jsonify(kategoriler=adlar,secenekler=secenekler)
 
 @app.route('/yonetim/katalog',methods=['GET','POST'])
 @admin_gerekli

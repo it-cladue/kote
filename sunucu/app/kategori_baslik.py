@@ -260,3 +260,23 @@ def kayit_alanlari(d, harita):
     d['kategori_manuel'] = b == MANUEL
     d['kategori_gosterim'] = gosterim(d.get('kategori'), b)
     return d
+
+
+KATALOGDAN_SECILMELI = 'Kategori katalogdan seçilmeli.'
+
+
+def duzenle_secenekleri(conn, projeler, kayit=None, harita=None):
+    """2.5.1 (H2) — kayıt penceresindeki Düzenle kategori listesi: yalnız seçili projelerin etkin katalog kategorileri (katalog
+    sırası). ``kayit`` verilirse ve kaydın kendi yazımı (baş/son kırpılmış) bir katalog adına birebir eşit değilse, o yazım tek ek
+    seçenek olarak en sonda ve seçili gelir: 'CD (kayıttaki yazım — Manuel kayıt)', 'BTAGSZ (kayıttaki yazım — btagsz)'. Böylece
+    kategoriye dokunmadan kaydetmek kayıttaki metni aynen bırakır; başka kayıtlardaki ham yazımlar (DDST, '30 GÜN' …) sunulmaz.
+    Dönüş: (adlar, secenekler) — adlar: katalog adları (eski ``kategoriler`` alanı), secenekler: [{deger, ad, katalog, kayittaki,
+    secili, baslik}]."""
+    adlar = proje_katalog_adlari(conn, projeler) if projeler else []
+    ham = str(kayit['kategori'] if kayit is not None and kayit['kategori'] is not None else '').strip(KIRP)
+    out = [dict(deger=a, ad=a, katalog=True, kayittaki=False, secili=bool(ham) and a == ham, baslik=a) for a in adlar]
+    if ham and ham not in adlar:
+        b = (harita or baslik_haritasi(conn)).baslik(kayit['kategori'], kayit['kategori_code'])
+        ek = MANUEL if b == MANUEL else (b if b != ham else 'bu projede tanımlı değil')
+        out.append(dict(deger=ham, ad='%s (kayıttaki yazım — %s)' % (ham, ek), katalog=False, kayittaki=True, secili=True, baslik=b))
+    return adlar, out
