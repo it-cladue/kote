@@ -191,4 +191,4 @@ Yeni statik ve şablon dosyaları: `app/static/talep.js`, `app/static/talep.css`
   - `kp:kayit-acildi` ve `kp:kayit-yenile` olayları;
   - zil türü `talep`;
   - rozet güncellemesi.
-- `stil.css`: rozet bağlantısının tek kuralı.
+- `stil.css`: talep sayı rozetinin (`.talep-sayi-rozet`) tek kuralı.

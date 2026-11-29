@@ -389,7 +389,7 @@ def test_etiketler_ve_rol_secici_aciklamalari(web):
     html = c.get('/yonetim/kullanicilar').data.decode()
     assert '<b>Proje admini</b>' in html and 'Firma yöneticisi: bütün projeler' in html and 'Sistem sahibi (teknik)' in html
     assert 'firma yöneticisi · tüm projeler' in html
-    assert "var adlar={admin:'Proje admini',superadmin:'Süperadmin',sahip:'Sahip'}" in html
+    assert "var adlar={admin:'Proje kullanıcısı',superadmin:'Süperadmin',sahip:'Sahip'}" in html
 
 
 def test_kategori_temizligi_superadminde_teknik_metin_yok(web):

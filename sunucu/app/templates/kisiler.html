@@ -4,7 +4,7 @@
 {% block icerik %}
 <section class="sayfa-baslik">
   <div><p class="ust-etiket">{{ 'Yönetim' if yonetici else 'Proje admini' }}</p><h1>Telegram kişileri</h1>
-  <p>{% if yonetici %}Telegram'dan kanıt gönderen kişiler: hangi projelere gönderebilecekleri, günlük sınırları ve gönderimin durdurulması.{% else %}Projelerinizde ({{ kapsam|join(', ') }}) kanıt gönderen kişiler. Bir kişinin projenize göndermesini kapatabilirsiniz; diğer ayarları süperadmin yönetir.{% endif %}</p></div>
+  <p>{% if yonetici %}Telegram'dan kanıt gönderen kişiler: hangi projelere gönderebilecekleri, günlük sınırları ve gönderimin durdurulması.{% else %}Projelerinizde ({{ kapsam|join(', ') }}) kanıt gönderen kişiler. Bir kişinin projenize göndermesini kapatabilirsiniz; diğer ayarları süperadmin yönetir. Bugün / bu ay sayıları yalnız sizin projelerinizdeki kanıtları kapsar; günlük sınır ise kişinin bütün projeleri için geçerlidir.{% endif %}</p></div>
 </section>
 <form method="get" class="filtre-satir kisi-filtre" aria-label="Kişi süzgeçleri">
   <label class="ekran-okuyucu" for="kisi-q">Ara</label><input id="kisi-q" name="q" value="{{ q }}" placeholder="Ad, @kullanıcı adı, ID">
@@ -15,7 +15,7 @@
 {% if kesildi %}<p class="kucukyazi">İlk {{ LISTE_SINIRI }} kişi gösteriliyor; aramayla daraltın.</p>{% endif %}
 <div class="tablo-sarici kisi-sarici">
 <table class="tablo kisi-tablo">
-  <thead><tr><th>Kişi</th><th>Durum</th><th>Projeler</th><th>{{ 'Bugün' if yonetici else 'Bugün (projelerinizde)' }}</th><th>Bu ay</th><th>Son gönderim</th><th><span class="ekran-okuyucu">İşlemler</span></th></tr></thead>
+  <thead><tr><th>Kişi</th><th>Durum</th><th>Projeler</th><th>{{ 'Bugün' if yonetici else 'Bugün (projelerinizde)' }}</th><th>{{ 'Bu ay' if yonetici else 'Bu ay (projelerinizde)' }}</th><th>Son gönderim</th><th><span class="ekran-okuyucu">İşlemler</span></th></tr></thead>
   <tbody>
   {% for p in kisiler %}
   <tr data-kisi="{{ p.id }}">
@@ -23,7 +23,7 @@
     <td data-baslik="Durum">{% for sinif,metin in p.durum_cipleri %}<span class="durum-etiket {{ sinif }}">{{ metin }}</span> {% endfor %}{% if p.askida and p.askiya_sebep and yonetici %}<br><small>{{ p.askiya_sebep }}</small>{% endif %}</td>
     <td data-baslik="Projeler">{% if p.proje_cipleri is none %}<span class="kucukyazi">Tüm projeler</span>{% else %}{% for code,kural in p.proje_cipleri %}<span class="kisi-proje {{ kural }}" style="--renk:{{ renk(code) }}" title="{{ 'Gönderebilir' if kural=='izinli' else 'Gönderemez' }}">{{ code }}</span> {% else %}<span class="kucukyazi kisi-dolu">Hiçbir proje</span>{% endfor %}{% endif %}</td>
     <td class="nowrap kisi-bugun" data-baslik="{{ 'Bugün' if yonetici else 'Bugün (projelerinizde)' }}">{% if yonetici %}{% if p.gunluk_sinir is not none %}<span class="{{ 'kisi-dolu' if p.bugun >= p.gunluk_sinir }}">{{ p.bugun }}/{{ p.gunluk_sinir }}</span>{% else %}{{ p.bugun }}{% endif %}{% else %}<span title="Yalnız sizin projelerinizdeki kanıtlar">{{ p.bugun }}</span>{% endif %}</td>
-    <td data-baslik="Bu ay">{{ p.ay }}</td>
+    <td data-baslik="{{ 'Bu ay' if yonetici else 'Bu ay (projelerinizde)' }}">{{ p.ay }}</td>
     <td data-baslik="Son gönderim" class="nowrap" title="{{ p.son or '' }}">{{ p.son_goreli or '—' }}</td>
     <td class="kisi-eylem"><a class="btn kucuk birincil" href="{{ url_for('kisiler.duzenle', tg_id=p.id) }}">Düzenle</a> <a class="btn kucuk hayalet" href="{{ url_for('telegram_kayitlari', tg_id=p.id) }}">Kanıtlar</a></td>
   </tr>

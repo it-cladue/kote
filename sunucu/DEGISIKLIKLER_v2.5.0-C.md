@@ -147,7 +147,7 @@ yazmalı; ardından kısıtı kaldırın. Ayrıntı: `DEGISIKLIKLER_v2.5.0-C.md`
 
 **TEST_SONUCLARI satırı:**
 2.5.0-C Telegram kişi kısıtları ve Kişiler sayfası (`python3 -m pytest -q tests --deselect tests/test_paket_manifesti.py` →
-**759 passed** (2.4.2 tabanındaki 742 + 17 yeni)): yeni `tests/test_v250_c.py` 17 test — satır yoksa eski davranış (bütün projeler, /kimim ek satırsız, geçiş
+**761 passed** (2.4.2 tabanındaki 742 + 19 yeni)): yeni `tests/test_v250_c.py` 19 test — satır yoksa eski davranış (bütün projeler, /kimim ek satırsız, geçiş
 bayrağı); izinsiz proje klavyede yok ve elle gönderilen `p:` düğmesi reddedilir (İşlem Geçmişi satırı); tek izinli projede
 otomatik seçim, geri/iptal → proje düğmeleri gizli, Lead akışı aynı yardımcıdan; hiç izinli proje kalmayınca akış kapanır;
 günlük sınır akış başında (görsel ve Lead) ve kayıt anında (açık oturum; kalıcı kopya silinir, update yeniden denenmez);

@@ -10,7 +10,7 @@
   <div class="baslik-eylemler"><a class="btn birincil" href="{{ url_for('telegram_kayitlari', tg_id=u.id) }}">Kişinin kanıtları</a><a class="btn" href="{{ url_for('kisiler.liste') }}">Kişilere dön</a></div>
 </section>
 {% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="status" id="kisi-mesaj">{{ mesaj }}</div>{% endif %}
-<div class="kisi-sayac"><span><b>{{ bugun if yonetici else (sayi.bugun or 0) }}</b>{% if yonetici and d.gunluk_sinir is not none %}/{{ d.gunluk_sinir }}{% endif %} {{ 'bugün' if yonetici else 'bugün (projelerinizde)' }}</span><span><b>{{ sayi.ay or 0 }}</b> bu ay</span><span><b>{{ sayi.toplam or 0 }}</b> toplam</span><span>Son gönderim: <b>{{ son_goreli or '—' }}</b></span></div>
+<div class="kisi-sayac"><span><b>{{ bugun if yonetici else (sayi.bugun or 0) }}</b>{% if yonetici and d.gunluk_sinir is not none %}/{{ d.gunluk_sinir }}{% endif %} {{ 'bugün' if yonetici else 'bugün (projelerinizde)' }}</span><span><b>{{ sayi.ay or 0 }}</b> {{ 'bu ay' if yonetici else 'bu ay (projelerinizde)' }}</span><span><b>{{ sayi.toplam or 0 }}</b> {{ 'toplam' if yonetici else 'toplam (projelerinizde)' }}</span><span>Son gönderim: <b>{{ son_goreli or '—' }}</b></span></div>
 <div class="kisi-izgara">
 
 <section class="kart" aria-labelledby="kimlik-baslik" id="kimlik">

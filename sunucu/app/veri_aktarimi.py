@@ -1201,12 +1201,13 @@ def isler(conn, en_cok=10):
 def is_json(ayar, r):
     d = {k: r[k] for k in ('id', 'baslangic', 'bitis', 'durum', 'dosya', 'boyut', 'kayit_sayisi', 'yorum_sayisi', 'gorsel_sayisi',
                            'eksik_gorsel', 'hata', 'kim', 'kaynak', 'imlec', 'sha256', 'ilerleme')}
+    okunabildi = True
     try:
         d['suzgec'] = json.loads(r['parametreler_json'] or '{}')
         d['suzgec_metni'] = suzgec_metni(suzgec_coz(d['suzgec']))
     except (ValueError, TypeError, KeyError):
-        d['suzgec'] = {}; d['suzgec_metni'] = ''
-    d['esitleme_noktasi'] = bool(r['imlec']) and (not d['suzgec'] or esitleme_noktasi_mi(d['suzgec']))
+        d['suzgec'] = {}; d['suzgec_metni'] = ''; okunabildi = False  # bozuk satır: son_esitleme_noktasi da bu satırı atlar
+    d['esitleme_noktasi'] = okunabildi and bool(r['imlec']) and (not d['suzgec'] or esitleme_noktasi_mi(d['suzgec']))
     d['dosya_var'] = bool(r['dosya'] and AD_RX.match(r['dosya']) and (disa_dizini(ayar) / r['dosya']).is_file())
     d['boyut_mb'] = _mb(r['boyut'] or 0) if r['boyut'] else ''
     return d

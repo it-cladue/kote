@@ -132,7 +132,7 @@
 <script nonce="{{ csp_nonce }}">
 /* 2.4.0: tehlikeli değişiklikte onay alanını göster (sunucu da aynı kuralı doğrular; bu yalnız kolaylık). */
 (function(){
-  var adlar={admin:'Proje admini',superadmin:'Süperadmin',sahip:'Sahip'};
+  var adlar={admin:'Proje kullanıcısı',superadmin:'Süperadmin',sahip:'Sahip'};
   function gerekce(f){
     var secili=f.querySelector('input[name="rol"]:checked');var yeni=secili?secili.value:'admin';var eski=f.getAttribute('data-eski-rol')||'admin';
     if(yeni!==eski)return 'Rol değişikliği: '+adlar[eski]+' → '+adlar[yeni];

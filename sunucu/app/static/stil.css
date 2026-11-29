@@ -61,7 +61,7 @@ small, .kucukyazi { color: var(--soluk); font-size: 12.5px; line-height: 1.45; }
 .ust .menu { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; flex-wrap: wrap; overflow: visible; white-space: normal; }
 .ust .menu a, .ust .menu .menu-baglanti { color: var(--ust-yazi); padding: 8px 11px; border-radius: var(--yuvarlak-kucuk); font-size: 14px; font-weight: 500; background: transparent; border: 0; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; line-height: 1.2; }
 .ust .menu a:hover, .ust .menu .menu-baglanti:hover, .ust .menu .menu-baglanti[aria-expanded="true"] { background: var(--ust-aktif); color: #fff; text-decoration: none; }
-.ust .menu a.aktif { background: var(--ust-aktif); color: #fff; box-shadow: inset 0 -2px 0 var(--birincil); }
+.ust .menu a.aktif, .ust .menu .menu-baglanti.aktif { background: var(--ust-aktif); color: #fff; box-shadow: inset 0 -2px 0 var(--birincil); }
 .ust .kullanici { display: flex; gap: var(--b1); align-items: center; color: var(--ust-yazi); font-size: 13px; margin-left: auto; }
 .ust .kullanici form { margin: 0; }
 .ust .kullanici a { color: var(--ust-yazi); }
@@ -577,7 +577,7 @@ pre.log { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius
   .ust .menu { display: none; order: 4; flex-basis: 100%; flex-direction: column; align-items: stretch; padding: 6px 0 12px; border-top: 1px solid rgba(255,255,255,.08); margin-top: 2px; }
   .ust.menu-acik .menu { display: flex; }
   .ust .menu a, .ust .menu .menu-baglanti { padding: 11px 12px; font-size: 15px; width: 100%; justify-content: space-between; }
-  .ust .menu a.aktif { box-shadow: inset 3px 0 0 var(--birincil); }
+  .ust .menu a.aktif, .ust .menu .menu-baglanti.aktif { box-shadow: inset 3px 0 0 var(--birincil); }
   .yonetim-menu { position: static; }
   .yonetim-acilir { position: static; box-shadow: none; border: 0; background: transparent; padding: 0 0 0 12px; min-width: 0; }
   .yonetim-acilir a { color: var(--ust-yazi) !important; }

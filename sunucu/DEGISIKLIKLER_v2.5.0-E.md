@@ -24,7 +24,7 @@ VERI_AKTARIMI_TAMAM: 12840 kayıt, 3121 yorum, 11902 görsel (938 eksik), 2140,5
 Yükleme: unzip kanit-aktarim-20261128-101500.zip && mysql --default-character-set=utf8mb4 -u KULLANICI -p VERITABANI < veritabani-mysql.sql
 ```
 
-Süzgeçli pakette (proje, kanıt tarihi ya da `--durum hepsi` dışında bir durum) ikinci satırın sonu "süzgeçli paket: eşitleme noktası
+Süzgeçli pakette (proje, kanıt tarihi ya da `--durum hepsi` / `silinenler` dışında bir durum) ikinci satırın sonu "süzgeçli paket: eşitleme noktası
 değil" olur (aşağıda "Sonra: yalnız değişenler").
 
 Seçenekler: `--proje OF,PA` · `--durum hepsi|onayli|bekleyen|silinenler` (silinenler = silinmişler dahil hepsi) ·
