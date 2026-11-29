@@ -23,6 +23,10 @@ Panelde `admin` yetkisi süper admindir. Takım admini (`OF`, `OF:oku,kt` gibi) 
 
 Telegram’da `/yardim_admin` yeni komut listesini gösterir. Bot duraklatılmışken Telegram’dan devam komutu alınamaz; site üzerinden Sürdür seçilmelidir. İşlemler denetim kaydına yazılır. Ağ hataları ve kalıcı gelen/giden kuyruk, kanıt kayıtlarını çoğaltmadan yeniden denemeyi destekler.
 
+## Roller ve Telegram admin kimliği (2.5.0)
+
+2.5.0'dan itibaren süperadmin **firma yöneticisidir**: bütün projeleri ve kayıtları, Kullanıcılar, Proje / Kategoriler, Düzeltme talepleri ve Kişiler sayfalarını görür; Bot yönetimi, Arşiv, Yedekler, Çalışma ayarları, API anahtarları, Erişim sınırı, Sistem durumu ve Veri aktarımı yalnız **sahip** hesabına açıktır. Yukarıdaki tablodaki bot yönetimi sayfaları bu yüzden sahip içindir; Telegram kişilerinin onay / engel / sınır işlemleri ise süperadminin **Yönetim → Kişiler** sayfasındadır. Telegram `/admin` komutları (`ADMIN_IDS` + `ADMIN_PASSWORD`) panel rolünden bağımsızdır: `ADMIN_IDS` yalnız sistem sahibinin Telegram kimliği olmalı; firma yöneticisinin kimliği eklenmez.
+
 ## Excel Check
 
 Excel Kontrol’den XLSX yükle, çalışma sayfasını seç, alanları Excel sütunlarına bağla ve karşılaştırılacak kutuları işaretle. Örneğin Proje + Kategori + Personel + Üye ID. En az bir kimlik alanı gerekir. İstersen projeyi ve KT durumunu sabitle. Kriterlerin tümü aynı kayıtta tutmalıdır; benzer metin tahmini yapılmaz.
