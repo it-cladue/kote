@@ -62,14 +62,17 @@ _SNAPPARK_YOL_RX = re.compile(r"^/s/([A-Za-z0-9_-]{3,64})(?:/raw)?/?$")
 _TEST_HOST_RX = re.compile(r"^(127\.0\.0\.1|localhost):(\d{2,5})$")
 
 
-_GUVENSIZ_URL_KARAKTER = re.compile(r"[^\x21-\x7e]|[\\@]")  # boşluk, kontrol, ASCII dışı, ters bölü, '@' (userinfo)
+# 2.5.2: yalnız RFC 3986 harfleri, rakamları ve - . _ ~ : / ? # [ ] ! $ & ( ) * + , = % kabul edilir. Boşluk, kontrol,
+# ASCII dışı, ters bölü, '@' (userinfo) ile birlikte " < > ' ` { } | ^ ; da reddedilir: https://gyazo.com/<id>"><svg…> gibi bir
+# bağlantı saklanıp API'ye / Excel'e ham olarak çıkmasın.
+_GUVENSIZ_URL_KARAKTER = re.compile(r"[^A-Za-z0-9\-._~:/?#\[\]!$&()*+,=%]")
 _logger = logging.getLogger(__name__)
 
 
 def _guvenli_url(url, izinli_hostlar, test_host=None):
     """2.3.2-inc: ortak URL/yönlendirme denetimi (SSRF). True yalnız şu durumda:
 
-    * metin, en çok 2048 karakter; boşluk, kontrol karakteri, ASCII dışı karakter, ters bölü ya da '@' YOK
+    * metin, en çok 2048 karakter; boşluk, kontrol karakteri, ASCII dışı karakter, ters bölü, '@' ya da " < > ' ` { } | ^ ; YOK
       (``http://İÇ-IP\\@img.snappark.net/`` gibi ayrıştırıcı farkı yükleri baştan reddedilir);
     * şema https; host ``urlsplit`` ile okunur ve izinli listedeki bir hostla TAM eşleşir (sonek/alt alan adı değil);
       port yok ya da 443; IPv6/IP değişmezi izinli listede olmadığı için reddedilir;

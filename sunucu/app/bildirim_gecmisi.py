@@ -104,7 +104,7 @@ def okundu(conn, username, allowed, identifiers=None, all_visible=False):
                 table = 'mesaj_bildirimleri'
             elif prefix not in ('kayit', 'k'):
                 raise ValueError('Geçersiz bildirim.')
-        if not value.isdigit() or int(value) < 1:
+        if not value.isdigit() or len(value) > 18 or int(value) < 1:  # 2.5.2: SQLite tamsayı sınırı (OverflowError → 500 olmasın)
             raise ValueError('Geçersiz bildirim.')
         parsed[table].append(int(value))
     places = ','.join('?' for _ in allowed)

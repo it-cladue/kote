@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 from flask import Flask, g, request, session, redirect, url_for, render_template, jsonify, abort, send_file, flash
+from werkzeug.routing import IntegerConverter
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.datastructures import MultiDict
 from werkzeug.exceptions import SecurityError
@@ -35,6 +36,24 @@ if not secret:
 if len(secret) < 32:
     raise RuntimeError('SESSION_SECRET en az 32 karakter olmalı.')
 app = Flask(__name__)
+SQLITE_EN_BUYUK_TAMSAYI=2**63-1
+
+class _SinirliTamsayi(IntegerConverter):
+    """2.5.2: <int:...> yol parçası SQLite INTEGER sınırına (2**63-1) uyar ve en çok 19 hane olur. Daha büyük bir kimlik
+    (ör. /kayit/99999999999999999999) veritabanına hiç gitmeden 404 alır; böylece OverflowError → 500 ve İşlem Geçmişi'ne
+    'Sunucu hatası' satırı yazılmaz. Eksi sayılar zaten eşleşmez (signed=False)."""
+    regex=r'\d{1,19}'
+    def __init__(self,map,fixed_digits=0,min=None,max=SQLITE_EN_BUYUK_TAMSAYI,signed=False):
+        super().__init__(map,fixed_digits=fixed_digits,min=min,max=max,signed=signed)
+
+def _kimlik(v):
+    """2.5.2: formdan / sorgudan gelen kayıt, cihaz, anahtar, arşiv kimliği → int. SQLite sınırı dışında (eksi ya da 2**63-1'den
+    büyük) ya da sayı değilse ValueError (veritabanına gitmeden; OverflowError → 500 olmasın)."""
+    m=str(v if v is not None else '').strip()
+    if not m.isascii() or not m.isdigit() or len(m)>19 or int(m)>SQLITE_EN_BUYUK_TAMSAYI:raise ValueError('geçersiz kimlik')
+    return int(m)
+
+app.url_map.converters['int']=_SinirliTamsayi  # rotalar eklenmeden önce: panel, api, talep, kilit, kisiler … hepsi
 app.json.ensure_ascii=False
 app.secret_key = secret
 CEREZSIZ_UCLAR=('static','saglik')
@@ -556,6 +575,7 @@ def iki_adim_sayfasi():
                     return redirect(url_for('iki_adim'))
                 if not sir:raise ValueError('Kurulum süresi doldu (15 dakika). "İki adımlı doğrulamayı aç" düğmesine yeniden basın; uygulamaya yeni anahtarı ekleyin.')
                 kurtarma=[iki_adim.kurtarma_goster(k) for k in iki_adim.etkinlestir(c,ad,sir,request.form.get('kod',''),ad,ip())]
+                if acik:session['sv']=kullanicilar.bul(AYAR,ad)['session_version']  # 2.5.2: yeniden kuran oturumda kalır, öbürleri kapanır
             elif op=='kapat':
                 if not acik:raise ValueError('İki adımlı doğrulama zaten kapalı.')
                 if zorunlu:raise ValueError('Yönetici kararıyla iki adımlı doğrulama hesabınız için zorunlu; kapatılamaz. Telefon değiştirdiyseniz "Yeniden kur"u kullanın.')
@@ -574,7 +594,7 @@ def iki_adim_sayfasi():
                 _iki_adim_parola(ad,request.form.get('sifre',''))
                 kurtarma=[iki_adim.kurtarma_goster(k) for k in iki_adim.kurtarma_yenile(c,ad,ad,ip())]
             elif op=='cihaz_kaldir':
-                try:cid=int(request.form.get('id',''))
+                try:cid=_kimlik(request.form.get('id',''))
                 except ValueError:raise ValueError('Cihaz bulunamadı.')
                 flash('Cihaz kaldırıldı; o tarayıcıda bir sonraki girişte kod sorulur.' if iki_adim.cihaz_kaldir(c,ad,cid,ad,ip()) else 'Cihaz zaten kaldırılmıştı.')
                 return redirect(url_for('iki_adim')+'#cihazlar')
@@ -1280,6 +1300,7 @@ def kayit_json(kid):
         return jsonify(ok=False,hata='Kayıt ayrıntısı okunamadı; sunucu kaydı hazırlarken hata oluştu. Yöneticinize bildirin.',kod=500),500
 
 def _kayit_al(kid,action):
+    if not isinstance(kid,int) or kid<0 or kid>SQLITE_EN_BUYUK_TAMSAYI: _json_hata(404,'Kayıt bulunamadı; silinmiş veya taşınmış olabilir.')
     r=baglanti().execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
     if not r: _json_hata(404,'Kayıt bulunamadı; silinmiş veya taşınmış olabilir.')
     if not kayit_izin(r,action): _json_hata(403,'Bu kayıt için yetkiniz yok; kayıt '+str(r['proje'] or '?')+' projesine ait.',proje=r['proje'])
@@ -1341,7 +1362,7 @@ def kayitlar_toplu_kt():
     raw=(payload or {}).get('ids') if payload else request.form.getlist('ids')
     if isinstance(raw,str): raw=raw.split(',')
     if not isinstance(raw,list): _json_hata(400,'Geçersiz kayıt listesi.')
-    try: ids=list(dict.fromkeys(int(x) for x in raw if str(x).strip()))
+    try: ids=list(dict.fromkeys(_kimlik(x) for x in raw if str(x).strip()))
     except (TypeError,ValueError): _json_hata(400,'Geçersiz kayıt listesi.')
     if not ids: _json_hata(400,'Önce en az bir kayıt seçin.')
     if len(ids)>300: _json_hata(400,'Tek seferde en çok 300 kayıt işlenebilir.')
@@ -1525,7 +1546,7 @@ def _ekleme_linki(ham,zorunlu):
     if len(v)>2048:return None,'Bağlantı en çok 2048 karakter olabilir.'
     if not v.lower().startswith('https://'):return None,'Bağlantı https:// ile başlamalıdır (http:// ve diğer biçimler kabul edilmez).'
     if not gorsel._guvenli_url(v,EKLEME_HOSTLARI):
-        return None,'Yalnız şu adreslerin bağlantıları kabul edilir: '+', '.join(EKLEME_HOSTLARI)+'. Bağlantıda boşluk, @ işareti veya Türkçe karakter olmamalıdır.'
+        return None,'Yalnız şu adreslerin bağlantıları kabul edilir: '+', '.join(EKLEME_HOSTLARI)+'. Bağlantıda boşluk, @ işareti, tırnak, < > gibi işaretler veya Türkçe karakter olmamalıdır.'
     tur,kimlik=gorsel.link_turu_ve_kimlik(v)
     if tur=='gyazo' and gorsel.KIMLIK_RX.fullmatch(kimlik or ''):return (v,'gyazo'),None
     if tur in ('snappark','teamzone') and gorsel.dis_gorsel_cozumle(v):return (v,tur),None
@@ -2018,7 +2039,7 @@ def yonetim_api_anahtarlari():
                 yeni=dict(id=kid,anahtar=anahtar,ad=db.metin_temizle(request.form.get('ad',''),80).strip())
                 mesaj='Anahtar oluşturuldu. Aşağıdaki değeri şimdi kopyalayın; bir daha gösterilmez.'
             elif op in ('iptal','ip'):
-                try:kid=int(request.form.get('id',''))
+                try:kid=_kimlik(request.form.get('id',''))
                 except ValueError:raise ValueError('Anahtar bulunamadı.')
                 row=c.execute('SELECT ad,iptal FROM api_anahtarlari WHERE id=?',(kid,)).fetchone()
                 if not row:raise ValueError('Anahtar bulunamadı.')
@@ -2395,7 +2416,7 @@ def arsiv():
         if request.form.get('islem')=='tara':
             report=gorsel.arsiv_tara(AYAR,c,COZUCU); flash(_arsiv_rapor_metni(report),'hata' if report.get('hata') else 'message')
         elif request.form.get('islem')=='esle':
-            try: aid=int(request.form.get('arsiv_id',0)); kid=int(request.form.get('kayit_id',0))
+            try: aid=_kimlik(request.form.get('arsiv_id',0)); kid=_kimlik(request.form.get('kayit_id',0))
             except ValueError: abort(400)
             with db.transaction(c):
                 a=c.execute('SELECT * FROM arsiv_dosyalar WHERE id=?',(aid,)).fetchone(); r=c.execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
@@ -2416,7 +2437,7 @@ def arsiv():
                 db.denetim_yaz(c,g.k['kullanici_adi'],'arsiv_esle',r['proje'],r['anahtar'],r[column],a['ad'],ip()); db.degisti(c)
             flash('Görsel kayıtla ilişkilendirildi.')
         return redirect(url_for('arsiv'))
-    try: page=max(1,int(request.args.get('s',1)))
+    try: page=max(1,min(1000000,int(request.args.get('s',1))))
     except ValueError: page=1
     q=request.args.get('q','')[:100]; state=request.args.get('durum','eslesmeyen')
     where='ad LIKE ?'+(' AND kayit_id IS NULL' if state=='eslesmeyen' else '')

@@ -83,6 +83,7 @@ def _normalise_filters(
         raise ValueError("Geçersiz sayfa.") from None
     if page < 1:
         raise ValueError("Geçersiz sayfa.")
+    page = min(page, 1000000)  # 2.5.2: devasa sayfa numarası OFFSET taşması (500) yapmasın; öbür sayfalarla aynı üst sınır
 
     # 2.3.1: tarih aralığı (Kayıtlar gelişmiş filtresiyle aynı biçim); ters aralık düzeltilir ve uyarıyla bildirilir.
     dates: dict[str, str] = {}

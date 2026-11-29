@@ -27,10 +27,12 @@ window.KanitTalep = (function () {
       return '<option value="' + esc(x.code) + '"' + (x.code === secili ? ' selected' : '') + '>' + esc(x.code === x.label ? x.label : (x.label + ' (' + x.code + ')')) + '</option>';
     }).join('');
   }
-  function kategoriYukle(proje, sel, bos) {
+  function kategoriYukle(proje, sel, bos, kayit) {
     sel.disabled = true; sel.innerHTML = '<option value="">Yükleniyor…</option>';
     if (!proje) { sel.innerHTML = '<option value="">' + esc(bos) + '</option>'; sel.disabled = false; return; }
-    istek('/talep/kategoriler.json?proje=' + encodeURIComponent(proje)).then(function (d) {
+    // 2.5.2: kayıt numarası da gönderilir; sunucu, göremediğiniz bir projenin listesini yalnız bu kayıt için taşıma talebi
+    // açabiliyorsanız verir.
+    istek('/talep/kategoriler.json?proje=' + encodeURIComponent(proje) + (kayit ? '&kayit=' + encodeURIComponent(kayit) : '')).then(function (d) {
       sel.innerHTML = secenekler(d.kategoriler, '', bos); sel.disabled = false;
     }).catch(function (e) { sel.innerHTML = '<option value="">' + esc(bos) + '</option>'; sel.disabled = false; toast(e.message, true); });
   }
@@ -77,7 +79,7 @@ window.KanitTalep = (function () {
       var t = turler.filter(function (x) { return x.kod === sel.value; })[0] || {};
       document.getElementById('m-talep-tur-aciklama').textContent = t.aciklama || '';
       document.getElementById('m-talep-alanlar').innerHTML = turAlanlari(k, sel.value);
-      var hp = form.elements.hedef_proje; if (hp) hp.addEventListener('change', function () { kategoriYukle(hp.value, form.elements.hedef_kategori, 'Kategori aynı kalsın'); });
+      var hp = form.elements.hedef_proje; if (hp) hp.addEventListener('change', function () { kategoriYukle(hp.value, form.elements.hedef_kategori, 'Kategori aynı kalsın', k.id); });
     }
     sel.addEventListener('change', turDegisti); turDegisti();
     form.querySelector('[data-talep-vazgec]').addEventListener('click', function () { kutu.classList.add('gizli'); });
@@ -100,7 +102,7 @@ window.KanitTalep = (function () {
       '<p class="kucukyazi">Kayıt numarası, tarih, onay durumu ve görsel değişmez.</p>' +
       '<div class="talep-form-dugmeler"><button type="submit" class="btn birincil">Taşı</button><button type="button" class="btn" data-talep-vazgec>Vazgeç</button></div></form>';
     var form = kutu.querySelector('form');
-    form.elements.hedef_proje.addEventListener('change', function () { kategoriYukle(form.elements.hedef_proje.value, form.elements.hedef_kategori, 'Kategori aynı kalsın (' + (k.kategori || 'yok') + ')'); });
+    form.elements.hedef_proje.addEventListener('change', function () { kategoriYukle(form.elements.hedef_proje.value, form.elements.hedef_kategori, 'Kategori aynı kalsın (' + (k.kategori || 'yok') + ')', k.id); });
     form.querySelector('[data-talep-vazgec]').addEventListener('click', function () { kutu.classList.add('gizli'); });
     form.addEventListener('submit', function (e) {
       e.preventDefault(); if (!form.reportValidity()) return;

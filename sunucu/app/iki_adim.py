@@ -287,7 +287,8 @@ def _kurtarma_yaz(conn, ad):
 
 def etkinlestir(conn, ad, sir, kod, kim=None, ip=None):
     """Bekleyen anahtarı geçerli bir kodla hesaba yazar. Dönüş: düz kurtarma kodları (yalnız bir kez gösterilir).
-    Geçersiz kodda ValueError. Yeniden kurulumda eski anahtar ve kurtarma kodları değişir."""
+    Geçersiz kodda ValueError. Yeniden kurulumda eski anahtar ve kurtarma kodları değişir; güvenilen cihazlar silinir ve
+    session_version artar (öbür oturumlar kapanır; panel, kurulumu yapan oturumun sürümünü yeniler)."""
     s = kod_dogrula(sir, kod, 0)
     if s is None:
         raise ValueError('Kod doğrulanamadı. Uygulamadaki güncel 6 haneli kodu girin; telefonun saati otomatik olmalı.')
@@ -302,6 +303,13 @@ def etkinlestir(conn, ad, sir, kod, kim=None, ip=None):
         conn.execute('DELETE FROM ayarlar WHERE anahtar=?', (BEKLEYEN_ONEK + ad,))
         db.denetim_yaz(conn, kim or ad, '2fa_ac', ip=ip, hedef_turu='hesap', hedef_id=ad,
                        aciklama='İki adımlı doğrulama yeniden kuruldu (yeni anahtar)' if yeniden else 'İki adımlı doğrulama açıldı')
+        if yeniden:
+            # 2.5.2: yeni anahtarla yeniden kurulum (kaybolan / değişen telefon): eski anahtar döneminde "bu cihazda sorma"
+            # denmiş tarayıcılar artık kodu atlayamaz; hesabın öbür açık oturumları kapanır (çağıran kendi oturumunu yeniler).
+            cihaz = conn.execute('DELETE FROM iki_adim_cihazlar WHERE kullanici_adi=?', (ad,)).rowcount
+            conn.execute('UPDATE panel_kullanicilari SET session_version=session_version+1 WHERE kullanici_adi=?', (ad,))
+            db.denetim_yaz(conn, kim or ad, '2fa_cihaz_kaldir', ip=ip, hedef_turu='hesap', hedef_id=ad,
+                           aciklama='%d güvenilen cihaz kaldırıldı: iki adımlı doğrulama yeniden kuruldu; öbür açık oturumlar kapandı' % cihaz)
     return kodlar
 
 

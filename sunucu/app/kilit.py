@@ -13,6 +13,12 @@ Kural (sade):
 - Süperadmin ve sahip "Kilidi kaldır" ile kilidi kendilerine alabilir (İşlem Geçmişi'ne 'kilit_kaldir' yazılır). Proje
   adminlerinin böyle bir hakkı yoktur; beklerler.
 - Kilit alma / bırakma / nabız İşlem Geçmişi'ne YAZILMAZ (gürültü olur); yalnız 'kilit_kaldir' yazılır.
+- 2.5.2: Hareketsizlik sınırı sunucuda da uygulanır (tarayıcı araçlarıyla nabız döngüsü kurana karşı). Tarayıcı, son nabızdan bu
+  yana fare / klavye hareketi olduysa nabızla birlikte hareket=1 gönderir; sunucu o anı 'baslangic' alanına yazar (alan artık
+  "kilidin alındığı ya da son hareketin bildirildiği an" demektir). Son hareketten bu yana INCELEME_KILIT_DK dakika geçmişse
+  hareket=1'siz nabız kilidi tazelemez, kilidi hemen bırakır (yanıtta durgun=True).
+- 2.5.2: Bir kişi aynı anda en çok KILIT_EN_COK (3) kaydı kilitleyebilir; yeni bir kilit alınınca kişinin en eski kilitleri
+  bırakılır (arayüz tek pencere açar; birkaç sekme için pay bırakılmıştır).
 
 Tablo kayit_kilitleri eklemelidir (mevcut tablolara dokunulmaz); bayrak core_schema_251_kilit. API (/api/v1) ve Excel çıktısı
 kilide bakmaz, kilit almaz.
@@ -26,6 +32,7 @@ NABIZ_VARSAYILAN = 90
 INCELEME_VARSAYILAN = 10
 NABIZ_ARALIGI_SN = 30          # tarayıcı nabzı (KILIT_NABIZ_SN küçükse onun üçte biri)
 YOKLAMA_SN = 10                # kilitli kayıtta tarayıcı bu aralıkla bakar
+KILIT_EN_COK = 3               # 2.5.2: bir kişinin aynı anda tutabileceği taze kilit sayısı
 KALDIRMA_IZI_SN = 15 * 60      # "Kilidiniz X tarafından kaldırıldı" bilgisi bu kadar süre geriye bakar
 
 _ZAMAN = '%Y-%m-%d %H:%M:%S'
@@ -155,13 +162,17 @@ def denetle(conn, r, kim):
 
 
 # ---------------------------------------------------------------- yazma
-def al(conn, kid, kullanici_adi, ad=None, yalniz_tazele=False):
+def al(conn, kid, kullanici_adi, ad=None, yalniz_tazele=False, hareket=False):
     """Kilidi alır ya da tazeler (nabız). Başkasının taze kilidi varsa dokunmaz. Dönüş: durum() sözlüğü (+ 'alindi').
     Başkası kilidi 'Kilidi kaldır' ile bu kişiden aldıysa 'kaldiran' alanı (görünen ad) döner.
     yalniz_tazele=True (tarayıcının 30 sn'lik nabzı): yalnız kişinin VAR OLAN taze kilidini tazeler, yeni kilit açmaz. Böylece sekme
-    kapanırken yoldaki bir nabız, sendBeacon ile bırakılmış kilidi yeniden kuramaz (kilit 90 sn boyunca boşuna durmaz)."""
+    kapanırken yoldaki bir nabız, sendBeacon ile bırakılmış kilidi yeniden kuramaz (kilit 90 sn boyunca boşuna durmaz).
+    hareket=True (2.5.2): tarayıcı son nabızdan bu yana fare / klavye hareketi bildirdi; 'baslangic' şimdiye çekilir. hareket'siz
+    nabızda son hareketten bu yana INCELEME_KILIT_DK dakika geçtiyse kilit bırakılır (durgun=True). Yeni kilit alınınca kişinin
+    KILIT_EN_COK'tan fazla kilidi kalmaz (en eskileri bırakılır)."""
     ad = _gorunen_ad(conn, kullanici_adi, ad)
-    an = _metin(_simdi())
+    simdi = _simdi()
+    an = _metin(simdi)
     with db.transaction(conn):
         mevcut = conn.execute('SELECT * FROM kayit_kilitleri WHERE kayit_id=?', (int(kid),)).fetchone()
         taze = bool(mevcut) and mevcut['son_nabiz'] >= _esik(conn)
@@ -176,10 +187,28 @@ def al(conn, kid, kullanici_adi, ad=None, yalniz_tazele=False):
             sonuc = durum(conn, kid, kullanici_adi, satir_=None, oku=False)
             sonuc['alindi'] = False
             return sonuc
-        baslangic = mevcut['baslangic'] if (taze and mevcut['kullanici_adi'] == kullanici_adi) else an
+        kendi = taze and mevcut['kullanici_adi'] == kullanici_adi
+        if kendi and yalniz_tazele and not hareket:
+            try:
+                durgun = (simdi - datetime.strptime(mevcut['baslangic'], _ZAMAN)).total_seconds() > inceleme_dk(conn) * 60
+            except (TypeError, ValueError):
+                durgun = False
+            if durgun:
+                # Sunucu tarafı hareketsizlik sınırı: yalnız nabızla kilit uzatılamaz; kilit hemen bırakılır.
+                conn.execute('DELETE FROM kayit_kilitleri WHERE kayit_id=? AND kullanici_adi=?', (int(kid), kullanici_adi))
+                sonuc = durum(conn, kid, kullanici_adi, satir_=None, oku=False)
+                sonuc.update(alindi=False, durgun=True)
+                return sonuc
+        baslangic = mevcut['baslangic'] if (kendi and not hareket) else an
         conn.execute('INSERT INTO kayit_kilitleri(kayit_id,kullanici_adi,ad,baslangic,son_nabiz) VALUES(?,?,?,?,?) '
                      'ON CONFLICT(kayit_id) DO UPDATE SET kullanici_adi=excluded.kullanici_adi,ad=excluded.ad,'
                      'baslangic=excluded.baslangic,son_nabiz=excluded.son_nabiz', (int(kid), kullanici_adi, ad, baslangic, an))
+        if not kendi:
+            # Kilit sayısı sınırı: kişinin bu kayıt dışındaki kilitlerinden en yeni KILIT_EN_COK-1 tanesi kalır.
+            conn.execute('DELETE FROM kayit_kilitleri WHERE kullanici_adi=? AND kayit_id<>? AND kayit_id NOT IN ('
+                         'SELECT kayit_id FROM kayit_kilitleri WHERE kullanici_adi=? AND kayit_id<>? AND son_nabiz>=? '
+                         'ORDER BY son_nabiz DESC, kayit_id DESC LIMIT ?)',
+                         (kullanici_adi, int(kid), kullanici_adi, int(kid), _esik(conn, simdi), KILIT_EN_COK - 1))
         satir_ = dict(kayit_id=int(kid), kullanici_adi=kullanici_adi, ad=ad, baslangic=baslangic, son_nabiz=an)
     sonuc = durum(conn, kid, kullanici_adi, satir_=satir_, oku=False)
     sonuc['alindi'] = True
@@ -223,7 +252,7 @@ DENETIM_ADLARI = {'kilit_kaldir': 'İnceleme kilidi kaldırma'}
 def kaydet(app, panel):
     """panel.py'den çağrılır. Uçlar (hepsi oturum ister; POST'lar CSRF ister — X-CSRF başlığı ya da gövdede csrf alanı):
       POST /kayit/<id>/kilit          kilidi al / tazele. Gövdede nabiz=1 (30 sn'lik nabız) varsa yalnız var olan kendi kilidini
-                                      tazeler, yeni kilit açmaz. Yalnız görüntüleyen kişi için kilit alınmaz (alindi=False).
+                                      tazeler, yeni kilit açmaz. hareket=1: son nabızdan beri fare / klavye hareketi oldu (2.5.2). Yalnız görüntüleyen kişi için kilit alınmaz (alindi=False).
       GET  /kayit/<id>/kilit          durum (kilitli kayıtta tarayıcı 10 sn'de bir bakar).
       POST /kayit/<id>/kilit-birak    kendi kilidini bırak (pencere kapanınca; sekme kapanınca navigator.sendBeacon ile).
       POST /kayit/<id>/kilit-kaldir   süperadmin / sahip: başkasının kilidini kaldırır, kilidi kendisi alır (İşlem Geçmişi)."""
@@ -240,7 +269,8 @@ def kaydet(app, panel):
             d['alindi'] = False
             return jsonify(ok=True, kilit=d, kilit_olur=False)
         nabiz = str(request.form.get('nabiz') or (request.get_json(silent=True) or {}).get('nabiz') or '') == '1'
-        return jsonify(ok=True, kilit=al(c, kid, g.k['kullanici_adi'], _ad(), yalniz_tazele=nabiz), kilit_olur=True)
+        hareket = str(request.form.get('hareket') or (request.get_json(silent=True) or {}).get('hareket') or '') == '1'
+        return jsonify(ok=True, kilit=al(c, kid, g.k['kullanici_adi'], _ad(), yalniz_tazele=nabiz, hareket=hareket), kilit_olur=True)
 
     def kilit_durumu(kid):
         panel._kayit_al(kid, 'oku')

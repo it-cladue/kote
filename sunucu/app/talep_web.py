@@ -13,7 +13,7 @@ Uçlar fetch ile çağrılınca JSON, form gönderimiyle çağrılınca bildirim
 """
 import json
 
-from flask import current_app, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import abort, current_app, flash, g, jsonify, redirect, render_template, request, url_for
 
 from . import db, kayit_islem, katalog, talep, yetki
 
@@ -228,8 +228,29 @@ def kayit_tasi(kid):
 
 
 def talep_kategorileri():
+    """Taşıma talebi / taşıma formunun "Doğru kategori" listesi (2.5.2: kapsamlı).
+    - Süperadmin / sahip (talepleri çözen): her etkin projenin listesi.
+    - Talep açabilen proje kullanıcısı: okuma yetkisi olduğu projelerin listesi. Göremediği bir projenin listesi yalnız
+      ?kayit=<id> ile, o kayıt için "Projeyi değiştir" talebi açabiliyorsa (kaydın projesinde talep yetkisi, kayıt silinmemiş,
+      hedef kaydın kendi projesi değil) verilir: formun gerçekten ihtiyaç duyduğu tek liste budur.
+    - Öbür durumlar (hiçbir projede talep açamayan görüntüleyici, kayıtsız / uygunsuz kapsam dışı istek): 403.
+    Bilinmeyen ya da pasif proje: boş liste (talep açabilen için)."""
+    yonetici = talep.yonetici_mi(g.yk)
+    if not yonetici and not any(talep.acabilir_mi(g.yk, p) for p in P._allowed()):
+        abort(403)
     proje = str(request.args.get('proje') or '').strip().upper()
-    return jsonify(proje=proje, kategoriler=_kategori_listesi(_c(), proje) if proje else [])
+    c = _c()
+    bilgi = katalog.get_project(c, proje) if proje else None
+    if not bilgi or not bilgi.get('aktif'):
+        return jsonify(proje=proje, kategoriler=[])
+    if not yonetici and not yetki.izin(g.yk, proje, 'oku'):
+        kid = str(request.args.get('kayit') or '').strip()
+        if not (kid.isascii() and kid.isdigit() and len(kid) <= 18):
+            abort(403)
+        r = P._kayit_al(int(kid), 'oku')
+        if r['silindi'] or not talep.acabilir_mi(g.yk, r['proje']) or str(r['proje'] or '').upper() == proje:
+            abort(403)
+    return jsonify(proje=proje, kategoriler=_kategori_listesi(c, proje))
 
 
 # ---------------------------------------------------------------- liste sayfası

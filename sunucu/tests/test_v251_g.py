@@ -261,6 +261,8 @@ def test_superadmin_tasi_ve_talep_uygulama_409(iki):
         assert r.status_code == 200, r.get_data(as_text=True)[:300]
         talepler[tur] = (k, r.json['talep'])
     for tur, (k, tid) in talepler.items():
+        # 2.5.2: bir kişi en çok kilit.KILIT_EN_COK kayıt kilitler; Ayşe'nin bu kayıttaki kilidi düşmüş olabilir, yeniden alır
+        assert post(ca, '/kayit/%d/kilit' % k).json['kilit']['bende']
         once = satir(a, k)
         _beklenen_409(post(cs, '/talep/%d/uygula' % tid))
         assert satir(a, k) == once, tur

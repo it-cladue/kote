@@ -455,6 +455,8 @@ def kayitlar():
 
 
 def _kapsamdaki_kayit(kid):
+    if not isinstance(kid, int) or kid < 0 or kid > 2 ** 63 - 1:  # 2.5.2: SQLite sınırı dışı → 404 (OverflowError → 500 değil)
+        raise _Red(404, 'Kayıt bulunamadı ya da bu anahtarın kapsamında değil.')
     kosul, par = _kapsam_sql()
     row = _panel().baglanti().execute('SELECT k.*,(SELECT COUNT(*) FROM yorumlar y WHERE y.kayit_id=k.id) yorum_sayisi FROM kayitlar k WHERE id=? AND '
                                       + ' AND '.join(kosul), (kid, *par)).fetchone()
@@ -510,7 +512,7 @@ def _imlec_coz(ham):
         metin = base64.urlsafe_b64decode(ham + '=' * (-len(ham) % 4)).decode('utf-8')
         zaman, kid = metin.rsplit('|', 1)
         kid = int(kid)
-        if not zaman or len(zaman) > 40:
+        if not zaman or len(zaman) > 40 or not 0 <= kid <= 2 ** 63 - 1:  # 2.5.2: SQLite tamsayı sınırı
             raise ValueError(zaman)
     except (ValueError, UnicodeDecodeError):
         raise _Red(400, 'sonra geçersiz: bir önceki yanıttaki sonraki_imlec değerini olduğu gibi gönderin (boş = baştan).')
@@ -741,7 +743,12 @@ def gorunumleri_kur(conn, projeler, tumu, yalniz_onayli):
         'kayitlar': ('SELECT %s FROM main.kayitlar k WHERE %s' % (','.join('k.' + s for s in SQL_KAYIT_SUTUNLARI), where), {'kayitlar'}),
         'yorumlar': ('SELECT %s FROM main.yorumlar y JOIN main.kayitlar k ON k.id=y.kayit_id WHERE %s'
                      % (','.join('y.' + s for s in SQL_YORUM_SUTUNLARI), where), {'yorumlar', 'kayitlar'}),
-        'kategoriler': ('SELECT code,label,mode FROM main.kategoriler', {'kategoriler'}),
+        # 2.5.2: tüm projeler kapsamlı olmayan anahtar yalnız kapsamındaki projelere bağlı (etkin) kategorileri görür
+        # (REST /api/v1/kategoriler ile aynı kural).
+        'kategoriler': (('SELECT code,label,mode FROM main.kategoriler', {'kategoriler'}) if tumu else
+                        ('SELECT DISTINCT c.code,c.label,c.mode FROM main.kategoriler c JOIN main.proje_kategorileri pk '
+                         'ON pk.kategori_code=c.code AND pk.aktif=1 WHERE pk.proje_code IN (%s)' % (_sql_liste(projeler) or "''"),
+                         {'kategoriler', 'proje_kategorileri'})),
         # 2.3.2-inc: tüm projeler kapsamlı anahtar dışında yalnız kapsamdaki kayıtları ekleyen Telegram kullanıcıları görünür.
         'tg_kullanicilar': (('SELECT u.id,u.username,u.first_name,u.onayli,u.engelli FROM main.tg_kullanicilar u' if tumu and not yalniz_onayli else
                              'SELECT u.id,u.username,u.first_name,u.onayli,u.engelli FROM main.tg_kullanicilar u WHERE u.id IN '

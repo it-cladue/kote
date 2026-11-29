@@ -114,7 +114,7 @@ window.Panel = (function () {
     if(!v)return zorunlu?'Görsel bağlantısı zorunludur; Gyazo, Snappark veya Teamzone bağlantısını yapıştırın.':'';
     if(v.length>2048)return 'Bağlantı en çok 2048 karakter olabilir.';
     if(!/^https:\/\//i.test(v))return 'Bağlantı https:// ile başlamalıdır (http:// ve diğer biçimler kabul edilmez).';
-    if(/[^\x21-\x7e]|[\\@]/.test(v))return 'Bağlantıda boşluk, @ işareti veya Türkçe karakter olmamalıdır.';
+    if(/[^A-Za-z0-9\-._~:\/?#\[\]!$&()*+,=%]/.test(v))return 'Bağlantıda boşluk, @ işareti, tırnak, < > gibi işaretler veya Türkçe karakter olmamalıdır.';  // 2.5.2: sunucuyla aynı karakter kümesi
     var host='';try{var u=new URL(v);host=(u.port&&u.port!=='443')?'':u.hostname.toLowerCase();}catch(_){host='';}
     if(hostlar.indexOf(host)<0)return 'Yalnız şu adreslerin bağlantıları kabul edilir: '+hostlar.join(', ')+'.';
     return '';
@@ -301,7 +301,7 @@ window.Panel = (function () {
        Kapatınca, başka kayda geçince ve sekme kapanınca (sendBeacon) bırakılır. Kaydı başkası inceliyorsa şerit görünür, değiştiren
        düğmeler kapanır (gizlenmez), O/D/Del kısayolları yalnız uyarı verir; 10 sn'de bir bakılır, kilit kalkınca pencere yenilenir.
        Yorum / soru ve "Düzeltme talebi aç" serbesttir. Asıl koruma sunucudadır (409). ===== */
-    var kilit={durum:null,id:null,nabiz:null,yoklama:null,sonHareket:Date.now(),durgun:false,serbestMesaj:false,oncekiBende:false,ayrildi:false};
+    var kilit={durum:null,id:null,nabiz:null,yoklama:null,sonHareket:Date.now(),sonBildirim:0,durgun:false,serbestMesaj:false,oncekiBende:false,ayrildi:false};
     var kilitSerit=document.getElementById('m-kilit'),kilitMetin=document.getElementById('m-kilit-metin'),kilitKaldirBtn=document.getElementById('m-kilit-kaldir');
     function kilitAyar(ad,v){var d=kilit.durum||{};return +(d[ad]||v);}
     function kilitliMi(){var d=kilit.durum;return !!(acikKayit&&d&&d.var&&!d.bende&&String(kilit.id)===String(acikKayit.id));}
@@ -337,7 +337,9 @@ window.Panel = (function () {
     }
     function kilitAl(id,nabizMi){
       if(kilit.ayrildi)return Promise.resolve(null);  /* sekme kapanıyor: kilit sendBeacon ile bırakıldı, yeniden alınmaz */
-      return kayitPost('/kayit/'+id+'/kilit',nabizMi?{nabiz:'1'}:{}).then(function(r){
+      /* 2.5.2: son nabızdan beri fare / klavye hareketi olduysa hareket=1; sunucu hareketsizlik sınırını buna göre uygular */
+      var govde=nabizMi?{nabiz:'1'}:{};if(nabizMi&&kilit.sonHareket>kilit.sonBildirim){govde.hareket='1';kilit.sonBildirim=Date.now();}
+      return kayitPost('/kayit/'+id+'/kilit',govde).then(function(r){
         /* Pencere bu arada kapandıysa / başka kayda geçildiyse geç gelen yanıt kilidi geri bırakır. */
         if(r&&r.kilit&&r.kilit.bende&&acikId!==id)kilitBirak(id,true);
         return (r&&r.kilit)||null;
@@ -358,7 +360,7 @@ window.Panel = (function () {
       if(document.visibilityState&&document.visibilityState!=='visible')return;
       if(Date.now()-kilit.sonHareket>(+window.KP_KILIT_DURGUN_MS||kilitAyar('inceleme_dk',10)*60000)){kilit.durgun=true;return;}  /* hareketsiz: nabız kesilir, kilit ~90 sn sonra düşer */
       /* Nabız yalnız var olan kendi kilidini tazeler (sunucu yeni kilit açmaz). Kilit bayatladıysa (ör. bilgisayar uyudu) normal yolla yeniden alınır. */
-      kilitAl(id,true).then(function(d){if(!d||acikId!==id)return;if(!d.var&&!d.bende)return kilitAl(id).then(function(d2){if(d2&&acikId===id)kilitUygula(d2);});kilitUygula(d);});
+      kilitAl(id,true).then(function(d){if(!d||acikId!==id)return;if(d.durgun){kilit.durgun=true;return;}  /* sunucu hareketsizlik nedeniyle kilidi bıraktı; hareket olunca nabız yeniden alır */if(!d.var&&!d.bende)return kilitAl(id).then(function(d2){if(d2&&acikId===id)kilitUygula(d2);});kilitUygula(d);});
     }
     function yoklamaDurdur(){if(kilit.yoklama){clearTimeout(kilit.yoklama);kilit.yoklama=null;}}
     function yoklamaBaslat(){

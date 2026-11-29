@@ -132,7 +132,7 @@ Yanıt: `{sutunlar:[…], satirlar:[[…],…], satir_sayisi, kesildi, sure_ms}`
     kt_zaman, ekleyen_id, ekleyen_ad, link, link_turu, aciklama, kaynak, giris_tipi, ilk_gorulme, guncelleme` — silinmişler yok;
     "yalnız onaylı" anahtarda yalnız `kt=1`.
   - `yorumlar`: `id, kayit_id, kullanici, tur, metin, zaman, yanit_id` — yalnız kapsamdaki kayıtların yorumları.
-  - `kategoriler`: `code, label, mode`.
+  - `kategoriler`: `code, label, mode`. (2.5.2) Anahtar tüm projeleri kapsamıyorsa yalnız kapsamdaki projelere bağlı (etkin) kategoriler görünür; `GET /api/v1/kategoriler` ile aynı kural.
   - `tg_kullanicilar`: `id, username, first_name, onayli, engelli` — tüm projeleri gören ("Tümü", yalnız onaylı olmayan) anahtarda
     tam liste; diğer anahtarlarda yalnız kapsamdaki kayıtları ekleyen Telegram kullanıcıları.
 - Başka her şey reddedilir (403): panel kullanıcıları, ayarlar, işlem geçmişi, Telegram kuyrukları, `sqlite_master`, `main.` ile
