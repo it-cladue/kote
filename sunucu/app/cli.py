@@ -84,6 +84,18 @@ def main():
     ay.add_argument('--listele',action='store_true',help='Bütün değiştirilebilir ayarları, geçerli değeri ve nereden geldiğini (DB / .env / varsayılan) yaz')
     ay.add_argument('--sil',action='store_true',help='Veritabanındaki değeri sil (.env ya da varsayılan geçerli olur)')
     ay.add_argument('--kim',default='sunucu-cli',metavar='AD',help="İşlem Geçmişi'ne yazılacak kullanıcı adı (varsayılan sunucu-cli)")
+    va=_alt(sub,'disa-aktar','Veri aktarımı (2.5.0): kayıt, yorum, proje, kategori ve kişileri (isteğe bağlı görsel ve SQL dökümüyle) tek ZIP paketine yaz; başka bir panele / veritabanına yüklemek için. Şifre, 2FA, API anahtarı, IP, ham Telegram verisi hiçbir zaman yazılmaz. Paket veri klasöründe disa/ altında; panelde Yönetim → Veri aktarımı listesinde de görünür')
+    va.add_argument('--proje',action='append',default=[],metavar='KOD',help='Yalnız bu proje(ler); virgülle ya da birden çok kez (boş = hepsi)')
+    va.add_argument('--durum',default='hepsi',choices=('hepsi','onayli','bekleyen','silinenler'),metavar='DURUM',help='hepsi (silinenler hariç; varsayılan) | onayli | bekleyen | silinenler (silinenler dahil hepsi)')
+    va.add_argument('--baslangic',metavar='YYYY-AA-GG',help='Kanıt tarihi bu günden itibaren');va.add_argument('--bitis',metavar='YYYY-AA-GG',help='Kanıt tarihi bu güne kadar (gün dahil)')
+    va.add_argument('--sonra','--since',dest='sonra',metavar='"YYYY-AA-GG SS:DD:ss"',help='Artımlı: yalnız bu andan sonra değişen kayıtlar (bütün yorumlarıyla; durum süzgeci uygulanmaz); silinenler silindi=1 ile gelir. Değer bir önceki paketin README_VERI.md dosyasında yazar')
+    va.add_argument('--son-aktarimdan',action='store_true',help='--sonra değerini son eşitleme noktasından al (proje / tarih süzgeci olmadan, --durum hepsi ile alınmış son başarılı aktarım; süzgeçli paketler sayılmaz). --proje / --baslangic / --bitis ile birlikte kullanılamaz')
+    va.add_argument('--gorseller',action='store_true',help='Sunucuda kopyası olan görselleri gorseller/<kayıt no>.<uzantı> olarak ekle (önce gyazo-onbellekle çalıştırmak bütün görselleri getirir)')
+    va.add_argument('--sql',choices=('sqlite','mysql','postgresql'),metavar='DIL',help='SQL dökümü ekle: sqlite | mysql | postgresql (iki kez yüklemek güvenli)')
+    va.add_argument('--cikti',metavar='DIZIN',help='Biten paketi ayrıca bu klasöre kopyala (asıl paket veri klasöründe kalır)')
+    va.add_argument('--tahmin',action='store_true',help='Paket oluşturma; yalnız kaç kayıt/görsel ve yaklaşık boyutu yaz')
+    va.add_argument('--json',action='store_true',help='Sonucu JSON olarak yaz')
+    va.add_argument('--kim',default='sunucu-cli',metavar='AD',help="İşlem Geçmişi'ne yazılacak ad (varsayılan sunucu-cli). Panel hesabı verilirse o hesap sahip olmalı")
     args=parser.parse_args()
     if args.command in ('admin-ekle','sifre-sifirla'):
         env=getattr(args,'password_env',None)
@@ -197,7 +209,73 @@ def main():
         elif args.command=='2fa-sifirla': _iki_adim_sifirla(c,args)
         elif args.command=='2fa-durum': _iki_adim_durum(c,args)
         elif args.command=='2fa-zorunlu': _iki_adim_zorunlu(c,args)
+        elif args.command=='disa-aktar': _disa_aktar(c,args)
     finally:c.close()
+
+def disa_aktar_kapisi(c,kim):
+    """2.5.0 (E): veri aktarımı yalnız sahibin işidir. Sunucu komutu (kabuk erişimi = sahip) varsayılan 'sunucu-cli' adıyla çalışır;
+    --kim bir panel hesabı adıysa o hesap etkin sahip olmalı (süperadmin adına aktarım yapılamaz). Hata: ValueError."""
+    from . import yetki
+    kim=str(kim or '').strip() or 'sunucu-cli'
+    u=c.execute('SELECT yetki,aktif FROM panel_kullanicilari WHERE kullanici_adi=?',(kim.lower(),)).fetchone()
+    if u is not None and (not u['aktif'] or not yetki.sahip_mi(u['yetki'])):
+        raise ValueError("veri aktarımı yalnız sahibe açık; '%s' hesabı sahip değil. --kim vermeyin ya da bir sahip hesabının adını verin." % kim)
+    return kim
+
+def _disa_aktar(c,args):
+    """stdout: paket yolu + tek satır yükleme ipucu (ya da --json). Hata: 'Hata: …' ve çıkış kodu 1."""
+    from . import veri_aktarimi as va, gorsel
+    from . import ayarlar as calisma_ayarlari
+    try:
+        kim=disa_aktar_kapisi(c,args.kim)
+        sonra=args.sonra
+        if args.son_aktarimdan:
+            if sonra: raise ValueError('--sonra ile --son-aktarimdan birlikte kullanılamaz.')
+            # Eşitleme çalıştırması süzgeçsiz olmalı: süzgeçli çalıştırma eşitleme noktası olamaz (süzgeç dışında değişen kayıtlar kaybolurdu).
+            on=va.suzgec_coz(dict(projeler=args.proje,baslangic=args.baslangic,bitis=args.bitis))
+            if on['projeler'] or on['baslangic'] or on['bitis']:
+                raise ValueError('--son-aktarimdan, --proje / --baslangic / --bitis ile birlikte kullanılamaz: süzgeçli bir çalıştırma '
+                                 'eşitleme noktası olamaz (süzgecin dışında kalıp bu arada değişen kayıtlar hedefe hiç gitmezdi). '
+                                 'Eşitleme için süzgeçsiz çalıştırın; tek seferlik süzgeçli paket gerekiyorsa --son-aktarimdan olmadan alın.')
+            r=va.son_esitleme_noktasi(c)
+            if not r: raise ValueError('Henüz eşitleme noktası yok: --son-aktarimdan yalnız süzgeçsiz (proje / tarih süzgeci olmadan, '
+                                       '--durum hepsi ile) alınmış son başarılı aktarımın değerini kullanır; süzgeçli paketler sayılmaz. '
+                                       'Önce bir kez tam aktarım alın: disa-aktar --durum hepsi (--son-aktarimdan olmadan).')
+            sonra=r['imlec']
+        f=va.suzgec_coz(dict(projeler=args.proje,durum=args.durum,baslangic=args.baslangic,bitis=args.bitis,sonra=sonra,gorseller=args.gorseller,sql=args.sql))
+        if args.cikti:
+            cikti=Path(args.cikti).expanduser().resolve()
+            if not cikti.is_dir(): raise ValueError('--cikti klasörü yok: '+str(cikti))
+    except ValueError as e: raise SystemExit('Hata: '+str(e))
+    cozucu=gorsel.GorselCozucu(calisma_ayarlari.birlesik(AYAR,c),AYAR['ONBELLEK']) if f['gorseller'] else None
+    if args.tahmin:
+        t=va.tahmin(c,f,cozucu)
+        if args.json: print(json.dumps(dict(t,suzgec=f),ensure_ascii=False,indent=2))
+        else: print('Tahmin: '+t['metin']+' · '+va.suzgec_metni(f))
+        return
+    import re
+    m=re.search(r"^SURUM = '([^']+)'",(ROOT/'app'/'panel.py').read_text(encoding='utf-8'),re.M)
+    try:
+        is_id=va.is_baslat(c,f,kim,'cli')
+        print('Aktarım başladı (no %d): %s' % (is_id,va.suzgec_metni(f)),file=sys.stderr,flush=True)
+        def ilerleme(metin): print('  '+metin,file=sys.stderr,flush=True)
+        sonuc=va.is_calistir(AYAR,is_id,f,kim,cozucu=cozucu,surum=m.group(1) if m else None,ilerleme_cb=ilerleme)
+    except va.AktarimHatasi as e: raise SystemExit('Hata: '+str(e))
+    kopya=None
+    if args.cikti:
+        kopya=cikti/sonuc['dosya'];shutil.copy2(sonuc['yol'],kopya);os.chmod(kopya,0o600)
+    if args.json:
+        print(json.dumps(dict(sonuc,kopya=str(kopya) if kopya else None,is_id=is_id,suzgec=f),ensure_ascii=False,indent=2));return
+    print(str(kopya or sonuc['yol']))
+    sonraki=sonuc['imlec']['sonraki_sonra']
+    print('VERI_AKTARIMI_TAMAM: %d kayıt, %d yorum%s, %s MB · %s' % (
+        sonuc['kayit'],sonuc['yorum'],(', %d görsel (%d eksik)' % (sonuc['gorsel'],sonuc['eksik_gorsel'])) if f['gorseller'] else '',
+        va._mb(sonuc['boyut']),('sonraki artımlı aktarım: --sonra "%s"' % sonraki) if sonraki else
+        'süzgeçli paket: eşitleme noktası değil (sonraki artımlı aktarım bu paketin zamanını kullanmaz)'))
+    ipucu={'mysql':'unzip PAKET.zip && mysql --default-character-set=utf8mb4 -u KULLANICI -p VERITABANI < veritabani-mysql.sql',
+           'postgresql':'unzip PAKET.zip && psql -d VERITABANI -v ON_ERROR_STOP=1 -f veritabani-postgresql.sql',
+           'sqlite':'unzip PAKET.zip && sqlite3 hedef.db < veritabani-sqlite.sql'}.get(f['sql'],'unzip PAKET.zip; kayitlar.csv Excel ile açılır (alanlar README_VERI.md içinde)')
+    print('Yükleme: '+ipucu.replace('PAKET.zip',sonuc['dosya']))
 
 def _iki_adim_sifirla(c,args):
     from . import iki_adim

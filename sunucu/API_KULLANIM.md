@@ -39,6 +39,7 @@ Authorization: Bearer kp_…
 ## 3. Uçlar
 
 Tüm uçlarda kapsam uygulanır: anahtarın projeleri; "yalnız onaylı" açıksa yalnız onaylı kayıtlar; silinmiş kayıtlar her zaman hariç.
+(2.5.0: `/degisiklikler` silinen kayıtları yalnız numara ve zamanla `silinenler` listesinde bildirir; bkz. §3.7.)
 Ortak süzgeçler:
 
 | Parametre | Anlamı |
@@ -79,6 +80,10 @@ Tek kayıt ve yorumları (`yorumlar: [{kullanici, tur, metin, zaman}]`). Kapsam 
 ```bash
 curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayit/1234"
 ```
+
+2.5.0: yanıt `ETag: W/"k<id>-s<surum>-y<yorum sayısı>"` taşır. Aynı değeri `If-None-Match` başlığıyla gönderirseniz kayıt
+değişmediyse gövdesiz **304** döner (kayıt düzenlenince `surum`, yorum yazılınca yorum sayısı değişir). Bu yanıtlarda
+`Cache-Control: private, no-cache` vardır; diğer uçlar `no-store` kalır.
 
 ### 3.4 `GET /api/v1/gorsel/<id>`
 
@@ -284,6 +289,120 @@ curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/personel-o
 
 Beş grup her zaman bu sırayla döner (boş grupta `ogeler: []`); bir grupta en çok 500 satır verilir, `sayi` tüm sayıdır. `ortalamalar` katalogdaki her kategoriyi içerir; dönemde kaydı olmayan kategoriler `0.0` ile döner.
 
+### 3.7 Dış panel için sürekli çekim (2.5.0)
+
+Başka bir panel / veritabanı bu paneldeki kayıtları kendi tablosunda **güncel** tutmak istiyorsa bütün listeyi her seferinde
+çekmez; yalnız değişenleri çeker. Dört uç vardır (hepsi aynı Bearer anahtarı, aynı kapsam ve IP izin listesiyle):
+
+| Uç | Ne verir | Parametre |
+|---|---|---|
+| `GET /api/v1/degisiklikler` | Son çekimden bu yana eklenen / değişen kayıtlar (tam kayıt, **bütün yorumlarıyla**), silinenler ve kapsam dışına çıkanlar | `sonra` (bir önceki yanıttaki `sonraki_imlec`; boş = baştan), `limit` (1–500, varsayılan 200), `proje` |
+| `GET /api/v1/yorumlar` | Yorumlar, numara sırasıyla (yorumlar yalnız eklenir; değişmez, silinmez). Yalnız şu an kapsamdaki kayıtların yorumları: eşitleme için değil, toplu okuma için | `sonra_id` (son alınan yorum no; 0 = baştan), `limit` (1–1000, varsayılan 500), `proje` |
+| `GET /api/v1/projeler` | Kapsamdaki projeler: `kod`, `ad`, `renk`, `sira`, `aktif` | — (ETag'li; değişmediyse 304) |
+| `GET /api/v1/kategoriler` | Kategoriler: `kod`, `ad`, `mod`, `aktif`, `projeler` (açık olduğu proje kodları) | — (ETag'li) |
+
+`/degisiklikler` yanıtı:
+
+```json
+{"ok": true,
+ "eklenen_guncellenen": [{"id": 1234, "proje": "OF", "kategori": "CVPS", "personel": "P123", "onayli": true, "tarih": "2026-11-20 14:05:00",
+                          "guncelleme": "2026-11-27 10:15:02", "surum": 3, "silindi": false, "gorsel2": null, "ek_not": null,
+                          "cevaplar_json": null, "kategori_code": "cvpsz", "giris_tipi": "resim", "ilk_gorulme": null, "...": "...",
+                          "yorumlar": [{"id": 88, "kayit_id": 1234, "kullanici": "lider1", "tur": "soru", "metin": "Üye no doğru mu?",
+                                        "zaman": "2026-11-27 09:58:10", "yanit_id": null}]}],
+ "silinenler": [{"id": 1180, "silme_zamani": "2026-11-27 10:14:40", "guncelleme": "2026-11-27 10:14:40", "surum": 5}],
+ "kapsam_disi": [{"id": 1201, "guncelleme": "2026-11-27 10:13:00", "neden": "onay_kaldirildi"}],
+ "sonraki_imlec": "MjAyNi0xMS0yNyAxMDoxNTowMnwxMjM0", "devam": false, "adet": 3, "gecikme_sn": 5}
+```
+
+Kurallar:
+
+- **İmleç** (`sonraki_imlec`) kaydın son değişiklik zamanı (`guncelleme`) ile numarasından (`id`) kurulur; içine bakmayın, olduğu gibi
+  saklayıp bir sonraki istekte `sonra=` ile geri gönderin. Sayfalama OFFSET değil imleçle olduğundan çekim sırasında eklenen ya da
+  düzenlenen kayıt atlanmaz, iki kez sayılmaz; düzenlenen kayıt yeniden (yeni `surum` ile) gelir.
+- `devam: true` ise hemen bir sonraki sayfayı isteyin; `false` olunca o turu bitirin. Boş sayfada `sonraki_imlec` aynı kalır.
+- **Son 5 saniye** (`gecikme_sn`) içinde değişen kayıtlar o çekimde verilmez, bir sonrakinde gelir: aynı saniyede geç biten bir yazım
+  böylece kaçmaz.
+- `guncelleme` şunlarda değişir: düzenleme, onay / onay kaldırma, silme / geri alma, görsel bağlama, **yeni yorum**. `surum` yalnız kaydın
+  kendisi değişince artar.
+- **Yorumlar** her kayıtla birlikte `yorumlar` listesinde (o kaydın bütün yorumları) gelir; yeni yorum kaydı yeniden getirir. Yorumları
+  `id` ile ekle-ya-da-güncelle yapın. Böylece kapsama sonradan giren kaydın (ör. "yalnız onaylı" anahtarda onaydan önce yazılmış sorular,
+  geri alınan silme, projesi değişen kayıt) eski yorumları da kaybolmaz. `/yorumlar?sonra_id=` ucu yalnız **şu an** kapsamdaki kayıtların
+  yorumlarını verir ve imleci geçtiği yorumlara geri dönmez; eşitlemede onu kullanmayın.
+- **Silinenler** (`silinenler`): panelde silinen kayıt (yumuşak silme). Kendi tablonuzda silin ya da "silindi" diye işaretleyin. Geri
+  alınan kayıt yeniden `eklenen_guncellenen` içinde (`silindi: false`) gelir.
+- **Kapsam dışı** (`kapsam_disi`): yalnız "yalnız onaylı" anahtarda, onayı kaldırılan kayıt. Kendi tablonuzdan çıkarın. Hiç onaylanmamış
+  bekleyen kayıtlar bu anahtara hiç görünmez.
+- Kayıt başka bir projeye taşınır ve anahtarın kapsamından çıkarsa artık gelmez; böyle bir durum için ara sıra (ör. haftada bir) tam
+  karşılaştırma yapın ya da sunucuda `disa-aktar` paketini alın.
+- Saatler sunucunun yerel saatidir (İstanbul), `YYYY-AA-GG SS:DD:ss`.
+
+#### 3.7.1 Örnek: 5 dakikada bir çekim (Python)
+
+Bu betik imleci `imlec.json` dosyasında saklar; zamanlayıcıyla (cron / Görev Zamanlayıcı) 5 dakikada bir çalıştırın. `kaydet`,
+`sil` ve `yorum_kaydet` işlevlerini kendi veritabanınıza yazacak biçimde doldurun (birincil anahtar: `id`; "ekle ya da güncelle").
+Yorumlar kayıtla birlikte geldiği için ayrı bir yorum imleci gerekmez.
+
+```python
+import json, os, time
+import requests
+
+TABAN = "https://panel.ornek"
+BASLIK = {"Authorization": "Bearer kp_ANAHTARINIZ"}
+IMLEC_DOSYASI = "imlec.json"
+
+
+def kaydet(kayit):          # kendi tablonuza: INSERT ... ON CONFLICT(id) DO UPDATE (ya da ON DUPLICATE KEY UPDATE)
+    print("ekle/güncelle", kayit["id"], kayit["surum"])
+
+
+def sil(kayit_id):          # kendi tablonuzda silin ya da silindi=1 yapın
+    print("sil", kayit_id)
+
+
+def yorum_kaydet(yorum):    # id'ye göre ekle ya da güncelle (aynı yorum kayıtla birlikte yeniden gelebilir)
+    print("yorum", yorum["id"], yorum["kayit_id"])
+
+
+def iste(yol, **parametre):
+    for deneme in range(5):
+        r = requests.get(TABAN + yol, headers=BASLIK, params=parametre, timeout=60)
+        if r.status_code == 429:                       # dakikalık sınır: söylenen kadar bekle
+            time.sleep(int(r.headers.get("Retry-After", "5")))
+            continue
+        r.raise_for_status()
+        return r.json()
+    raise RuntimeError("API sürekli 429 döndü")
+
+
+imlec = json.load(open(IMLEC_DOSYASI)) if os.path.exists(IMLEC_DOSYASI) else {"kayit": ""}
+while True:
+    d = iste("/api/v1/degisiklikler", sonra=imlec["kayit"], limit=500)
+    for k in d["eklenen_guncellenen"]:
+        kaydet(k)
+        for y in k["yorumlar"]:                        # kaydın bütün yorumları
+            yorum_kaydet(y)
+    for k in d["silinenler"] + d["kapsam_disi"]:
+        sil(k["id"])
+    imlec["kayit"] = d["sonraki_imlec"]
+    json.dump(imlec, open(IMLEC_DOSYASI, "w"))         # her sayfadan sonra sakla: kesilirse kaldığı yerden sürer
+    if not d["devam"]:
+        break
+```
+
+Aynı istek curl ile:
+
+```bash
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/degisiklikler?limit=500"
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/degisiklikler?limit=500&sonra=MjAyNi0xMS0yNyAxMDoxNTowMnwxMjM0"
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/yorumlar?sonra_id=0"
+```
+
+Çok büyük geçmişi ilk kez almak için sunucuda bir kez `disa-aktar` paketi alıp (ADMIN_KOMUTLARI.md → Veri aktarımı) veritabanınıza
+yükleyebilirsiniz; ardından API çekimini **boş imleçle** başlatın. İlk tur kayıtları bir kez daha getirir ama "ekle ya da güncelle"
+sayesinde yalnız güncellenir, çoğalmaz; sonraki turlar yalnız değişenleri getirir. Hız: dakikada 120 istek sınırında sayfa başına 500
+kayıtla dakikada ~60.000 kayıt çekilir.
+
 ## 4. Alan sözlüğü
 
 | Alan (`/kayitlar` JSON) | SQL sütunu | Anlamı |
@@ -304,6 +423,8 @@ Beş grup her zaman bu sırayla döner (boş grupta `ogeler: []`); bir grupta en
 | `link`, `link_turu` | aynı | Kanıt bağlantısı ve türü (ör. gyazo). |
 | `aciklama` | `aciklama` | Açıklama metni. |
 | `yorum_sayisi` | — | Kayıttaki yorum sayısı. |
+| `guncelleme` | `guncelleme` | 2.5.0: kaydın son değiştiği zaman (düzenleme, onay, silme, yeni yorum); `/degisiklikler` imleci bu alana göredir. |
+| `surum` | — | 2.5.0: düzenleme sayacı; kayıt her değiştiğinde 1 artar (yorum artırmaz). |
 | `gorsel_url` | — | Yalnız görsel izinli anahtarda: `/api/v1/gorsel/<id>` (görsel yoksa null). Yerel dosya, Gyazo, Snappark ve Teamzone kayıtlarında doludur; dış sitedeki görsel ilk istekte sunucuya kopyalanır. |
 
 ## 5. Hata kodları

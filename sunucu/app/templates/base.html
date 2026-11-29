@@ -24,8 +24,7 @@
 </header>
 {% elif k %}
 {% set ep = request.endpoint or '' %}
-{# 2.5.0: Veri aktarımı (Takım E) sayfasının uç adı da bu listeye eklenmeli. #}
-{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar','talepler','kisiler.liste','kisiler.duzenle') %}
+{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar','talepler','kisiler.liste','kisiler.duzenle','veri_aktarimi.sayfa') %}
 <header class="ust" id="ust-menu" data-ana-menu>
   <a class="marka" href="{{ url_for('ana') }}" aria-label="Kanıt Paneli ana sayfa"><span class="marka-isaret" aria-hidden="true">K</span>Kanıt <span>Paneli</span></a>
   <nav class="menu" id="ana-menu" aria-label="Ana menü">
@@ -61,7 +60,8 @@
         <a href="{{ url_for('isletim.ayarlar') }}" class="{{ 'aktif' if ep == 'isletim.ayarlar' }}">Çalışma ayarları</a>
         <a href="{{ url_for('yonetim_api_anahtarlari') }}" class="{{ 'aktif' if ep == 'yonetim_api_anahtarlari' }}">API anahtarları</a>
         <a href="{{ url_for('yonetim_erisim') }}" class="{{ 'aktif' if ep == 'yonetim_erisim' }}">Erişim sınırı</a>
-        {# KOORDİNATÖR / Takım E: "Veri aktarımı" (/yonetim/veri-aktarimi) bağlantısı buraya gelir. #}
+        {# 2.5.0 (E): Veri aktarımı — yalnız sahip (dış panele / veritabanına ZIP paketi) #}
+        <a href="{{ url_for('veri_aktarimi.sayfa') }}" class="{{ 'aktif' if ep == 'veri_aktarimi.sayfa' }}">Veri aktarımı</a>
         </div>
         {% endif %}
       </div>

@@ -305,7 +305,8 @@ def headers(response):
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['X-Frame-Options']='SAMEORIGIN'
     response.headers['Referrer-Policy']='same-origin'
-    response.headers['Cache-Control']='private, no-store' if request.endpoint!='static' else 'public, max-age=3600'
+    if not (request.path.startswith('/api/') and g.get('api_etag_onbellek')):  # 2.5.0 (E): ETag'li API JSON'u 'private, no-cache' kalır
+        response.headers['Cache-Control']='private, no-store' if request.endpoint!='static' else 'public, max-age=3600'
     # Satır içi <script> etiketleri şablonlarda nonce taşır; style= öznitelikleri için 'unsafe-inline' zorunlu.
     # Görseller yerel vekilden (/gorsel, /kucuk, /arsiv/gorsel) ve data: ikonlarından gelir; dış görsel doğrudan gösterilmez.
     # Bozuk görsel yer tutucusu kendi CSP'sini taşır (setdefault onu korur).
@@ -2949,6 +2950,10 @@ _kisiler.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
 # 2.5.0 (B): düzeltme talepleri (/talepler) ve kaydı başka projeye taşıma; ayrıntı app/talep_web.py
 from . import talep_web as _talep_web
 _talep_web.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
+
+# 2.5.0 (E): Veri aktarımı (/yonetim/veri-aktarimi, yalnız sahip); ayrıntı app/veri_aktarimi.py
+from . import veri_aktarimi as _veri_aktarimi
+_veri_aktarimi.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
 
 if __name__=='__main__':
     calistir()

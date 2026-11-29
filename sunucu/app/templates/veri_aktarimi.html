@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{# 2.5.0 (E) — Veri aktarımı (yalnız sahip): dış panele / veritabanına ZIP paketi. Ayrıntı: app/veri_aktarimi.py #}
+{% block baslik %}Veri aktarımı — Kanıt Paneli{% endblock %}
+{% block head %}<style>
+.va-izgara{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.va-alan{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.va-alan > span{font-weight:600}
+.va-projeler{display:flex;flex-wrap:wrap;gap:6px 14px}
+.va-projeler label,.va-secim label{display:inline-flex;align-items:center;gap:6px;min-height:32px}
+.va-secim{display:flex;flex-wrap:wrap;gap:4px 16px}
+.va-tahmin{min-height:1.6em;font-weight:600}
+.va-eylemler{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.va-suren{border-left:4px solid var(--uyari,#d97706)}
+.va-tablo td,.va-tablo th{vertical-align:top}
+.va-tablo .va-suzgec{max-width:340px;font-size:.92em}
+.va-komut code{display:block;white-space:pre-wrap;word-break:break-all;padding:6px 8px;border-radius:6px;background:var(--zemin-2,rgba(127,127,127,.12))}
+@media (max-width:820px){.va-izgara{grid-template-columns:1fr}
+.va-tablo thead{display:none}.va-tablo,.va-tablo tbody,.va-tablo tr,.va-tablo td{display:block;width:100%}
+.va-tablo tr{border:1px solid var(--cizgi,rgba(127,127,127,.3));border-radius:8px;padding:6px 10px;margin-bottom:10px}
+.va-tablo td{border:0;padding:3px 0}.va-tablo .va-suzgec{max-width:none}
+.va-tablo td::before{content:attr(data-etiket);display:block;font-size:.8em;font-weight:600;opacity:.75}}
+</style>{% endblock %}
+{% block icerik %}
+<section class="sayfa-baslik">
+  <div><p class="ust-etiket">Yalnız sahip</p><h1>Veri aktarımı</h1>
+  <p>Kanıt kayıtlarını, yorumları, projeleri, kategorileri ve (isterseniz) görselleri tek bir ZIP paketinde alın; paket başka bir panelin veritabanına (MySQL, PostgreSQL, SQLite) ya da Excel'e doğrudan yüklenir. Şifreler, iki adımlı doğrulama bilgileri, API anahtarları, IP adresleri ve ham Telegram verisi pakete <b>hiçbir zaman</b> girmez.</p></div>
+  <div class="baslik-eylemler"><a class="btn" href="{{ url_for('denetim', islem='veri_aktarimi') }}">Aktarım kayıtları</a></div>
+</section>
+
+<section class="kart va-suren" id="va-suren" {% if not suren %}hidden{% endif %} aria-live="polite">
+  <h2>Aktarım sürüyor</h2>
+  <p id="va-suren-metin">{% if suren %}No {{ suren.id }} · {{ suren.kim }} · başlangıç {{ suren.baslangic }} · {{ suren.ilerleme or '' }}{% endif %}</p>
+  <p class="kucukyazi">Sayfadan ayrılabilirsiniz; aktarım sunucuda sürer. Bitince aşağıdaki listede indirme bağlantısı çıkar.</p>
+</section>
+
+{% if son_tamam %}
+<section class="kart" aria-labelledby="va-son-baslik">
+  <div class="kart-baslik"><h2 id="va-son-baslik">Son aktarım</h2></div>
+  <p><b><code>{{ son_tamam.dosya }}</code></b> · {{ son_tamam.bitis }} · {{ son_tamam.kayit_sayisi }} kayıt, {{ son_tamam.yorum_sayisi or 0 }} yorum{% if son_tamam.gorsel_sayisi %}, {{ son_tamam.gorsel_sayisi }} görsel{% endif %} · {{ son_tamam.boyut_mb }} MB
+  {% if son_tamam.dosya_var %}· <a class="btn kucuk birincil" href="{{ url_for('veri_aktarimi.indir', is_id=son_tamam.id) }}">İndir</a>{% endif %}</p>
+  {% if son_tamam.esitleme_noktasi %}<p class="kucukyazi">Bir sonraki "yalnız değişenler" aktarımı için değer: <code>{{ son_tamam.imlec }}</code> (formdaki "Yalnız son aktarımdan beri değişenler" düğmesi bunu yazar).</p>
+  {% else %}<p class="kucukyazi">Bu paket süzgeçliydi (proje, tarih ya da durum süzgeci); <b>eşitleme noktası değil</b>, bir sonraki "yalnız değişenler" aktarımı onun zamanını kullanmaz.{% if son_imlec %} Son eşitleme noktası: <code>{{ son_imlec }}</code> (no {{ son_imlec_no }}).{% else %} Henüz eşitleme noktası yok: önce süzgeçsiz (bütün projeler, tarih boş, durum "Hepsi") bir aktarım alın.{% endif %}</p>{% endif %}
+</section>
+{% endif %}
+
+<form class="kart" method="post" action="{{ url_for('veri_aktarimi.baslat') }}" id="va-form" style="margin-top:var(--b3)" aria-labelledby="va-form-baslik">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="kart-baslik"><h2 id="va-form-baslik">Yeni aktarım</h2></div>
+  <div class="va-izgara">
+    <div>
+      <div class="va-alan"><span>Projeler</span>
+        <div class="va-projeler">{% for p in tum_projeler %}<label><input type="checkbox" name="proje" value="{{ p.code }}"> {{ p.code }}{% if p.label and p.label != p.code %} — {{ p.label }}{% endif %}</label>{% endfor %}</div>
+        <small class="kucukyazi">Hiçbiri seçilmezse bütün projeler.</small></div>
+      <div class="va-alan"><span>Durum</span>
+        <div class="va-secim" id="va-durum">{% for kod, ad in DURUM_ADLARI.items() %}<label><input type="radio" name="durum" value="{{ kod }}" {% if kod == 'hepsi' %}checked{% endif %}> {{ ad }}</label>{% endfor %}</div>
+        <small class="kucukyazi">Eşitleme (sonradan yalnız değişenleri almak) için proje ve tarih seçmeyin, durumu "Hepsi" bırakın; süzgeçli paket eşitleme noktası olmaz.</small></div>
+      <div class="va-alan"><span>Kanıt tarihi (isteğe bağlı)</span>
+        <div class="va-secim"><label>Başlangıç <input type="date" name="baslangic"></label><label>Bitiş <input type="date" name="bitis"></label></div></div>
+    </div>
+    <div>
+      <div class="va-alan"><label for="va-sonra"><span>Yalnız şu andan sonra değişenler (artımlı)</span></label>
+        <input type="text" id="va-sonra" name="sonra" value="" placeholder="YYYY-AA-GG SS:DD:ss (boş = hepsi)" maxlength="19" inputmode="numeric">
+        {% if son_imlec %}<div class="va-eylemler"><button type="button" class="btn kucuk" id="va-son-imlec" data-imlec="{{ son_imlec }}">Yalnız son aktarımdan beri değişenler</button><button type="button" class="btn kucuk hayalet" id="va-imlec-temizle">Temizle (bütün kayıtlar)</button></div>{% endif %}
+        <p class="kucukyazi" id="va-artimli-uyari" hidden><b>Artımlı aktarım açık:</b> yalnız <span id="va-artimli-zaman"></span> sonrasında değişen kayıtlar gelir. Bütün kayıtlar için alanı boşaltın.<br><span id="va-artimli-durum">Durum seçimi uygulanmaz (değişen her kayıt gelir); proje ya da tarih seçerseniz bu aktarım eşitleme noktası olmaz.</span></p>
+        <small class="kucukyazi">Boş bırakılırsa bütün kayıtlar gelir. Doluysa düzenlenen, onaylanan, onayı kaldırılan, silinen ya da yorum yazılan kayıtlar (bütün yorumlarıyla) gelir; bu durumda durum süzgeci uygulanmaz, silinenler <code>silindi=1</code> ile yer alır.</small></div>
+      <div class="va-alan"><span>Görseller</span>
+        <label><input type="checkbox" name="gorseller" value="1"> Görselleri pakete ekle (<code>gorseller/&lt;kayıt no&gt;.jpg</code>)</label>
+        <small class="kucukyazi">Yalnız sunucuda kopyası olan görseller eklenir; olmayanlar pakette listelenir.</small></div>
+      <div class="va-alan"><label for="va-sql"><span>SQL dökümü</span></label>
+        <select id="va-sql" name="sql"><option value="">Yok (yalnız CSV / JSONL)</option>{% for kod, ad in SQL_DIL_ADLARI.items() %}<option value="{{ kod }}">{{ ad }}</option>{% endfor %}</select>
+        <small class="kucukyazi">Hedef veritabanına düzenlemeden yüklenir; iki kez yüklemek güvenlidir (kayıtlar güncellenir, çoğalmaz).</small></div>
+    </div>
+  </div>
+  <p class="va-tahmin" id="va-tahmin" aria-live="polite"></p>
+  <div class="va-eylemler">
+    <button type="button" class="btn" id="va-tahmin-dugme">Boyutu tahmin et</button>
+    <button type="submit" class="btn birincil" id="va-baslat" {% if suren %}disabled{% endif %}>Aktarımı başlat</button>
+    <span class="kucukyazi" id="va-mesaj" role="status"></span>
+  </div>
+</form>
+
+<section class="kart" aria-labelledby="va-liste-baslik" style="margin-top:var(--b3)">
+  <div class="kart-baslik"><h2 id="va-liste-baslik">Son aktarımlar</h2><span class="kucukyazi">En yeni {{ sakla_adet }} paket saklanır; {{ sakla_gun }} günden eski paketler silinir (en yenisi kalır).</span></div>
+  {% if isler %}
+  <div class="kaydir"><table class="tablo kucuk va-tablo" id="va-liste"><thead><tr><th>No</th><th>Zaman</th><th>Kim</th><th>Süzgeç</th><th>Durum</th><th>Kayıt</th><th>Boyut</th><th></th></tr></thead><tbody>
+  {% for x in isler %}<tr data-is="{{ x.id }}" data-durum="{{ x.durum }}">
+    <td data-etiket="No">{{ x.id }}</td>
+    <td class="nowrap" data-etiket="Zaman">{{ x.baslangic }}{% if x.bitis %}<br><small>bitiş {{ x.bitis }}</small>{% endif %}</td>
+    <td data-etiket="Kim">{{ x.kim }}<br><small>{{ 'sunucu komutu' if x.kaynak == 'cli' else 'panel' }}</small></td>
+    <td class="va-suzgec" data-etiket="Süzgeç">{{ x.suzgec_metni }}</td>
+    <td data-etiket="Durum">{% if x.durum == 'tamam' %}Tamam{% elif x.durum == 'calisiyor' %}Sürüyor{% if x.ilerleme %}<br><small>{{ x.ilerleme }}</small>{% endif %}{% elif x.durum == 'hata' %}<b>Hata</b><br><small>{{ x.hata }}</small>{% elif x.durum == 'yarida' %}Yarıda kaldı{% elif x.durum == 'silindi' %}Dosya silindi{% else %}{{ x.durum }}{% endif %}{% if x.durum in ('tamam', 'silindi') %}<br><small class="kucukyazi">{% if x.esitleme_noktasi %}eşitleme noktası: <code>{{ x.imlec }}</code>{% else %}eşitleme noktası değil{% endif %}</small>{% endif %}</td>
+    <td data-etiket="Kayıt">{{ x.kayit_sayisi if x.kayit_sayisi is not none else '' }}{% if x.gorsel_sayisi %}<br><small>{{ x.gorsel_sayisi }} görsel{% if x.eksik_gorsel %}, {{ x.eksik_gorsel }} eksik{% endif %}</small>{% endif %}</td>
+    <td class="nowrap" data-etiket="Boyut">{% if x.boyut_mb %}{{ x.boyut_mb }} MB{% endif %}</td>
+    <td data-etiket="İşlem">{% if x.dosya_var %}<a class="btn kucuk birincil" href="{{ url_for('veri_aktarimi.indir', is_id=x.id) }}">İndir</a>
+      <form method="post" action="{{ url_for('veri_aktarimi.sil', is_id=x.id) }}" style="display:inline" data-onay="Bu aktarım dosyası silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn kucuk hayalet">Sil</button></form>
+      {% elif x.durum == 'tamam' %}<small>dosya saklama süresi dolduğu için silindi</small>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}
+  <div class="bos-tablo">Henüz aktarım yok.</div>
+  {% endif %}
+  <p class="kucukyazi">Paketler sunucuda <code>{{ disa_klasoru }}</code> klasöründedir. Büyük paket kesilirse indirme kaldığı yerden sürer.</p>
+</section>
+
+<section class="kart va-komut" aria-labelledby="va-komut-baslik" style="margin-top:var(--b3)">
+  <div class="kart-baslik"><h2 id="va-komut-baslik">Sunucuda tek komutla</h2></div>
+  <p>Aynı paketi sunucuda (SSH) da alabilirsiniz; komutla alınan paketler de bu listede görünür:</p>
+  <code>sudo runuser -u kanit -- /opt/kanit-paneli/.venv/bin/python -m app.cli disa-aktar --durum hepsi --gorseller --sql mysql</code>
+  <p>Paketi açtıktan sonra hedef veritabanına yükleme:</p>
+  <code>mysql --default-character-set=utf8mb4 -u KULLANICI -p VERITABANI &lt; veritabani-mysql.sql</code>
+  <code>psql -d VERITABANI -v ON_ERROR_STOP=1 -f veritabani-postgresql.sql</code>
+  <p class="kucukyazi">Paketin içindeki <code>README_VERI.md</code> her alanın anlamını ve adım adım yüklemeyi anlatır. Sürekli eşitleme için API: <code>/api/v1/degisiklikler</code> (API_KULLANIM.md).</p>
+</section>
+
+<script nonce="{{ csp_nonce }}">
+(function(){
+  var form=document.getElementById('va-form'),tahminP=document.getElementById('va-tahmin'),mesaj=document.getElementById('va-mesaj');
+  var baslat=document.getElementById('va-baslat'),surenK=document.getElementById('va-suren'),surenM=document.getElementById('va-suren-metin');
+  function sorgu(){var fd=new FormData(form),p=new URLSearchParams();fd.forEach(function(v,k){if(k!=='csrf')p.append(k,v);});return p;}
+  document.getElementById('va-tahmin-dugme').addEventListener('click',function(){
+    tahminP.textContent='Hesaplanıyor…';
+    fetch('{{ url_for("veri_aktarimi.tahmin") }}?'+sorgu().toString(),{headers:{'Accept':'application/json'},credentials:'same-origin'})
+      .then(function(r){return r.json();}).then(function(d){tahminP.textContent=d.ok?('Tahmin: '+d.metin):('Hata: '+d.hata);})
+      .catch(function(){tahminP.textContent='Tahmin alınamadı; sayfayı yenileyin.';});
+  });
+  var izle=null;
+  function yokla(){
+    fetch('{{ url_for("veri_aktarimi.durum") }}',{headers:{'Accept':'application/json'},credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
+      if(d.suren){surenK.hidden=false;surenM.textContent='No '+d.suren.id+' · '+(d.suren.kim||'')+' · başlangıç '+d.suren.baslangic+' · '+(d.suren.ilerleme||'');baslat.disabled=true;}
+      else{clearInterval(izle);izle=null;window.location.reload();}
+    }).catch(function(){});
+  }
+  if(!surenK.hidden){izle=setInterval(yokla,2000);}
+  form.addEventListener('submit',function(e){
+    e.preventDefault();baslat.disabled=true;mesaj.textContent='Başlatılıyor…';
+    fetch(form.action,{method:'POST',body:new FormData(form),headers:{'X-Requested-With':'fetch','Accept':'application/json'},credentials:'same-origin'})
+      .then(function(r){return r.json();}).then(function(d){
+        if(d.ok){mesaj.textContent='Aktarım başladı (no '+d.id+').';surenK.hidden=false;surenM.textContent='No '+d.id+' · başlıyor';if(!izle)izle=setInterval(yokla,2000);}
+        else{mesaj.textContent='Hata: '+d.hata;baslat.disabled=false;}
+      }).catch(function(){mesaj.textContent='Başlatılamadı; sayfayı yenileyin.';baslat.disabled=false;});
+  });
+  // Sil onayı panel.js'teki genel form[data-onay] işleyicisiyle bir kez sorulur.
+  var sonraA=document.getElementById('va-sonra'),uyari=document.getElementById('va-artimli-uyari'),uyariZ=document.getElementById('va-artimli-zaman');
+  // Artımlıda durum süzgeci uygulanmaz: Durum seçenekleri kapanır (kapalı seçenek gönderilmez; sunucu 'hepsi' alır).
+  var durumR=document.querySelectorAll('#va-durum input[name="durum"]');
+  function artimliGoster(){var v=sonraA.value.trim();uyari.hidden=!v;uyariZ.textContent=v;for(var i=0;i<durumR.length;i++){durumR[i].disabled=!!v;}}
+  sonraA.addEventListener('input',artimliGoster);
+  var sonD=document.getElementById('va-son-imlec'),temizD=document.getElementById('va-imlec-temizle');
+  if(sonD)sonD.addEventListener('click',function(){sonraA.value=sonD.getAttribute('data-imlec');artimliGoster();tahminP.textContent='';});
+  if(temizD)temizD.addEventListener('click',function(){sonraA.value='';artimliGoster();tahminP.textContent='';});
+  artimliGoster();
+})();
+</script>
+{% endblock %}

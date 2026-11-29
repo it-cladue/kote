@@ -39,7 +39,11 @@ HIZ = aa.HizSiniri()
 YETKISIZ_HIZ = aa.HizSiniri()
 
 KAYIT_ALANLARI = ('id', 'proje', 'kategori', 'personel', 'uye_id', 'ana_uye_id', 'lead_id', 'tip', 'tarih', 'kt', 'kt_kim', 'kt_zaman',
-                  'ekleyen_id', 'ekleyen_ad', 'link', 'link_turu', 'aciklama', 'kaynak')  # 2.3.6: kaynak (telegram / panel / legacy_excel)
+                  'ekleyen_id', 'ekleyen_ad', 'link', 'link_turu', 'aciklama', 'kaynak',  # 2.3.6: kaynak (telegram / panel / legacy_excel)
+                  'guncelleme', 'surum')  # 2.5.0 (E): son değişiklik zamanı ve düzenleme sayacı (eşitleme için)
+# 2.5.0 (E): /degisiklikler ucunun tam kayıt alanları (KAYIT_ALANLARI'na ek). Dosya yolu, Telegram sohbet/mesaj kimliği yok.
+DEGISIKLIK_EK_ALANLARI = ('kategori_code', 'giris_tipi', 'gorsel2', 'ek_not', 'cevaplar_json', 'ilk_gorulme', 'silindi', 'silen', 'silme_zamani')
+DEGISIKLIK_GECIKME_SN = 5  # son N saniyede değişen kayıtlar bir sonraki çekime kalır (aynı saniyede geç biten yazımlar kaçmasın)
 # SQL ucundaki ``kayitlar`` görünümünün sütunları (ham DB adlarıyla). Dosya yolu, Telegram sohbet/mesaj kimliği gibi iç alanlar yok.
 SQL_KAYIT_SUTUNLARI = ('id', 'proje', 'kategori', 'kategori_code', 'kategori_mode', 'personel', 'uye_id', 'ana_uye_id', 'lead_id', 'tip',
                        'tarih', 'kt', 'kt_kim', 'kt_zaman', 'ekleyen_id', 'ekleyen_ad', 'link', 'link_turu', 'aciklama', 'kaynak',
@@ -201,7 +205,9 @@ def _kimlik():
 
 @bp.after_request
 def _sonra(response):
-    response.headers['Cache-Control'] = 'no-store'
+    # 2.5.0 (E): _etagli ile dönen JSON (kayit/<id>, projeler, kategoriler) istemcide saklanabilir ama her seferinde doğrulanır.
+    # Yalnız işaretli yanıtlar: send_file da ETag ekler ama /gorsel/<id> kanıt görseli eskisi gibi no-store kalır.
+    response.headers['Cache-Control'] = 'private, no-cache' if g.get('api_etag_onbellek') else 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers.pop('Set-Cookie', None)
     if g.get('api_gunluk'):
@@ -442,14 +448,165 @@ def _kapsamdaki_kayit(kid):
     return row
 
 
+def _etagli(veri, etiket):
+    """2.5.0 (E): If-None-Match eşleşirse gövdesiz 304, değilse ETag'li JSON."""
+    if request.if_none_match and request.if_none_match.contains_weak(etiket):
+        resp = current_app.response_class(status=304)
+    else:
+        resp = jsonify(veri)
+    resp.set_etag(etiket, weak=True)
+    g.api_etag_onbellek = True  # api._sonra ve panel.headers bu yanıtı 'private, no-cache' bırakır
+    return resp
+
+
 @bp.route('/kayit/<int:kid>')
 def kayit(kid):
     row = _kapsamdaki_kayit(kid)
+    g.api_satir = 1
+    # 2.5.0 (E): ETag = kayıt no + surum + yorum sayısı (yorum surum'u artırmaz, ama yanıtı değiştirir).
+    etiket = 'k%d-s%d-y%d' % (kid, int(row['surum'] or 1), int(row['yorum_sayisi'] or 0))
+    if request.if_none_match and request.if_none_match.contains_weak(etiket):
+        return _etagli(None, etiket)
     d = _kayit_json(row)
     d['yorumlar'] = [dict(r) for r in _panel().baglanti().execute(
         "SELECT kullanici,COALESCE(tur,'yorum') tur,metin,zaman FROM yorumlar WHERE kayit_id=? ORDER BY id", (kid,))]
-    g.api_satir = 1
-    return jsonify(ok=True, kayit=d)
+    return _etagli(dict(ok=True, kayit=d), etiket)
+
+
+# ------------------------------------------------------------------ 2.5.0 (E): dış panel için sürekli çekim
+
+def _imlec_yap(guncelleme, kid):
+    import base64
+    return base64.urlsafe_b64encode(('%s|%d' % (guncelleme, kid)).encode('utf-8')).decode('ascii').rstrip('=')
+
+
+def _imlec_coz(ham):
+    import base64
+    ham = (ham or '').strip()
+    if not ham:
+        return None
+    try:
+        metin = base64.urlsafe_b64decode(ham + '=' * (-len(ham) % 4)).decode('utf-8')
+        zaman, kid = metin.rsplit('|', 1)
+        kid = int(kid)
+        if not zaman or len(zaman) > 40:
+            raise ValueError(zaman)
+    except (ValueError, UnicodeDecodeError):
+        raise _Red(400, 'sonra geçersiz: bir önceki yanıttaki sonraki_imlec değerini olduğu gibi gönderin (boş = baştan).')
+    return zaman, kid
+
+
+def _ufuk():
+    """Bu andan (eksi gecikme) sonra değişen kayıtlar bu çekimde verilmez; bir sonraki çekimde gelir."""
+    from datetime import timedelta
+    return (datetime.now() - timedelta(seconds=DEGISIKLIK_GECIKME_SN)).strftime('%Y-%m-%d %H:%M:%S')
+
+
+@bp.route('/degisiklikler')
+def degisiklikler():
+    """Kayıt değişiklikleri, (guncelleme, id) anahtar imleciyle: eklenen/güncellenen tam kayıtlar, silinenler (tombstone) ve
+    yalnız onaylı anahtarda onayı kaldırılanlar (kapsam_disi). OFFSET yok: sayfalar arasında yazılan kayıt kaymaz, atlanmaz."""
+    c = _panel().baglanti()
+    limit = _tam_sayi('limit', 0, 1, 500) or _tam_sayi('adet', 200, 1, 500)
+    imlec = _imlec_coz(request.args.get('sonra'))
+    projeler, tumu, yalniz = _kapsam()
+    kosul, par = ['guncelleme IS NOT NULL', 'guncelleme <= ?'], [_ufuk()]
+    if not tumu:
+        if not projeler:
+            kosul.append('1=0')
+        else:
+            kosul.append('proje IN (%s)' % ','.join('?' * len(projeler))); par.extend(projeler)
+    secili = _secili_projeler()
+    if secili:
+        kosul.append('proje IN (%s)' % ','.join('?' * len(secili))); par.extend(secili)
+    if yalniz:
+        # Hiç onaylanmamış (kt_zaman boş) bekleyen kayıt bu anahtara hiç görünmez; onayı kaldırılan kapsam_disi olarak gelir.
+        kosul.append('(kt=1 OR kt_zaman IS NOT NULL)')
+    if imlec:
+        kosul.append('(guncelleme > ? OR (guncelleme = ? AND id > ?))'); par += [imlec[0], imlec[0], imlec[1]]
+    rows = c.execute('SELECT k.*,(SELECT COUNT(*) FROM yorumlar y WHERE y.kayit_id=k.id) yorum_sayisi FROM kayitlar k WHERE '
+                     + ' AND '.join(kosul) + ' ORDER BY guncelleme,id LIMIT ?', (*par, limit + 1)).fetchall()
+    devam = len(rows) > limit
+    rows = rows[:limit]
+    eklenen, silinen, kapsam_disi = [], [], []
+    for r in rows:
+        if r['silindi']:
+            silinen.append({'id': r['id'], 'silme_zamani': r['silme_zamani'], 'guncelleme': r['guncelleme'], 'surum': r['surum']})
+        elif yalniz and not r['kt']:
+            kapsam_disi.append({'id': r['id'], 'guncelleme': r['guncelleme'], 'neden': 'onay_kaldirildi'})
+        else:
+            d = _kayit_json(r)
+            for alan in DEGISIKLIK_EK_ALANLARI:
+                d[alan] = _metin(r[alan]) if alan in r.keys() else None
+            d['silindi'] = bool(d['silindi'])
+            d['yorumlar'] = []
+            eklenen.append(d)
+    if eklenen:
+        # Kaydın BÜTÜN yorumları kayıtla birlikte: kapsama sonradan giren kaydın (onaylanan, geri alınan, projesi değişen) onaydan
+        # önce yazılmış yorumları /yorumlar id imlecinde çoktan geçilmiş olabilir; böylece hiçbiri kaybolmaz. Yeni yorum kaydın
+        # guncelleme alanını ilerlettiği için kayıt yeniden gelir.
+        sira = {d['id']: d for d in eklenen}
+        for r in c.execute("SELECT id,kayit_id,kullanici,COALESCE(tur,'yorum') tur,metin,zaman,yanit_id FROM yorumlar WHERE kayit_id IN (%s) "
+                           'ORDER BY id' % ','.join('?' * len(sira)), list(sira)):
+            sira[r['kayit_id']]['yorumlar'].append({k: _metin(r[k]) for k in r.keys()})
+    sonraki = _imlec_yap(rows[-1]['guncelleme'], rows[-1]['id']) if rows else (request.args.get('sonra') or '').strip()
+    g.api_satir = len(rows)
+    return jsonify(ok=True, eklenen_guncellenen=eklenen, silinenler=silinen, kapsam_disi=kapsam_disi, sonraki_imlec=sonraki,
+                   devam=devam, adet=len(rows), gecikme_sn=DEGISIKLIK_GECIKME_SN)
+
+
+@bp.route('/yorumlar')
+def yorumlar_listesi():
+    """Yorumlar yalnız eklenir (değişmez, silinmez): id imleci yeterli. Kapsam kayıt üzerinden (silinmiş kaydın yorumu yok)."""
+    c = _panel().baglanti()
+    sonra_id = _tam_sayi('sonra_id', 0, 0, 2 ** 62)
+    limit = _tam_sayi('limit', 0, 1, 1000) or _tam_sayi('adet', 500, 1, 1000)
+    kosul, par = _kapsam_sql('k')
+    secili = _secili_projeler()
+    if secili:
+        kosul.append('k.proje IN (%s)' % ','.join('?' * len(secili))); par.extend(secili)
+    rows = c.execute("SELECT y.id,y.kayit_id,y.kullanici,COALESCE(y.tur,'yorum') tur,y.metin,y.zaman,y.yanit_id FROM yorumlar y "
+                     'JOIN kayitlar k ON k.id=y.kayit_id WHERE y.id > ? AND ' + ' AND '.join(kosul) + ' ORDER BY y.id LIMIT ?',
+                     (sonra_id, *par, limit + 1)).fetchall()
+    devam = len(rows) > limit
+    rows = rows[:limit]
+    g.api_satir = len(rows)
+    return jsonify(ok=True, yorumlar=[{k: _metin(r[k]) for k in r.keys()} for r in rows],
+                   sonraki_sonra_id=rows[-1]['id'] if rows else sonra_id, devam=devam, adet=len(rows))
+
+
+def _katalog_etiketi(veri):
+    import hashlib
+    import json as _json
+    return hashlib.sha1(_json.dumps(veri, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()[:20]
+
+
+@bp.route('/projeler')
+def projeler_listesi():
+    from . import katalog
+    projeler, tumu, _ = _kapsam()
+    satirlar = [{'kod': p['code'], 'ad': p['label'], 'renk': p['color'], 'sira': p.get('sort_order', 0), 'aktif': bool(p['aktif'])}
+                for p in katalog.list_projects(_panel().baglanti(), active_only=False) if tumu or p['code'] in projeler]
+    g.api_satir = len(satirlar)
+    veri = dict(ok=True, projeler=satirlar)
+    return _etagli(veri, 'p' + _katalog_etiketi(veri))
+
+
+@bp.route('/kategoriler')
+def kategoriler_listesi():
+    c = _panel().baglanti()
+    projeler, tumu, _ = _kapsam()
+    bagli = {}
+    for r in c.execute('SELECT proje_code,kategori_code FROM proje_kategorileri WHERE aktif=1 ORDER BY sort_order,proje_code'):
+        if tumu or r['proje_code'] in projeler:
+            bagli.setdefault(r['kategori_code'], []).append(r['proje_code'])
+    satirlar = []
+    for r in c.execute('SELECT code,label,mode,aktif FROM kategoriler ORDER BY code'):
+        if tumu or bagli.get(r['code']):
+            satirlar.append({'kod': r['code'], 'ad': r['label'], 'mod': r['mode'], 'aktif': bool(r['aktif']), 'projeler': bagli.get(r['code'], [])})
+    g.api_satir = len(satirlar)
+    veri = dict(ok=True, kategoriler=satirlar)
+    return _etagli(veri, 'c' + _katalog_etiketi(veri))
 
 
 def _gorsel_bekleme():

@@ -36,3 +36,28 @@ Tam rapor veya yalnız **yok** olanlar indirilebilir. Bu yükleme kayıt eklemez
 Görsel sonrası bot kayıt biçimini sorar. Doğrudan görsel seçimi Gyazo'ya istek göndermez. Gyazo seçimi görüntüyü dış servise yükler ve bağlantıyı bilenlerin görmesini sağlayabilir; bunu kullanıcıya açıkça anlatır. Dönüşüm başarısızsa yerel dosya her durumda korunur. Sitede de mevcut kayıtta KT/görsel yetkisi olan admin için isteğe bağlı dönüşüm düğmesi bulunur; yeni kanıt eklenmez. Elinde görüntü dosyası yokken yalnız bozuk linkten 'görsel kaydedildi' sonucu çıkarılmaz.
 
 Telegram tema düğmesi veya `/tema` renkli/sade tercihini kullanıcı bazında saklar. Telegram'ın native buton renkleri mavi/yeşil/kırmızıyla sınırlıdır; diğer proje renkleri işaretlerle ayrılır. Site koyu modu varsayılandır, sağ üstteki açık/koyu tema düğmesi tarayıcıda saklanır. Eski global onaylı listesi yeni bot kimliğinde ilk parola girişini atlamaz; her fotoğrafta yeniden değil, bu bota ilk güvenli girişte şifre gerekir.
+
+## Veri aktarımı (2.5.0, yalnız sahip)
+
+Bütün kanıt verisini başka bir panelin veritabanına taşımak için sunucuda tek komut (ZIP paketi `/opt/kanit-paneli/data/disa/` altına yazılır; panelde **Yönetim → Veri aktarımı** listesinde de görünür ve oradan indirilebilir):
+
+```bash
+sudo runuser -u kanit -- /opt/kanit-paneli/.venv/bin/python -m app.cli disa-aktar --durum hepsi --gorseller --sql mysql
+```
+
+Komut paketin yolunu ve bir yükleme satırı yazar. Paketi açın (`unzip kanit-aktarim-….zip`) ve hedef veritabanına yükleyin:
+
+```bash
+mysql --default-character-set=utf8mb4 -u USER -p DB < veritabani-mysql.sql
+psql -d DB -v ON_ERROR_STOP=1 -f veritabani-postgresql.sql          # --sql postgresql ile alınmış pakette
+sqlite3 hedef.db < veritabani-sqlite.sql                               # --sql sqlite ile alınmış pakette
+```
+
+- MySQL'de veritabanını bir kez `CREATE DATABASE DB CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;` ile açın. Tablolar `kp_` önekiyle kurulur (`kp_kayitlar`, `kp_yorumlar`, `kp_projeler`, `kp_kategoriler`, `kp_kisiler`, `kp_aktarim`). Dosyayı iki kez yüklemek güvenlidir (kayıtlar güncellenir, çoğalmaz).
+- Bütün görsellerin pakete girmesi için önce: `sudo runuser -u kanit -- /opt/kanit-paneli/.venv/bin/python -m app.cli gyazo-onbellekle` (sunucuda kopyası olmayan görseller paketteki `gorsel_eksik.csv` dosyasında listelenir).
+- Yalnız değişenler (artımlı): `--son-aktarimdan` ekleyin ya da `--sonra "YYYY-AA-GG SS:DD:ss"` verin (değer bir önceki paketin `README_VERI.md` dosyasında yazar). Silinen kayıtlar `silindi=1` ile gelir; artımlıda durum süzgeci uygulanmaz (onayı kaldırılan kayıt `onayli=0` ile gelir) ve gelen kayıtların bütün yorumları pakete girer.
+- **Eşitleme noktası kuralı:** `--son-aktarimdan` yalnız **süzgeçsiz** alınmış son başarılı aktarımın zamanını kullanır: proje ve kanıt tarihi süzgeci olmadan, `--durum hepsi` ile (ya da kendisi artımlı olan) aktarım. Yalnız bir proje, bir tarih aralığı ya da yalnız onaylılar için alınan tek seferlik paket **eşitleme noktası değildir** ve atlanır; böylece arada başka bir projede değişen kayıt hedefte eksik kalmaz. Komut çıktısında süzgeçli paket için "eşitleme noktası değil" yazar; panelde "Son aktarımlar" listesinde de öyle görünür.
+- `--son-aktarimdan`, `--proje` / `--baslangic` / `--bitis` ile birlikte verilirse komut `Hata: …` yazıp çıkış kodu 1 ile durur (süzgeçli çalıştırma eşitleme noktası olamaz). Hiç süzgeçsiz aktarım yoksa da durur ve önce bir kez `disa-aktar --durum hepsi` (`--son-aktarimdan` olmadan) almanızı söyler. Düzenli eşitleme (ör. her gece) şöyle kurulur: `disa-aktar --durum hepsi --sql mysql --son-aktarimdan`.
+- Diğer seçenekler: `--proje OF,PA`, `--durum onayli|bekleyen|silinenler`, `--baslangic 2026-11-01 --bitis 2026-11-30` (kanıt tarihi), `--sql postgresql|sqlite`, `--cikti /bir/klasor` (paketi ayrıca oraya kopyalar), `--tahmin` (yalnız boyut tahmini), `--json`.
+- Pakette şifre, iki adımlı doğrulama bilgisi, API anahtarı, IP adresi, ham Telegram verisi ve ayarlar **yoktur**. Her alanın anlamı paketteki `README_VERI.md` dosyasındadır. En yeni 5 paket saklanır, 7 günden eskiler silinir (en yenisi kalır).
+- Sürekli eşitleme (5 dakikada bir yalnız değişenler) için API: `GET /api/v1/degisiklikler` — örnek betik API_KULLANIM.md §3.7.

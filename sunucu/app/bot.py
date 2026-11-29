@@ -2251,11 +2251,11 @@ class KanitBot:
         link_turu = "gyazo" if link else ("yerel" if gorsel else None)
         now = _simdi()
         columns = ["anahtar", "proje", "kategori", "personel", "uye_id", "ana_uye_id", "tip", "link", "link_turu", "gorsel_dosya", "tarih", "tarih_ham",
-                   "kt", "excel_durum", "ekleyen_id", "ekleyen_ad", "ekleyen_guven", "kaynak", "giris_tipi", "lead_id", "telegram_bot_id", "file_id", "file_unique_id", "message_id", "chat_id", "kategori_code", "kategori_mode"]
+                   "kt", "excel_durum", "ekleyen_id", "ekleyen_ad", "ekleyen_guven", "kaynak", "giris_tipi", "lead_id", "telegram_bot_id", "file_id", "file_unique_id", "message_id", "chat_id", "kategori_code", "kategori_mode", "guncelleme"]
         values = [key, project, session["category_label"], session.get("personel"), session.get("uye_id"), session.get("ana_uye_id"), session.get("tip"),
                   link, link_turu, gorsel, now, now, 0, "var", uid, str(user.get("username") or user.get("first_name") or uid)[:120], "telegram",
                   "telegram", session["source_type"], session.get("lead_id"), self.bot_id, session.get("file_id"), session.get("file_unique_id"), int(session["source_message_id"]), chat_id,
-                  session["category_code"], session.get("category_mode")]
+                  session["category_code"], session.get("category_mode"), now]  # 2.5.0 (E): guncelleme ilk kayıtta da dolu (artımlı aktarım)
         available = {row["name"] for row in conn.execute("PRAGMA table_info(kayitlar)")}
         snapshot = {"questions": questions, "category_code": session.get("category_code"), "project": project}
         extras = {

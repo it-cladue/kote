@@ -24,6 +24,12 @@ UCLAR = (
     ('GET', '/api/v1/gorsel/<id>', 'Kanıt görseli (dosya olarak)', 'ikinci=1 (ikinci görsel)', 'Görsel indirme'),
     ('POST', '/api/v1/sorgu', 'Salt okunur SQL (yalnız tek SELECT; en çok 1000 satır, 5 saniye)',
      'JSON gövde: {"sql": "SELECT …", "parametreler": [ … ]}', 'SQL sorgusu'),
+    # 2.5.0 (E): dış panelin sürekli çekimi (5 dakikada bir; API_KULLANIM.md "Dış panel için 5 dakikalık çekim döngüsü")
+    ('GET', '/api/v1/degisiklikler', 'Son çekimden bu yana eklenen / değişen kayıtlar (bütün yorumlarıyla), silinenler ve kapsam dışına çıkanlar',
+     'sonra (bir önceki yanıttaki sonraki_imlec; boş = baştan), limit (1–500, varsayılan 200), proje', ''),
+    ('GET', '/api/v1/yorumlar', 'Yeni yorumlar (yalnız eklenir), numara sırasıyla', 'sonra_id (son alınan yorum no; 0 = baştan), limit (1–1000)', ''),
+    ('GET', '/api/v1/projeler', 'Kapsamdaki projeler (kod, ad, renk, etkin)', '—', ''),
+    ('GET', '/api/v1/kategoriler', 'Kategoriler ve açık oldukları projeler', '—', ''),
 )
 
 HATALAR = (
@@ -53,7 +59,7 @@ ORNEK_KAYIT = {
     'id': 1, 'proje': 'OF', 'kategori': 'CVPS', 'personel': 'P123', 'uye_id': '445566', 'ana_uye_id': None, 'lead_id': None,
     'tip': 'Sessiz', 'tarih': '2026-11-20 14:05:00', 'onayli': True, 'onaylayan': 'admin', 'onay_zamani': '2026-11-20 15:10:00',
     'ekleyen_id': '5551234', 'ekleyen_ad': 'ahmet', 'link': 'https://gyazo.com/abc123', 'link_turu': 'gyazo', 'aciklama': None, 'kaynak': 'telegram',
-    'yorum_sayisi': 0,
+    'yorum_sayisi': 0, 'guncelleme': '2026-11-20 15:10:00', 'surum': 1,
 }
 ORNEK_KAYITLAR = {
     'ok': True, 'toplam': 1, 'sayfa': 1, 'adet': 100, 'sayfa_sayisi': 1,

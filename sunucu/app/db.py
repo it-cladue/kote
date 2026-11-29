@@ -184,12 +184,14 @@ def _ready(conn):
         # 2.4.2: hesap başına iki adımlı doğrulama zorunluluğu, panel_kullanicilari.iki_adim_zorunlu (core_schema_242_iki_adim_hesap).
         # 2.5.0 (B): düzeltme talepleri tablosu, app/talep.py (core_schema_250_talep).
         # 2.5.0 (C): Telegram kişi kısıtları, tg_kisi_ayar / tg_kisi_proje (core_schema_250_kisi; app/kisi_kisit.py).
+        # 2.5.0 (E): veri aktarımı — veri_aktarimlari tablosu, boş guncelleme doldurma, ix_kayit_guncelleme (core_schema_250_aktarim).
         return (ayar_al(conn, 'core_schema_23') == '1' and ayar_al(conn, 'core_schema_24') == '1'
                 and ayar_al(conn, 'core_schema_25') == '1' and ayar_al(conn, 'core_schema_240_erisim') == '1'
                 and ayar_al(conn, 'core_schema_241_iki_adim') == '1'
                 and ayar_al(conn, 'core_schema_242_iki_adim_hesap') == '1'
                 and ayar_al(conn, 'core_schema_250_talep') == '1'
-                and ayar_al(conn, 'core_schema_250_kisi') == '1')
+                and ayar_al(conn, 'core_schema_250_kisi') == '1'
+                and ayar_al(conn, 'core_schema_250_aktarim') == '1')
     except sqlite3.OperationalError:
         return False
 
@@ -247,6 +249,8 @@ def baglan(yol):
             ayar_yaz(conn, 'core_schema_242_iki_adim_hesap', '1')
             ayar_yaz(conn, 'core_schema_250_talep', '1')
             ayar_yaz(conn, 'core_schema_250_kisi', '1')
+            from . import veri_aktarimi  # 2.5.0 (E): kendi bayrağını (core_schema_250_aktarim) yazar
+            veri_aktarimi.ensure_schema(conn)
         return conn
     except BaseException:
         conn.close()

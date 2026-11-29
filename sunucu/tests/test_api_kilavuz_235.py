@@ -29,9 +29,9 @@ def ornek_veri(a):
     """api_kilavuz.ORNEK_* ile aynı iki kayıt."""
     c = db.baglan(a['DB'])
     with db.transaction(c):
-        c.execute("INSERT INTO kayitlar(anahtar,proje,kategori,personel,uye_id,tip,tarih,kt,kt_kim,kt_zaman,ekleyen_id,ekleyen_ad,link,link_turu,kaynak) "
+        c.execute("INSERT INTO kayitlar(anahtar,proje,kategori,personel,uye_id,tip,tarih,kt,kt_kim,kt_zaman,ekleyen_id,ekleyen_ad,link,link_turu,kaynak,guncelleme) "
                   "VALUES('ok:1','OF','CVPS','P123','445566','Sessiz','2026-11-20 14:05:00',1,'admin','2026-11-20 15:10:00','5551234','ahmet',"
-                  "'https://gyazo.com/abc123','gyazo','telegram')")
+                  "'https://gyazo.com/abc123','gyazo','telegram','2026-11-20 15:10:00')")
         c.execute("INSERT INTO kayitlar(anahtar,proje,kategori,personel,uye_id,tip,tarih,kt,ekleyen_id,ekleyen_ad,kaynak) "
                   "VALUES('ok:2','OF','DDS','P124','445567','Telesekreter','2026-11-21 10:00:00',0,'5559876','zeynep','telegram')")
     c.close()
@@ -80,7 +80,8 @@ def test_kilavuz_karti_bes_ornek_gercek_adresle(web):
     assert 'UrlFetchApp.fetch' in b['sheets']['kod'] and 'IMPORTDATA' in b['sheets']['govde']
     # Uç tablosu personel-ozet dahil; hata tablosu ve istek sınırı
     uclar = re.findall(r'data-api-uc="([A-Z]+) ([^"]+)"', html)
-    assert ('GET', '/api/v1/personel-ozet') in uclar and ('POST', '/api/v1/sorgu') in uclar and len(uclar) == 6
+    assert ('GET', '/api/v1/personel-ozet') in uclar and ('POST', '/api/v1/sorgu') in uclar and len(uclar) == 10
+    assert ('GET', '/api/v1/degisiklikler') in uclar and ('GET', '/api/v1/yorumlar') in uclar  # 2.5.0 (E): sürekli çekim uçları
     assert re.findall(r'data-api-hata="(\d+)"', html) == ['400', '401', '403', '404', '429']
     assert '<b data-api-dakika>%d</b>' % api.dakika_siniri() in html
     assert 'Anahtar paroladır' in html and 'İptal et' in html and 'API_KULLANIM.md' in html
