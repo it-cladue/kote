@@ -3239,7 +3239,13 @@ class KanitBot:
                     self._acik_soru_listesi(conn, chat_id, uid)
                     return
                 # Uyumluluk: "/yanit 1203 metin" (menüde ve yardımda gösterilmez).
-                row = bot_bildirim.son_soru(conn, chat_id, int(match.group(1)))
+                row = None
+                if (session and session.get("step") == "yanit_yaz"
+                        and int(session.get("yanit_kayit_id") or 0) == int(match.group(1))):
+                    # Aynı kayıt için yanıt adımı açıksa metin o soruya gider (kaydın en yeni sorusuna değil).
+                    row = bot_bildirim.acik_soru(conn, chat_id, uid, self.bot_id, int(session.get("yanit_soru_id") or 0))
+                if not row:
+                    row = bot_bildirim.son_soru(conn, chat_id, int(match.group(1)))
                 if not row:
                     self._say(chat_id, f"#{int(match.group(1))} için size yöneltilmiş bir soru bulunamadı.")
                     return

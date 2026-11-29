@@ -477,3 +477,17 @@ def test_teslim_edilmemis_soru_listelenmez(web, env):
     assert [b["callback_data"] for b in liste_klavyesi(fake)] == [f"yanit:{q1}"]
     feed(bot, callback(6, 0, f"yanit:{q2}"))
     assert session(a, bot) is None
+
+
+def test_komutla_yanit_acik_adimdaki_eski_soruya_gider(web, env):
+    """Aynı kayıtta iki açık soru: eskisi seçiliyken yazılan '/yanit <no> metin' seçili soruya kaydedilir, adım kapanır."""
+    c, a = web
+    fake, bot, kid, (eski, yeni) = hazir(c, a, sorular=("Eski soru?", "Yeni soru?"))
+    feed(bot, callback(5, 0, f"yanit:{eski}"))
+    assert session(a, bot)["step"] == "yanit_yaz"
+    feed(bot, message(6, 6, f"/yanit {kid} eskiye cevap"))
+    assert session(a, bot) is None
+    satir = q(a, "SELECT yanit_id, metin FROM yorumlar WHERE tur='yanit'")
+    assert [(r["yanit_id"], r["metin"]) for r in satir] == [(eski, "eskiye cevap")]
+    # Yeni soru hâlâ açık: liste onu gösterir.
+    assert [b["callback_data"] for b in liste_klavyesi(fake)] == [f"yanit:{yeni}"]

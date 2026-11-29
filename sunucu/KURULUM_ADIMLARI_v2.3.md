@@ -334,6 +334,8 @@ Beklenen: `DRY-RUN_TAMAM`, `GÜNCELLEME_TAMAM`, `OK`, iki `active`. 2.3.1'e öze
 
 2.5.2 ile gelenler (aynı indirme + güncelleme yolu; şema ve `.env` değişmez): tarayıcı araçlarıyla (F12 / İncele) kurcalamaya karşı sunucu denetimleri. Bağımsız bir saldırı denetiminde yetki aşımı, kapsam dışı veri ya da 2FA / kilit / onay atlatma bulunmadı; bulunan tek şey ve küçük sertleştirmeler kapatıldı: inceleme kilidinin hareketsizlik sınırı ve kişi başına 3 kilit sınırı sunucuda; taşıma formu kategori listesi ve API SQL `kategoriler` görünümü kapsamlı; 2FA "Yeniden kur" güvenilen cihazları kaldırır; çok büyük kayıt numaraları 404 verir; görsel bağlantısında tehlikeli işaretler reddedilir. Güncellemeden sonra kontrol gerekmez; `/saglik` 2.5.2 döner. Ayrıntı: `DEGISIKLIKLER_v2.5.2.md`.
 
+2.5.3 ile gelenler (aynı indirme + güncelleme yolu; şema ve `.env` değişmez): personelin Telegram bot menüsü beş komuta indi (Başla, Kayıtlarım, Soruları yanıtla, İptal, Yardım); `/gyazo` kalktı, görseller sunucuda saklanır. `/yanit` kişiye yöneltilmiş açık soruları düğme olarak listeler; gelen soru mesajında **Yanıtla** düğmesi vardır; "/yanit 1203 metin" yazımı görünür hiçbir yerde kalmadı (eski alışkanlıkla yazan olursa yine çalışır). Kontrol: güncellemeden sonra telefonda bot sohbetini kapatıp açın, `/` menüsünde yalnız bu beş komut görünmeli (Telegram eski menüyü birkaç dakika gösterebilir); panelden bir kayda **Ekleyene sor (Telegram)** ile soru gönderin, telefonda **Yanıtla**'ya basıp yanıt yazın, yanıt kaydın penceresinde görünmeli. `/saglik` 2.5.3 döner. Ayrıntı: `DEGISIKLIKLER_v2.5.3.md`.
+
 ## Sorun çıkarsa
 
 - Güncelleme hatası: betik kendisi geri alır; notu `/var/backups/kanit-paneli/<tarih>/GERI_DONUS_NOTU.txt`.

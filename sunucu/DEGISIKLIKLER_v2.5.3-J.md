@@ -85,7 +85,8 @@ Bot:  ❓ #1203 — SORU
 Kişi: Evet, 00099 doğru.
 Bot:  ✅ Yanıtınız #1203 kaydına eklendi ve takım liderine iletildi.
       Eklemek istediğiniz olursa soru mesajına Reply verin.
-      AÇIK SORULARINIZ
+Bot:  AÇIK SORULARINIZ
+      Yanıtlamak istediğiniz soruyu seçin.
       [ #1205 PA/DDS · Personel kodu hangisi? (Mehmet) ]
 
 Kişi: sistemde de kontrol ettim
