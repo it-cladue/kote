@@ -159,7 +159,7 @@ def test_her_sayfada_csp_ve_nonce(web):
     c.post(f'/kayit/{kid}/yorum', data={'csrf': csrf(c), 'yorum': 'merhaba', 'alici': 'yardimci'})
     con = db.baglan(a['DB']); con.execute("INSERT INTO tg_kullanicilar(id,username,first_name,onayli) VALUES('12345','tgtester','Test',1)"); con.commit(); con.close()
     sayfalar = ['/', '/kayitlar', '/kayitlar?gorunum=kart', '/kayitlar?gorunum=galeri', f'/kayitlar?durum=hepsi&ac={kid}', '/yonetim/kullanicilar',
-                '/yonetim/katalog', '/bot', '/denetim', '/bildirimler', '/disa-aktar', '/excel-kontrol', '/arsiv', '/sifre',
+                '/yonetim/katalog', '/bot', '/denetim', '/bildirimler', '/disa-aktar', '/excel-kontrol', '/arsiv', '/sifre', '/bekleyen',
                 '/telegram/kullanici/12345/kanitlar', '/bot/kullanici/12345', '/manus-routes.json', '/durum.json', f'/kayit/{kid}', '/bildirim.json']
     nonces = set()
     for url in sayfalar:
@@ -175,7 +175,7 @@ def test_her_sayfada_csp_ve_nonce(web):
 
 
 def test_statik_js_csp_uyumlu():
-    for name in ('panel.js', 'katalog.js', 'tema.js'):
+    for name in ('panel.js', 'katalog.js', 'tema.js', 'bekleyen.js', 'talep.js'):
         js = (ROOT / 'app' / 'static' / name).read_text(encoding='utf-8')
         assert not re.search(r'\beval\s*\(|new Function\s*\(|setTimeout\s*\(\s*["\']|setInterval\s*\(\s*["\']', js), name
         assert not re.search(r'\son(click|change|submit|load|input|keyup|keydown|mouseover)\s*=\s*["\']', js), name

@@ -27,7 +27,7 @@
   <p class="ust-etiket">Hesabım</p>
   <h2>Bekleyen hatırlatması</h2>
   {% if bt.onayci %}<p class="kucukyazi">Onayınızı bekleyen kayıtlar için zile ne sıklıkla tek satır gelsin? Satır her seferinde öncekinin yerine geçer.</p>{% endif %}
-  {% if bt.gun_sonu_listesi %}<p class="kucukyazi">Adınız gün sonu özeti alıcıları listesinde: {% if bt.onayci %}seçiminiz ne olursa olsun {% endif %}görebildiğiniz projelerin gün sonu özeti{{ ' saat ' ~ bt.gun_sonu if bt.gun_sonu }} zile gelir. Almak istemiyorsanız <b>Hiç</b> seçin.</p>{% endif %}
+  {% if bt.gun_sonu_listesi %}<p class="kucukyazi">Adınız gün sonu özeti alıcıları listesinde: {% if bt.onayci %}seçiminiz ne olursa olsun {% endif %}görebildiğiniz projelerin gün sonu özeti{% if bt.gun_sonu %} saat {{ bt.gun_sonu }} zile gelir{% else %} zile gelir (gün sonu özeti şu an kapalı; açılınca gelmeye başlar){% endif %}. Almak istemiyorsanız <b>Hiç</b> seçin.</p>{% endif %}
   <form method="post" action="{{ url_for('bekleyen.tercih') }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <fieldset><legend>Bekleyen hatırlatması</legend>
