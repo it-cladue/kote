@@ -15,7 +15,7 @@
 {% else %}
 <div class="bo-secimler" aria-label="Proje ve kategori süzgeci">
   <label class="bo-secim"><span>Proje</span><select id="bo-proje"><option value="">Tüm projeler</option>{% for p in kapsam %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select></label>
-  <label class="bo-secim"><span>Kategori</span><select id="bo-kategori"><option value="">Tüm kategoriler</option>{% for kt in kategoriler %}<option value="{{ kt }}">{{ kt }}</option>{% endfor %}</select></label>
+  <label class="bo-secim"><span>Kategori</span><select id="bo-kategori"><option value="">Tüm kategoriler</option>{% for deger, ad in kategoriler %}<option value="{{ deger }}">{{ ad }}</option>{% endfor %}</select></label>
   <button type="button" class="btn kucuk hayalet gizli" id="bo-temizle">Süzgeci temizle</button>
 </div>
 <section class="bo-suzgec" aria-label="Bekleme süresi süzgeci">
@@ -50,10 +50,10 @@
         <button type="button" class="btn kucuk hayalet bo-toplu" data-bo-toplu="bant" data-bo-hedef="{{ grp.proje }}|{{ bant.kod }}">Bu gruptakileri onayla</button></h3>
       <ul class="bo-liste">
       {% for r in bant.kayitlar %}
-        <li class="kayit bo-satir" data-id="{{ r.id }}" data-kt="0" data-silindi="0" data-izin-kt="{{ 1 if r.izin_kt else 0 }}" data-surum="{{ r.surum }}" data-proje="{{ r.proje }}" data-bant="{{ r.bant }}" data-kategori="{{ r.kategori or '' }}"{% if r.kilit_kim %} data-kilit-kim="{{ r.kilit_kim }}"{% endif %} tabindex="0" aria-label="Kayıt #{{ r.id }} ayrıntısını aç">
+        <li class="kayit bo-satir" data-id="{{ r.id }}" data-kt="0" data-silindi="0" data-izin-kt="{{ 1 if r.izin_kt else 0 }}" data-surum="{{ r.surum }}" data-proje="{{ r.proje }}" data-bant="{{ r.bant }}" data-kategori="{{ r.kategori_deger }}"{% if r.kilit_kim %} data-kilit-kim="{{ r.kilit_kim }}"{% endif %} tabindex="0" aria-label="Kayıt #{{ r.id }} ayrıntısını aç">
           <span class="bo-gorsel">{% if r.gorsel_var %}<span class="mini-kutu" data-onizleme="{{ url_for('gorsel_goster', kid=r.id) }}"><img class="mini" loading="lazy" decoding="async" src="{{ url_for('kucuk_goster', kid=r.id) }}" alt="" data-mini></span>{% elif r.gorsel_kayip %}<span class="mini-kutu bos kayip" title="Görsel dosyası sunucuda bulunamadı">Dosya yok</span>{% else %}<span class="mini-kutu bos" title="Görsel yok">—</span>{% endif %}</span>
           <span class="bo-bilgi">
-            <span class="bo-satir1"><b class="bo-no">#{{ r.id }}</b> <span class="bo-kategori">{{ r.kategori or 'Kategori yok' }}</span></span>
+            <span class="bo-satir1"><b class="bo-no">#{{ r.id }}</b> <span class="bo-kategori{{ ' kategori-manuel' if r.kategori_manuel }}" title="{{ r.kategori or '' }}">{{ r.kategori_basligi or 'Kategori yok' }}</span>{% if r.kategori_manuel %} <small class="kategori-ham">·&nbsp;{{ r.kategori }}</small>{% endif %}</span>
             <span class="bo-satir2"><b>{{ r.personel or '—' }}</b>{% if r.uye_id %} · Üye {{ r.uye_id }}{% endif %}</span>
             <span class="bo-satir3 kucukyazi">Ekleyen: {{ r.ekleyen_ad or r.ekleyen_id or '—' }}{% if r.kaynak == 'panel' %} (panel){% endif %}</span>
             {% if r.kilit_kim %}<span class="bo-kilit"><span class="kilit-rozet" data-kilit-kim="{{ r.kilit_kim }}" title="Bu kaydı şu an {{ r.kilit_kim }} inceliyor; bitince onaylayabilirsiniz">🔒 {{ r.kilit_kim }} inceliyor</span></span>{% endif %}

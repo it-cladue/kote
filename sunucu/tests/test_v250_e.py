@@ -252,7 +252,7 @@ def test_jsonl_gidis_donus_tarih_iso_ve_ek_sorular(web):
     sonuc = paket(a, durum='silinenler')
     d, _ = zip_oku(sonuc['yol'])
     kayitlar = {x['id']: x for x in jsonl(d['kayitlar.jsonl'])}
-    assert set(kayitlar) == {k1, k2} and list(kayitlar[k1]) == [s for s, _, _ in va.KAYIT_SUTUNLARI]
+    assert set(kayitlar) == {k1, k2} and list(kayitlar[k1]) == [s for s, _, _ in va.KAYIT_DOSYA_SUTUNLARI]  # 2.5.1 (H): kategori_basligi sonda
     x = kayitlar[k1]
     assert x['personel'] == zor and x['onayli'] == 1 and x['durum'] == 'onayli' and x['onaylayan'] == 'lider'
     assert x['tarih_iso'] == '2026-11-20T14:05:00+03:00' and x['yorum_sayisi'] == 1 and x['surum'] == 1
@@ -756,12 +756,13 @@ def test_kayit_etag_surum_ve_yorumla_degisir_304(web):
     k = api_anahtari(a)
     r = c.get('/api/v1/kayit/%d' % kid, headers=B(k))
     etag = r.headers['ETag']
-    assert r.status_code == 200 and etag == 'W/"k%d-s2-y0"' % kid and r.headers['Cache-Control'] == 'private, no-cache'
+    # 2.5.1 (H): sonuna kategori başlığının kısa özeti eklenir (-b…), katalog adı değişince ETag de değişir
+    assert r.status_code == 200 and etag.startswith('W/"k%d-s2-y0-b' % kid) and r.headers['Cache-Control'] == 'private, no-cache'
     r2 = c.get('/api/v1/kayit/%d' % kid, headers=dict(B(k), **{'If-None-Match': etag}))
     assert r2.status_code == 304 and r2.data == b'' and r2.headers['ETag'] == etag
     con = db.baglan(a['DB']); discussion.add(con, kid, 'testadmin', 'yorum'); con.close()
     r3 = c.get('/api/v1/kayit/%d' % kid, headers=dict(B(k), **{'If-None-Match': etag}))
-    assert r3.status_code == 200 and r3.headers['ETag'] == 'W/"k%d-s2-y1"' % kid and r3.get_json()['kayit']['yorumlar']
+    assert r3.status_code == 200 and r3.headers['ETag'].startswith('W/"k%d-s2-y1-b' % kid) and r3.get_json()['kayit']['yorumlar']
     sql(a, 'UPDATE kayitlar SET surum=surum+1 WHERE id=?', kid)
     assert c.get('/api/v1/kayit/%d' % kid, headers=dict(B(k), **{'If-None-Match': r3.headers['ETag']})).status_code == 200
     assert 'no-store' in c.get('/api/v1/ozet', headers=B(k)).headers['Cache-Control']

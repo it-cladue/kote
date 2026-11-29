@@ -135,7 +135,7 @@ def test_lowercase_category_filter_keeps_selection(web):
     assert re.search(r'<option value="30gün" selected>30gün</option>', html) and '(seçili projelerde yok)' not in html
     assert html.count('class="kayit ') == 1 and 'K1' in html
     html = c.get('/kayitlar', query_string={'durum': 'hepsi', 'kategori': 'SAHA ZİYARETİ'}).data.decode()
-    assert 'K2' in html and html.count('class="kayit ') == 1 and 'selected>Saha ziyareti<' in html
+    assert 'K2' in html and html.count('class="kayit ') == 1 and 'selected>Saha ziyareti (kayıttaki yazım · Manuel kayıt)<' in html  # 2.5.1 (H)
     html = c.get('/kayitlar', query_string={'durum': 'hepsi', 'kategori': '30GÜN'}).data.decode()
     assert 'K1' in html and html.count('class="kayit ') == 1 and 'selected>30gün<' in html
     html = c.get('/kayitlar?durum=hepsi&kategori=yokboyle').data.decode()

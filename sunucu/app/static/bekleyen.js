@@ -53,6 +53,12 @@
   function kayitliOku() { try { return JSON.parse(localStorage.getItem(anahtar) || 'null') || {}; } catch (_) { return {}; } }
   function kaydet() { try { localStorage.setItem(anahtar, JSON.stringify(suzgec)); } catch (_) {} }
   function secenekVar(sel, v) { return !v || !sel || Array.prototype.some.call(sel.options, function (o) { return o.value === v; }); }
+  /* 2.5.1 (H): eski kayıtlı/adresteki kategori ('BTAGSZ', 'Manuel kayıt') değer ya da ada harf duyarsız eşlenir; yoksa ''. */
+  function secenekBul(sel, v) {
+    if (secenekVar(sel, v)) return v;
+    var a = String(v).toLocaleLowerCase('tr'), o = Array.prototype.filter.call(sel.options, function (x) { return x.value && (x.value.toLocaleLowerCase('tr') === a || x.textContent.trim().toLocaleLowerCase('tr') === a); })[0];
+    return o ? o.value : '';
+  }
   function baslangic() {
     var k = kayitliOku(), q = new URLSearchParams(window.location.search), adres = false;
     ['bant', 'proje', 'kategori'].forEach(function (ad) {
@@ -64,7 +70,7 @@
     }
     if (BANTLAR.indexOf(suzgec.bant) < 0) suzgec.bant = '';
     if (!secenekVar(secProje, suzgec.proje)) suzgec.proje = '';
-    if (!secenekVar(secKategori, suzgec.kategori)) suzgec.kategori = '';
+    suzgec.kategori = secenekBul(secKategori, suzgec.kategori);
     if (adres) kaydet();
   }
 
@@ -171,7 +177,7 @@
   function topluSor(dugme) {
     var liste = hedefSatirlar(dugme); if (!liste.length) { P.toast('Bu grupta onaylanacak kayıt yok.'); return; }
     var h = (dugme.getAttribute('data-bo-hedef') || '').split('|');
-    var neresi = h[0] + (dugme.getAttribute('data-bo-toplu') === 'bant' ? ' · ' + (BANT_ADI[h[1]] || h[1]) : '') + (suzgec.kategori ? ' · ' + suzgec.kategori : '');
+    var neresi = h[0] + (dugme.getAttribute('data-bo-toplu') === 'bant' ? ' · ' + (BANT_ADI[h[1]] || h[1]) : '') + (suzgec.kategori && secKategori && secKategori.selectedIndex > 0 ? ' · ' + secKategori.options[secKategori.selectedIndex].textContent.trim() : '');
     bekleyenIslem = {liste: liste, neresi: neresi, dugme: dugme};
     var kilitli = liste.filter(function (li) { return li.hasAttribute('data-kilit-kim'); }).length;  /* 2.5.1 (G) */
     cubukMetin.textContent = liste.length + ' kayıt onaylanacak (' + neresi + ').' + (kilitli ? ' (' + kilitli + ' kayıt şu an başkası incelediği için atlanacak.)' : '') + ' Görselleri kontrol ettiyseniz onaylayın.';

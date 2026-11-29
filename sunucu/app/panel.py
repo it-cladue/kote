@@ -150,6 +150,22 @@ def _scoped_categories(codes):
     names.update(r[0] for r in baglanti().execute("SELECT DISTINCT kategori FROM kayitlar WHERE proje IN ("+places+") AND kategori IS NOT NULL AND kategori<>''"+(' AND '+gizli_sql if gizli_sql else ''),[*codes,*gizli_par]))
     return sorted(names,key=str.casefold)
 
+def _kategori_secenekleri(codes):
+    """2.5.1 (H): Kayıtlar / Çıktı süzgecindeki kategori seçenekleri: [{deger, ad, katalog}] — seçili projelerin katalog adları,
+    kayıtlarda geçen diğer katalog başlıkları, 'Manuel kayıt' ve '(boş)'. Ham yazımlar ayrı seçenek değildir (app/kategori_baslik.py)."""
+    from . import kategori_baslik as _kb
+    if not codes: return []
+    return _kb.secenekler(baglanti(),list(codes),_gizli_kayit_sql('',list(codes)),_kb.baslik_haritasi(baglanti()))
+
+def _kategori_secili(secenekler,deger,codes=()):
+    """Seçili değer seçeneklerde yoksa (eski bağlantıdaki ham yazım) gösterilecek ad; varsa ya da değer boşsa None."""
+    from . import kategori_baslik as _kb
+    if not deger or any(s['deger']==deger for s in secenekler): return None
+    if deger in (_kb.BOS_DEGER,_kb.MANUEL_DEGER): return _kb.deger_adi(deger)
+    if any(_kb.anahtar(k)==_kb.anahtar(deger) for k in _scoped_categories(list(codes))):
+        return deger+' (kayıttaki yazım · '+_kb.MANUEL+')'
+    return deger+' (seçili projelerde yok)'
+
 def url_filtre(endpoint,**ek):
     args=request.args.to_dict(flat=False)
     for k,v in ek.items(): args[k]=[str(v)]
@@ -948,7 +964,7 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     yalnız kullanıcının onay yetkisi olan projeleri kapsar (en az bir onay projesi varsa); diğerleri f['bekleyen_disi']'na yazılır."""
     explicit=_explicit_projects(args,izinli)
     selected=explicit or list(izinli)
-    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,bant='',kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[])
+    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',kategori_yazim='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,bant='',kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[])
     where=['proje IN (%s)' % ','.join('?'*len(selected))]; par=list(selected)
     gizle=_onaysiz_modu()=='gizle'; kt_yok=_kt_yok(selected); yalniz_onayli=gizle and len(kt_yok)==len(selected)
     state=args.get('durum','bekleyen')
@@ -975,9 +991,19 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     if bant_kosul: where.append(bant_kosul[0]); par.extend(bant_kosul[1])
     else: bant=''
     # 2.3.5: personel raporuyla aynı kırpma (boşluk, sekme, satır sonu, bölünmez boşluk; iç boşluklar korunur).
-    cat=_kategori_kanonik(personel_ozeti.kirp(args.get('kategori',''))[:120],selected)
-    if cat==personel_ozeti.BOS_DEGER: where.append(personel_ozeti.kirp_sql('kategori')+"=''")  # 2.3.5: rapordaki "(boş)" kategori kutusu/hücresi
-    elif cat: where.append(personel_ozeti.kirp_sql('kategori')+" COLLATE UNICODE_NOCASE=?"); par.append(cat)  # 2.3.4: baş/son boşluklu eski kategoriler de eşleşir
+    # 2.5.1 (H): süzgeç başlıkla çalışır (kategori_baslik.filtre_sql; rapor ve Bekleyen onaylarla aynı kural): katalog adı/kodu →
+    # o kategorinin bütün yazımları, '__manuel__' → katalogda olmayan yazımlar, '__bos__' → kategorisizler; katalogda olmayan ham
+    # değer (eski bağlantı) eskisi gibi o metne harf duyarsız eşit kayıtları verir. Veritabanındaki metin değişmez.
+    from . import kategori_baslik as _kb
+    harita=_kb.baslik_haritasi(baglanti())
+    cat=_kb.kanonik(personel_ozeti.kirp(args.get('kategori',''))[:120],harita)
+    if cat and cat not in (_kb.BOS_DEGER,_kb.MANUEL_DEGER) and not harita.katalog_adi(cat): cat=_kategori_kanonik(cat,selected)
+    kat_kosul=_kb.filtre_sql(cat,harita)
+    if kat_kosul: where.append(kat_kosul[0]); par.extend(kat_kosul[1])
+    # 2.5.1 (H): Kategori temizliği sayfasının 'Kayıtlarda gör' bağlantısı için ham yazım süzgeci: o sayfanın gruplama kuralı
+    # (yalnız baş/son boşluk kırpılır, harf duyarsız); başlığa çevrilmez, böylece açılan liste satırdaki Toplam'la aynıdır.
+    yazim=str(args.get('kategori_yazim','') or '')[:120].strip(' ')
+    if yazim: where.append("TRIM(COALESCE(kategori,'')) COLLATE UNICODE_NOCASE=?"); par.append(yazim)
     q=args.get('q','').strip()[:200]
     if q:
         where.append('(personel LIKE ? OR uye_id LIKE ? OR ana_uye_id LIKE ? OR lead_id LIKE ? OR link LIKE ? OR aciklama LIKE ? OR ekleyen_ad LIKE ? OR kategori LIKE ?)'); par += ['%'+q+'%']*8
@@ -1008,7 +1034,7 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
         dates[name]=v
     if kolon=='kt_zaman' and (dates.get('tarih1') or dates.get('tarih2')): where.append('kt=1')
     if dates.get('tarih1') and dates.get('tarih2') and dates['tarih1']>dates['tarih2']:abort(400)
-    return ' AND '.join(where),par,dict(proje=explicit,proje_etkin=selected,durum=state,kategori=cat,q=q,ekleyen=by,tarihsiz=undated,bekleme=bekleme,bant=bant,
+    return ' AND '.join(where),par,dict(proje=explicit,proje_etkin=selected,durum=state,kategori=cat,kategori_yazim=yazim,q=q,ekleyen=by,tarihsiz=undated,bekleme=bekleme,bant=bant,
                                       kt_yok=kt_yok,gizli_onaysiz=gizle and bool(kt_yok),yalniz_onayli=yalniz_onayli,silinmemis=silinmemis,
                                       tarih_alani=tarih_alani,bekleyen_disi=bekleyen_disi,**tam,**dates)
 
@@ -1103,6 +1129,10 @@ def kayit_sozluk(row):
     link=d.get('link') or ''; d['dis_link']=link if re.match(r'^https?://',link) else None
     link2=d.get('gorsel2') or ''; d['dis_link2']=link2 if re.match(r'^https?://',link2) else None
     d['bekleme']=bekleme_bilgisi(d)  # 2.4.0: "Bekleme" rozeti (liste ve ayrıntı penceresi)
+    # 2.5.1 (H): kategori başlığı (katalog adı / 'Manuel kayıt'), manuel mi, pencere metni; ham 'kategori' aynen kalır.
+    from . import kategori_baslik as _kb
+    try: _kb.kayit_alanlari(d,_kb.baslik_haritasi())
+    except Exception: d.update(kategori_basligi=d.get('kategori') or '',kategori_manuel=False,kategori_gosterim=d.get('kategori') or '')
     d['giris_tipi_metni']=GIRIS_TIPI_ADLARI.get(d.get('giris_tipi') or '',d.get('giris_tipi') or '')
     d['kaynak_metni']=KAYNAK_ADLARI.get(d.get('kaynak') or '',d.get('kaynak') or '')
     d.setdefault('gorsel_dosya_adi',os.path.basename(str(d['gorsel_dosya'])) if d.get('gorsel_dosya') else None)
@@ -1146,7 +1176,7 @@ def _siralama(args,durum):
 
 def _etkin_suzgec_sayisi(f):
     """Telefonda kapalı süzgeç düğmesindeki "N etkin" sayısı (proje seçimi, kategori, arama, tarih aralığı vb. birer sayılır)."""
-    adlar=('proje','kategori','q','ekleyen','tarihsiz','bekleme','bant','personel','ekleyen_ad','tip','silinmemis')
+    adlar=('proje','kategori','kategori_yazim','q','ekleyen','tarihsiz','bekleme','bant','personel','ekleyen_ad','tip','silinmemis')
     n=sum(1 for ad in adlar if f.get(ad))
     if f.get('tarih1') or f.get('tarih2'): n+=1
     return n
@@ -1165,7 +1195,7 @@ def kayitlar():
     pages=max(1,(total+size-1)//size); page=min(page,pages)
     sirala=_siralama(args,f['durum'])
     rows=c.execute(f"SELECT * FROM kayitlar WHERE {where} ORDER BY {SIRALAMALAR[sirala]} LIMIT ? OFFSET ?",(*par,size,(page-1)*size)).fetchall()
-    cats=_scoped_categories(f.get('proje_etkin') or allowed)
+    cats=_kategori_secenekleri(f.get('proje_etkin') or allowed)  # 2.5.1 (H): başlıklar (katalog + Manuel kayıt + (boş))
     counts={}
     for s in ('bekleyen','onayli','silinen','hepsi'):
         a=args.to_dict(flat=False); a['durum']=[s]; w,p,_=_filtre_sql(MultiDict(a),allowed,bekleyen_kapsam=True)
@@ -1201,7 +1231,8 @@ def kayitlar():
     ekle=_ekleme_baglami() if _ekleme_projeleri() else None  # 2.3.6: 'Kanıt ekle' düğmesi ve penceresi (jeton pencere açılınca alınır)
     etkin=_etkin_suzgec_sayisi(f)
     return render_template('kayitlar.html',bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
-                           gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(f.get('q') or f.get('kategori') or f.get('ekleyen') or f.get('tarih1') or f.get('tarih2') or f.get('tarihsiz') or f.get('proje') or f.get('bekleme') or f.get('bant') or f.get('personel') or f.get('ekleyen_ad') or f.get('tip') or f.get('silinmemis')),bos_deger=personel_ozeti.BOS_DEGER)
+                           kategori_secili=_kategori_secili(cats,f.get('kategori'),f.get('proje_etkin') or allowed),
+                           gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(f.get('q') or f.get('kategori') or f.get('kategori_yazim') or f.get('ekleyen') or f.get('tarih1') or f.get('tarih2') or f.get('tarihsiz') or f.get('proje') or f.get('bekleme') or f.get('bant') or f.get('personel') or f.get('ekleyen_ad') or f.get('tip') or f.get('silinmemis')),bos_deger=personel_ozeti.BOS_DEGER)
 
 @app.route('/kayit/<int:kid>')
 @giris_gerekli
@@ -2366,7 +2397,7 @@ def _cikti_sinir_mesaji(adet):
             'filtresiyle birkaç parça hâlinde indirin.') % (format(adet,',').replace(',','.'),format(CIKTI_SATIR_SINIRI,',').replace(',','.'))
 
 def _cikti_sayfasi(secim=None,hata=None,status=200):
-    cats=_scoped_categories(_allowed());izinli=yetki.izinli_projeler(g.yk,projeler());kt_yok=_kt_yok(izinli)
+    cats=_kategori_secenekleri(_allowed());izinli=yetki.izinli_projeler(g.yk,projeler());kt_yok=_kt_yok(izinli)
     yalniz_onayli=bool(izinli) and _onaysiz_modu()=='gizle' and len(kt_yok)==len(izinli)
     return render_template('disa_aktar.html',izinli=izinli,kategoriler=cats,f=_cikti_secimi(secim),hata=hata,yalniz_onayli=yalniz_onayli,gizli_onaysiz=_onaysiz_modu()=='gizle' and bool(kt_yok)),status
 
@@ -2408,6 +2439,10 @@ def _cikti_degeri(r,name,yorumlar):
     if name=='yorum_sayisi':return (yorumlar.get(r['id']) or {}).get('adet',0)
     if name=='son_yorum':return (yorumlar.get(r['id']) or {}).get('metin','')
     if name=='panel_link':return request.url_root.rstrip('/')+'/kayitlar?durum=hepsi&ac='+str(r['id'])
+    if name=='kategori_basligi':
+        from . import kategori_baslik as _kb
+        b=_kb.kategori_basligi(r['kategori'],r['kategori_code'] if 'kategori_code' in r.keys() else None)
+        return b  # kategorisiz kayıt '(boş)': paneldeki süzgeç adıyla aynı, Excel'de süzülebilir
     v=r[name]
     return v if v is not None else ''
 
@@ -2449,8 +2484,8 @@ def _cikti_bilgi_satirlari(f,adet,olusturma):
               ('Proje',', '.join(f.get('proje') or []) or 'Tüm yetkili projeler (%s)' % ', '.join(x for x in (f.get('proje_etkin') or []) if x not in (f.get('bekleyen_disi') or []))),
               ('Durum',CIKTI_DURUM_ADLARI.get(f.get('durum'),f.get('durum') or '')),
               ('Tarih ölçütü',tarih_adi),('Tarih aralığı',aralik),
-              ('Kategori',('(boş)' if f.get('kategori')==personel_ozeti.BOS_DEGER else f.get('kategori')) or 'Tüm kategoriler')]
-    for ad,etiket in (('q','Arama'),('ekleyen','Ekleyen'),('personel','Personel'),('ekleyen_ad','Ekleyen (rapordan)'),('tip','Tip')):
+              ('Kategori',personel_ozeti.kategori_adi(f.get('kategori')) or 'Tüm kategoriler')]
+    for ad,etiket in (('kategori_yazim','Kategori (kayıttaki yazım)'),('q','Arama'),('ekleyen','Ekleyen'),('personel','Personel'),('ekleyen_ad','Ekleyen (rapordan)'),('tip','Tip')):
         if f.get(ad): satirlar.append((etiket,'(boş)' if f[ad]==personel_ozeti.BOS_DEGER else f[ad]))
     if f.get('bekleme'): satirlar.append(('Bekleme süresi','En az %d gün' % f['bekleme']))
     if f.get('bant'):
@@ -2503,7 +2538,8 @@ def disa_aktar_xlsx():
     bilgi.column_dimensions['A'].width=22; bilgi.column_dimensions['B'].width=70  # write_only: genişlik ilk satırdan önce verilmeli
     # Girilen her alan çıktıda: eski Excel düzeni + panelde eklenen bilgiler (durum, onay, ekleyen, yorum, bağlantı).
     # 2.3.1: eski sayısal 'KT' (0/1) sütunu 'Takım lideri onayı' (Onaylı / YOK) oldu; sütun sayısı değişmedi.
-    columns=[('Kayıt ID','id'),('Proje','proje'),('Kategori','kategori'),('Personel','personel'),('Üye ID','uye_id'),('Ana üye ID','ana_uye_id'),('Sessiz / Telesekreter','tip'),('Lead ID','lead_id'),('Tarih','tarih'),('Durum','durum_metni'),('Takım lideri onayı','tl_onay'),('Onaylayan','kt_kim'),('Onay zamanı','kt_zaman'),('Ekleyen','ekleyen_ad'),('Ekleyen Telegram ID','ekleyen_id'),('Giriş tipi','giris_tipi_metni'),('Kaynak','kaynak_metni'),('Görsel bağlantısı','link'),('2. görsel bağlantısı','gorsel2'),('Görsel dosyası','gorsel_dosya_adi'),('Açıklama','aciklama'),('Ek not','ek_not'),('Ek sorular','soru_ozet'),('Yorum sayısı','yorum_sayisi'),('Son yorum','son_yorum'),('Silen','silen'),('Silme zamanı','silme_zamani'),('Eski Excel satırı','excel_satir'),('Panel bağlantısı','panel_link')]
+    columns=[('Kayıt ID','id'),('Proje','proje'),('Kategori','kategori'),('Personel','personel'),('Üye ID','uye_id'),('Ana üye ID','ana_uye_id'),('Sessiz / Telesekreter','tip'),('Lead ID','lead_id'),('Tarih','tarih'),('Durum','durum_metni'),('Takım lideri onayı','tl_onay'),('Onaylayan','kt_kim'),('Onay zamanı','kt_zaman'),('Ekleyen','ekleyen_ad'),('Ekleyen Telegram ID','ekleyen_id'),('Giriş tipi','giris_tipi_metni'),('Kaynak','kaynak_metni'),('Görsel bağlantısı','link'),('2. görsel bağlantısı','gorsel2'),('Görsel dosyası','gorsel_dosya_adi'),('Açıklama','aciklama'),('Ek not','ek_not'),('Ek sorular','soru_ozet'),('Yorum sayısı','yorum_sayisi'),('Son yorum','son_yorum'),('Silen','silen'),('Silme zamanı','silme_zamani'),('Eski Excel satırı','excel_satir'),('Panel bağlantısı','panel_link'),
+             ('Kategori başlığı','kategori_basligi')]  # 2.5.1 (H): yeni sütun yalnız SONA eklenir; mevcut sütunların adı/sırası değişmez
     yorumlar=_yorum_ozetleri([r['id'] for r in rows])
     def satir(r):
         vals=[]

@@ -46,9 +46,9 @@ async function metin(page, sec) { return ((await page.textContent(sec)) || '').t
     dogrula(await page.$('[data-bo-proje="GA"]'), 'GA bölümü görünmeli');
     await page.screenshot({ path: EKRAN + '/sinir-390-01-sayilar.png', fullPage: true });
 
-    await page.selectOption('#bo-kategori', 'Bonus');
+    await page.selectOption('#bo-kategori', '__manuel__');  // 2.5.1 (H): katalogda olmayan 'Bonus' bu başlıkta
     s = await sayilar();
-    dogrula(s.toplam === '2' && s.yedi === '2' && s.ofYedi === '2', 'Bonus süzgecinde 2 (sayfada olmayanlar dahil): ' + JSON.stringify(s));
+    dogrula(s.toplam === '2' && s.yedi === '2' && s.ofYedi === '2', 'Manuel kayıt (Bonus) süzgecinde 2 (sayfada olmayanlar dahil): ' + JSON.stringify(s));
     await page.selectOption('#bo-kategori', '');
 
     const ilk = await page.$eval('.bo-satir', (li) => li.getAttribute('data-id'));

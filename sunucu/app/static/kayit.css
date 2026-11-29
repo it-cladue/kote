@@ -462,3 +462,7 @@ body.lightbox-acik { overflow: hidden; }
   .kayit-sayfa .kayit-tablo tbody tr.kayit td.k-durum:has(.kilit-rozet) { max-width: 152px; min-width: 0; }
   .kayit-sayfa .kayit-tablo td.k-durum .kilit-rozet { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; min-width: 0; max-width: 100%; border-radius: 8px; }
 }
+
+/* 2.5.1 (H): katalogda olmayan kategori yazımları "Manuel kayıt" başlığıyla; kayıttaki yazım yanında küçük ve soluk. */
+.kategori-manuel { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; background: var(--sari-yumusak); color: var(--yazi); border: 1px dashed var(--cizgi-koyu); font-size: 12px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.kategori-ham { color: var(--soluk); font-size: 11.5px; font-weight: 400; overflow-wrap: anywhere; }

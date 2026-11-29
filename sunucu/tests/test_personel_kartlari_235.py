@@ -112,7 +112,7 @@ def test_kategori_suzgeci_tum_birlesimler_bagimsiz_sql(web):
         # Seçenekler: önce katalog sırası, sonra kayıtlardaki diğer adlar, en sonda (boş).
         sec = po.kategori_secenekleri(con, PROJELER)
         adlar = [s['ad'] for s in sec]
-        assert adlar[-2:] == ['EskiKategori', po.BOS] and sec[-1]['deger'] == po.BOS_DEGER and 'cvps' not in adlar and 'HGST ' not in adlar
+        assert adlar[-2:] == [po.MANUEL, po.BOS] and sec[-2]['deger'] == po.MANUEL_DEGER and sec[-1]['deger'] == po.BOS_DEGER and 'cvps' not in adlar and 'HGST ' not in adlar
         assert po.dosya_parcasi('S.ARK') == 's-ark' and po.dosya_parcasi('30gün') == '30gun' and po.dosya_parcasi(po.BOS_DEGER) == 'bos'
     finally:
         con.close()
@@ -183,7 +183,7 @@ def test_kirpma_ic_bosluk_ve_turkce_harf_kayitlarla_birebir(web):
     html = c.get('/rapor/personel?donem=hepsi&proje=OF').get_data(as_text=True)
     secim = html.split('<select name="kategori"', 1)[1].split('</select>')[0]
     degerler = [unescape(v) for v in re.findall(r'<option value="([^"]*)"', secim)][1:]
-    assert 'S  ARK' in degerler and 'İPTAL' in degerler and 'iptal' in degerler
+    assert po.MANUEL_DEGER in degerler and not {'S  ARK', 'İPTAL', 'iptal'} & set(degerler)  # 2.5.1 (H): ham yazımlar Manuel kayıt altında
     assert not any(d != d.strip(po.KIRP) for d in degerler), degerler
     for d in degerler:
         rapor = c.get('/rapor/personel', query_string=dict(donem='hepsi', proje='OF', kategori=d)).get_data(as_text=True)
@@ -204,8 +204,10 @@ def test_kirpma_ic_bosluk_ve_turkce_harf_kayitlarla_birebir(web):
                 n = int(k.rsplit(': ', 1)[1])
                 assert sonuc_sayisi(c.get(unescape(url) + '&boy=96').get_data(as_text=True)) == n, (sorgu, unescape(url), n)
                 sayilar[(sorgu, k)] = n
-    assert sayilar[('donem=hepsi&proje=OF', 'tr · İPTAL: 2')] == 2 and sayilar[('donem=hepsi&proje=OF', 'tr · iptal: 3')] == 3
-    assert sayilar[('donem=hepsi&proje=OF', 'ali · S  ARK: 2')] == 2
+    # 2.5.1 (H): katalogda olmayan 'İPTAL' (2) + 'iptal' (3) ve 'S  ARK' kutuları tek 'Manuel kayıt' kutusunda
+    assert sayilar[('donem=hepsi&proje=OF', 'tr · Manuel kayıt: 5')] == 5
+    assert any(k[0] == 'donem=hepsi&proje=OF' and k[1].startswith('ali · Manuel kayıt: ') for k in sayilar), sorted(sayilar)
+    assert not any(k[0] == 'donem=hepsi&proje=OF' and ('İPTAL' in k[1] or 'S  ARK' in k[1]) for k in sayilar)
     # Kayıtlar: elle yazılan Türkçe harf biçimi kapsamda casefold eşi yoksa yine Türkçe kuralla eşlenir.
     assert panel._tr_kucuk('İPTAL') == panel._tr_kucuk('iptal')
     # Ana sayfa: sonuç yokken telefonda (tablo gizli) boş durum iletisi kartların yerinde görünür.
@@ -252,14 +254,14 @@ def test_kategori_secenekleri_yalniz_kendi_projeleri(web):
         secim = html.split('<select name="kategori"', 1)[1].split('</select>', 1)[0]
         degerler = re.findall(r'<option value="([^"]*)"', secim)
         assert degerler[0] == '' and 'Tüm kategoriler' in secim
-        assert 'EskiKategori' in degerler and 'ARK' in degerler
+        assert po.MANUEL_DEGER in degerler and 'EskiKategori' not in degerler and 'ARK' in degerler  # 2.5.1 (H)
         assert 'GizliKat' not in degerler and 'PaOzel' not in degerler  # PaOzel yalnız onaysız kayıtta: gizle kuralı
         assert 'HGST ' not in degerler
     c2 = panel.app.test_client(); login(c2)
     secim = c2.get('/rapor/personel?proje=PA').get_data(as_text=True).split('<select name="kategori"', 1)[1].split('</select>', 1)[0]
-    assert 'PaOzel' in secim and 'GizliKat' not in secim
+    assert 'value="__manuel__"' in secim and 'PaOzel' not in secim and 'GizliKat' not in secim  # 2.5.1 (H): PaOzel Manuel kayıt altında
     secim = c2.get('/rapor/personel').get_data(as_text=True).split('<select name="kategori"', 1)[1].split('</select>', 1)[0]
-    assert 'GizliKat' in secim and 'value="__bos__"' in secim and '>(boş)<' in secim
+    assert 'GizliKat' not in secim and 'value="__manuel__"' in secim and 'value="__bos__"' in secim and '>(boş)<' in secim  # 2.5.1 (H)
     # Seçim adreste korunur; ana sayfadaki rapor bağlantısı kartın süzgeçlerini taşır.
     html = c2.get('/?donem=hepsi&kategori=cvps').get_data(as_text=True)
     assert '<option value="CVPS" selected' in html and 'href="/rapor/personel?donem=hepsi&durum=hepsi&grup=personel&sutun=kategori&kategori=CVPS"' in unescape(html)

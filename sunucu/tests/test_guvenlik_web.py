@@ -334,8 +334,8 @@ def test_excel_satir_ust_siniri_ve_bicim(web, monkeypatch):
     monkeypatch.setattr(panel, 'CIKTI_SATIR_SINIRI', 30000)
     r = c.get('/disa-aktar.xlsx?durum=hepsi'); assert r.status_code == 200
     wb = openpyxl.load_workbook(io.BytesIO(r.data)); ws = wb['Kayıtlar']
-    assert ws.max_row == 4 and len([x for x in ws[1]]) == 29 and ws[1][0].font.bold and ws[1][0].fill.fgColor.rgb.endswith('1F2937')
-    assert ws.freeze_panes == 'A2' and ws.auto_filter.ref == 'A1:AC4' and ws.column_dimensions['A'].width >= 12
+    assert ws.max_row == 4 and len([x for x in ws[1]]) == 30 and ws[1][0].font.bold and ws[1][0].fill.fgColor.rgb.endswith('1F2937')  # 2.5.1 (H): 'Kategori başlığı' sona eklendi
+    assert ws.freeze_panes == 'A2' and ws.auto_filter.ref == 'A1:AD4' and ws.column_dimensions['A'].width >= 12
     ozet = list(wb['Proje özeti'].iter_rows(values_only=True)); assert ozet[0] == ('Proje', 'Kayıt', 'KT onaylı', 'KT bekleyen') and ozet[1] == ('OF', 3, 0, 3)
     assert denetim_say(a, 'disa_aktar') == 1
     assert panel._cikti_sinir_mesaji(123456).startswith('Seçime 123.456 kayıt uyuyor')

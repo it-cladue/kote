@@ -243,19 +243,37 @@ def liste(conn, projeler, an=None, sinir=None):
                         [an_metni(an), *projeler, sinir]).fetchall()
 
 
-def gosterilmeyenler(conn, projeler, gosterilen, an=None):
-    """Sayfaya sığmayan bekleyenler: [{p, b, k, n}] (proje, bant, kategori, sayı). gosterilen: {(proje, bant, kategori): n}.
-    Sayfa bu sayıları süzgece göre ekler; böylece çipler ve başlıklar hep gerçek toplamı gösterir."""
+def suzgec_degeri(baslik):
+    """2.5.1 (H): Bekleyen onaylar kategori süzgecinin değeri (satırdaki data-kategori, gizli sayılardaki k): katalog adı,
+    katalogda olmayan yazımlar için Kayıtlar / Rapor ile aynı kararlı işaret '__manuel__', kategorisizse ''."""
+    from . import kategori_baslik as kb
+    if not baslik or baslik == kb.BOS:
+        return ''
+    return kb.MANUEL_DEGER if baslik == kb.MANUEL else baslik
+
+
+def gosterilmeyenler(conn, projeler, gosterilen, an=None, harita=None):
+    """Sayfaya sığmayan bekleyenler: [{p, b, k, n}] (proje, bant, kategori başlığı, sayı). gosterilen: {(proje, bant, başlık): n}.
+    Sayfa bu sayıları süzgece göre ekler; böylece çipler ve başlıklar hep gerçek toplamı gösterir.
+    2.5.1 (H): k kategori başlığının süzgeç değeridir (katalog adı ya da '__manuel__'; kategorisiz ''), satırlardaki data-kategori
+    ile aynı (suzgec_degeri)."""
     if not projeler:
         return []
-    sql = ('SELECT proje,bant,kategori,COUNT(*) n FROM (SELECT proje,COALESCE(kategori,\'\') kategori,' + bant_case() + ' bant FROM '
-           '(SELECT proje,kategori,' + yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + '))) '
-           'GROUP BY proje,bant,kategori')
-    sonuc = []
+    from . import kategori_baslik as kb
+    harita = harita or kb.baslik_haritasi(conn)
+    sql = ('SELECT proje,bant,kategori,kategori_code,COUNT(*) n FROM (SELECT proje,COALESCE(kategori,\'\') kategori,'
+           'COALESCE(kategori_code,\'\') kategori_code,' + bant_case() + ' bant FROM '
+           '(SELECT proje,kategori,kategori_code,' + yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + '))) '
+           'GROUP BY proje,bant,kategori,kategori_code')
+    toplam = {}
     for r in conn.execute(sql, [an_metni(an), *projeler]):
-        kalan = r['n'] - gosterilen.get((r['proje'], r['bant'], r['kategori']), 0)
+        anahtar = (r['proje'], r['bant'], suzgec_degeri(harita.baslik(r['kategori'], r['kategori_code'])))
+        toplam[anahtar] = toplam.get(anahtar, 0) + r['n']
+    sonuc = []
+    for (p, bant, k), n in toplam.items():
+        kalan = n - gosterilen.get((p, bant, k), 0)
         if kalan > 0:
-            sonuc.append(dict(p=r['proje'], b=r['bant'], k=r['kategori'], n=kalan))
+            sonuc.append(dict(p=p, b=bant, k=k, n=kalan))
     return sonuc
 
 
@@ -321,6 +339,22 @@ def _giris(f):
     return sarmal
 
 
+def _kategori_secenekleri(c, projeler, degerler):
+    """2.5.1 (H): [(değer, ad)] — Kayıtlar / Rapor süzgeciyle aynı sıra: seçili projelerin katalog sırası, sonra diğer katalog
+    başlıkları (katalog sırası), en sonda 'Manuel kayıt'."""
+    from . import kategori_baslik as kb
+    harita = kb.baslik_haritasi(c)
+    sira = {kb.anahtar(a): i for i, a in enumerate(kb.proje_katalog_adlari(c, list(projeler)))}
+    genel = {kb.anahtar(a): i for i, a in enumerate(harita.sira)}
+
+    def anahtar(v):
+        if v == kb.MANUEL_DEGER:
+            return (2, 0, '')
+        a = kb.anahtar(v)
+        return (0, sira[a], '') if a in sira else (1, genel.get(a, len(genel)), v.casefold())
+    return [(v, kb.MANUEL if v == kb.MANUEL_DEGER else v) for v in sorted(degerler, key=anahtar)]
+
+
 @bp.route('/bekleyen', endpoint='sayfa')
 @_giris
 def sayfa():
@@ -340,10 +374,12 @@ def sayfa():
         d = panel.kayit_sozluk(r)
         d['kilit_kim'] = kilitler.get(r['id'])
         d['yas_sn'] = max(0, int(r['yas'] or 0)); d['bant'] = r['bant']
-        anahtar = (r['proje'], r['bant'], r['kategori'] or '')
+        # 2.5.1 (H): süzgeç ve gizli sayılar kategori BAŞLIĞIYLA (katalog adı / '__manuel__'); ham yazım satırda küçük yazıyla.
+        d['kategori_deger'] = suzgec_degeri(d.get('kategori_basligi'))
+        anahtar = (r['proje'], r['bant'], d['kategori_deger'])
         sayilan[anahtar] = sayilan.get(anahtar, 0) + 1
-        if d.get('kategori'):
-            kategoriler.add(d['kategori'])
+        if d['kategori_deger']:
+            kategoriler.add(d['kategori_deger'])
         grp = gruplar.setdefault(d['proje'], dict(proje=d['proje'], etiket=etiketler.get(d['proje'], d['proje']), renk=d['renk'],
                                                   bantlar={k: [] for k in BANT_KODLARI}))
         grp['bantlar'][d['bant']].append(d)
@@ -367,7 +403,7 @@ def sayfa():
         geciken.sort(key=lambda x: (-x['yedi'], -x['eski'], -x['toplam'], x['proje']))
     gm = gosterilmeyenler(c, kps, sayilan, an) if o['toplam'] > len(satirlar) else []
     kategoriler.update(x['k'] for x in gm if x['k'])
-    return render_template('bekleyen.html', kapsam=kps, ozet=o, gruplar=sirali, bantlar=BANTLAR, kategoriler=sorted(kategoriler, key=str.casefold),
+    return render_template('bekleyen.html', kapsam=kps, ozet=o, gruplar=sirali, bantlar=BANTLAR, kategoriler=_kategori_secenekleri(c, kps, kategoriler),
                            geciken=geciken, eksik=max(0, o['toplam'] - len(satirlar)), sure_metni=sure_metni, grup_siniri=GRUP_SINIRI,
                            gosterilmeyen=gm,
                            damga=panel._degisiklik_damgasi() or '', yonetici=bool(yk.get('admin')))

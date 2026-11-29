@@ -15,7 +15,8 @@ UCLAR = (
     ('GET', '/api/v1/ozet', 'Toplam / onaylı / bekleyen; proje, kategori × tip ve ekleyen kırılımı',
      'proje, tarih1, tarih2, tarihsiz=1', ''),
     ('GET', '/api/v1/kayitlar', 'Kayıt listesi, sayfalı (kanıt tarihi yeni → eski)',
-     'proje, durum (onayli | bekleyen | hepsi), kategori (harf duyarsız tam eşleşme), ekleyen, q, tarih1, tarih2, tarihsiz=1, '
+     'proje, durum (onayli | bekleyen | hepsi), kategori (harf duyarsız tam eşleşme), kategori_basligi (panel başlığı; '
+     '__manuel__ = Manuel kayıt, __bos__ = kategorisiz; personel-ozet sütunlarıyla aynı), ekleyen, q, tarih1, tarih2, tarihsiz=1, '
      'sayfa (1…), adet (1–500, varsayılan 100)', ''),
     ('GET', '/api/v1/kayit/<id>', 'Tek kayıt ve yorumları', '—', ''),
     ('GET', '/api/v1/personel-ozet', 'Personel (ya da ekleyen) × kategori (ya da tip) sayım tablosu',
@@ -60,6 +61,7 @@ ORNEK_KAYIT = {
     'tip': 'Sessiz', 'tarih': '2026-11-20 14:05:00', 'onayli': True, 'onaylayan': 'admin', 'onay_zamani': '2026-11-20 15:10:00',
     'ekleyen_id': '5551234', 'ekleyen_ad': 'ahmet', 'link': 'https://gyazo.com/abc123', 'link_turu': 'gyazo', 'aciklama': None, 'kaynak': 'telegram',
     'yorum_sayisi': 0, 'guncelleme': '2026-11-20 15:10:00', 'surum': 1,
+    'kategori_basligi': 'CVPS',  # 2.5.1 (H): panelin gösterdiği başlık (katalogda olmayan yazımda 'Manuel kayıt')
 }
 ORNEK_KAYITLAR = {
     'ok': True, 'toplam': 1, 'sayfa': 1, 'adet': 100, 'sayfa_sayisi': 1,

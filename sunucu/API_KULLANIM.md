@@ -65,6 +65,19 @@ Parametreler: `proje`, `durum` (`onayli` | `bekleyen` | `hepsi`; varsayılan `he
 `kategori` (büyük/küçük harf duyarsız tam eşleşme), `ekleyen` (ad parçası ya da Telegram kimliği), `tarih1`, `tarih2`, `tarihsiz`,
 `q` (personel, üye ID, ana üye ID, lead ID, link, açıklama, ekleyen adı, kategoride arar — Kayıtlar sayfasıyla aynı),
 `sayfa` (1'den başlar), `adet` (1–500, varsayılan 100). Sıralama: kanıt tarihi yeni → eski.
+(2.5.1) Her kayıtta ek alan `kategori_basligi`: panelin gösterdiği başlık — katalog kategorisinin adı (yazım farkı olsa da, ör.
+`BTAGSZ` → `btagsz`) ya da katalogda olmayan yazımlarda `"Manuel kayıt"`; kategorisiz kayıtta `null`. `kategori` alanı kayıttaki
+yazımı olduğu gibi verir; `kategori` süzgeci de eskisi gibi bu yazıma uygulanır.
+(2.5.1) Ek süzgeç `kategori_basligi`: panelin başlık kuralı — katalog adı ya da kodu o kategorinin bütün yazımlarını (harf/boşluk
+farkı, kod eşleşmesi) verir; `__manuel__` (ya da `Manuel kayıt`) katalogda olmayan bütün yazımları, `__bos__` kategorisizleri.
+Katalogda olmayan başka bir değer sıfır kayıt döndürür. **Dikkat:** `/api/v1/personel-ozet` sütunları başlıkla sayar; oradaki bir
+sayının kayıtlarını çekmek için `kategori=` değil `kategori_basligi=` kullanın. `kategori=` yalnız kayıttaki yazıma eşit olanları
+verdiği için sayılar farklı çıkabilir (ör. `kategori=DDS` kodu `dds` olan "Eski Sessiz" kaydını almaz, `kategori_basligi=DDS` alır).
+Bir kaydın `ETag`'i (`/api/v1/kayit/<id>`) başlığı da içerir: katalogda kategori adı değişince eski önbellek yeniden yüklenir.
+
+```bash
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?proje=OF&kategori_basligi=__manuel__&adet=200"
+```
 
 ```bash
 curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?proje=OF&durum=onayli&kategori=CVPS&tarih1=2026-11-01&adet=200&sayfa=1"
@@ -225,8 +238,11 @@ curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/personel-o
 }
 ```
 
-- `sutunlar`: sütun adları; kategoride proje kataloğu sırası, katalogda olmayan eski adlar sonda, boş kategori `"(boş)"` en sonda
-  (büyük/küçük harf farkı olan adlar tek sütunda birleşir). Tipte en çok kullanılandan aza.
+- `sutunlar`: sütun adları; kategoride proje kataloğu sırası, sonra kayıtlarda geçen diğer katalog adları, (2.5.1) katalogda
+  olmayan bütün yazımlar tek `"Manuel kayıt"` sütununda, boş kategori `"(boş)"` en sonda (büyük/küçük harf farkı olan adlar ve
+  katalog kodu yazılmış kayıtlar kategorinin sütununda birleşir). `kategori=__manuel__` (ya da `Manuel kayıt`) yalnız bu sütunu
+  verir. Bir sütunun kayıtları `/api/v1/kayitlar?kategori_basligi=<sütun adı ya da __manuel__ / __bos__>` ile çekilir
+  (`kategori=` ham yazıma eşit olanları verir; sayılar farklı olabilir). Tipte en çok kullanılandan aza.
 - `satirlar`: toplam çoktan aza, eşitse ada göre. Personeli (ya da ekleyeni) boş kayıtlar `"personel": "(boş)"`, `"bos": true`.
 - "Bugün" ve dönem sınırları sunucunun takvim günüdür (panelle aynı). Tarih süzgeci kanıt tarihine (`tarih`) uygulanır; tarihsiz kayıtlar yalnız `donem=hepsi` ile sayılır.
 
@@ -411,6 +427,7 @@ kayıtla dakikada ~60.000 kayıt çekilir.
 | `proje` | `proje` | Proje kodu (OF, PA, …). |
 | `kategori` | `kategori` | Kanıt kategorisinin görünen adı: **CVPS**, DDS, DDT, HGST, PRCST, LPST, ARK, S.ARK, btagsz, 30gün … ("bu personel kaç CVPS" sorusu bu alandır). |
 | — | `giris_tipi` | `resim` / `yazili` (bot), `panel` (panelden bağlantıyla eklenen kayıt). |
+| `kategori_basligi` | — | (2.5.1) Panelde gösterilen başlık: katalog kategorisinin adı ya da `Manuel kayıt` (katalogda olmayan yazım: CD, DDST …); kategorisizse `null`. Veritabanında saklanmaz, her istekte katalogdan hesaplanır. |
 | — | `kategori_code`, `kategori_mode` | Kategori kodu (ör. `cvpsz`) ve soru akışı türü (`tek_uye`, `ark_ana`, `ana_only`, `sessiz_tip`). |
 | `tip` | `tip` | Yalnız sessiz_tip kategorilerinde (DDS, DDT): **`sessiz`** ya da **`telesekreter`**. |
 | `personel` | `personel` | Kanıtın ait olduğu personel. |

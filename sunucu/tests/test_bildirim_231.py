@@ -263,7 +263,7 @@ def test_uyar_modu_kt_yetkili_kullanici_etkilenmez(web):
     assert c.get('/kayit/%d' % onaysiz, headers=XHR).json['onay_uyari'] is False
     r = c.get('/disa-aktar.xlsx?durum=hepsi&proje=OF')
     assert r.headers['Content-Disposition'].endswith('kanit-kayitlari-OF-hepsi.xlsx')
-    hdr = [x.value for x in openpyxl.load_workbook(io.BytesIO(r.data))['Kayıtlar'][1]]; assert 'Takım lideri onayı' in hdr and 'KT' not in hdr and len(hdr) == 29  # eski KT sütununun yerini aldı
+    hdr = [x.value for x in openpyxl.load_workbook(io.BytesIO(r.data))['Kayıtlar'][1]]; assert 'Takım lideri onayı' in hdr and 'KT' not in hdr and len(hdr) == 30 and hdr[-1] == 'Kategori başlığı'  # eski KT sütununun yerini aldı; 2.5.1 (H): başlık sütunu sonda
 
 
 def test_gizle_modu_liste_arama_ayrinti_gorsel_cikti_profil(web):

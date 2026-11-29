@@ -310,6 +310,17 @@ def _suzgec(durum_kullan=True):
         kategori = (request.args.get('kategori') or '').strip()[:120]
         if kategori:
             kosul.append('kategori COLLATE UNICODE_NOCASE=?'); par.append(kategori)
+        # 2.5.1 (H): başlık süzgeci (panelin Kayıtlar / Rapor süzgeciyle ve /personel-ozet sütunlarıyla aynı kural): katalog adı ya
+        # da kodu → o kategorinin bütün yazımları; '__manuel__' (ya da 'Manuel kayıt') → katalogda olmayan yazımlar; '__bos__' →
+        # kategorisizler. Katalogda olmayan başka bir değer sıfır kayıt verir (ham yazım için 'kategori' kullanılır).
+        baslik = (request.args.get('kategori_basligi') or '').strip()[:120]
+        if baslik:
+            from . import kategori_baslik as kb
+            harita = kb.baslik_haritasi(_panel().baglanti())
+            deger = kb.kanonik(baslik, harita)
+            kosul_b = kb.filtre_sql(deger, harita) if deger in (kb.BOS_DEGER, kb.MANUEL_DEGER) or harita.katalog_adi(deger) else ('1=0', [])
+            kosul.append(kosul_b[0]); par.extend(kosul_b[1])
+            meta['kategori_basligi'] = kb.deger_adi(deger) if deger in (kb.BOS_DEGER, kb.MANUEL_DEGER) else (harita.katalog_adi(deger) or baslik)
         q = (request.args.get('q') or '').strip()[:200]
         if q:
             kosul.append('(personel LIKE ? OR uye_id LIKE ? OR ana_uye_id LIKE ? OR lead_id LIKE ? OR link LIKE ? OR aciklama LIKE ? OR ekleyen_ad LIKE ? OR kategori LIKE ?)')
@@ -344,6 +355,11 @@ def _kayit_json(row):
     d = {k: _metin(row[k]) for k in KAYIT_ALANLARI}
     d['onayli'] = bool(d.pop('kt')); d['onaylayan'] = d.pop('kt_kim'); d['onay_zamani'] = d.pop('kt_zaman')
     d['yorum_sayisi'] = row['yorum_sayisi'] if 'yorum_sayisi' in row.keys() else None
+    # 2.5.1 (H): panelin gösterdiği başlık (katalog adı ya da 'Manuel kayıt'; kategorisizse null). Ham 'kategori' aynen kalır.
+    from . import kategori_baslik as kb
+    b = kb.kategori_basligi(d['kategori'], row['kategori_code'] if 'kategori_code' in row.keys() else None,
+                            kb.baslik_haritasi(_panel().baglanti()))
+    d['kategori_basligi'] = None if b == kb.BOS else b
     if g.api_anahtar['gorsel_izni']:
         d['gorsel_url'] = '/api/v1/gorsel/%d' % row['id'] if _gorsel_var(row) else None
     return d
@@ -465,6 +481,11 @@ def kayit(kid):
     g.api_satir = 1
     # 2.5.0 (E): ETag = kayıt no + surum + yorum sayısı (yorum surum'u artırmaz, ama yanıtı değiştirir).
     etiket = 'k%d-s%d-y%d' % (kid, int(row['surum'] or 1), int(row['yorum_sayisi'] or 0))
+    # 2.5.1 (H): kategori_basligi kataloğa bağlıdır (kategori adı değişebilir); başlık ETag'e katılır, eski önbellek 304 almaz.
+    from . import kategori_baslik as kb
+    import hashlib
+    baslik = kb.kategori_basligi(row['kategori'], row['kategori_code'], kb.baslik_haritasi(_panel().baglanti()))
+    etiket += '-b' + hashlib.sha1(baslik.encode('utf-8')).hexdigest()[:8]
     if request.if_none_match and request.if_none_match.contains_weak(etiket):
         return _etagli(None, etiket)
     d = _kayit_json(row)

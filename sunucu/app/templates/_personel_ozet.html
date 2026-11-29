@@ -105,7 +105,7 @@
   <thead><tr>
     <th scope="col" class="po-ad-sutun" data-tur="metin">{% if siralanir %}<button type="button" data-po-sirala-dugme>{{ po.grup_adi }}</button><span class="po-baski-etiket" aria-hidden="true">{{ po.grup_adi }}</span>{% else %}{{ po.grup_adi }}{% endif %}</th>
     {% for ad, baslik in [('toplam','Toplam'),('onayli','Onaylı'),('bekleyen','Bekleyen')] %}<th scope="col" class="po-sayi po-{{ ad }}" data-tur="sayi" {% if siralanir and ad == 'toplam' %}aria-sort="descending"{% endif %}>{% if siralanir %}<button type="button" data-po-sirala-dugme>{{ baslik }}</button><span class="po-baski-etiket" aria-hidden="true">{{ baslik }}</span>{% else %}{{ baslik }}{% endif %}</th>{% endfor %}
-    {% for b in cols %}<th scope="col" class="po-sayi po-kat" data-tur="sayi" title="{{ b.ad }}"><span class="po-kat-nokta" style="background:{{ b.renk }}" aria-hidden="true"></span>{% if siralanir %}<button type="button" data-po-sirala-dugme>{{ b.ad }}</button><span class="po-baski-etiket" aria-hidden="true">{{ b.ad }}</span>{% else %}{{ b.ad }}{% endif %}</th>{% endfor %}
+    {% for b in cols %}<th scope="col" class="po-sayi po-kat" data-tur="sayi"{% if b.manuel %} data-po-manuel{% endif %} title="{{ b.ad }}{% if b.manuel and b.yazimlar %} — katalogda olmayan yazımlar: {{ b.yazimlar|join(', ') }}{% endif %}"><span class="po-kat-nokta" style="background:{{ b.renk }}" aria-hidden="true"></span>{% if siralanir %}<button type="button" data-po-sirala-dugme>{{ b.ad }}</button><span class="po-baski-etiket" aria-hidden="true">{{ b.ad }}</span>{% else %}{{ b.ad }}{% endif %}</th>{% endfor %}
   </tr></thead>
   <tbody>
   {% for x in po.gosterilen_satirlar %}

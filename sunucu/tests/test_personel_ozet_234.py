@@ -88,6 +88,8 @@ def beklenen(projeler, f, kayitlar=KAYITLAR):
             continue
         g_ = (per if f['grup'] == 'personel' else ekl).strip() or po.BOS
         s_ = ((kat if f['sutun'] == 'kategori' else tip) or '').strip().casefold() or po.BOS.casefold()
+        if f['sutun'] == 'kategori' and s_ == 'eskikategori':
+            s_ = 'manuel kayıt'  # 2.5.1 (H): katalogda olmayan yazım "Manuel kayıt" sütununda sayılır
         out[(g_, s_)] = out.get((g_, s_), 0) + 1
     return out
 
@@ -185,7 +187,7 @@ def test_matris_her_donem_durum_grup_sutun_birlesimi(web):
         assert ali['onay_orani'] == 80 and o['satirlar'][0]['personel'] == 'ali'
         katalog_sira = [k['label'] for k in __import__('app.katalog', fromlist=['x']).list_categories(con, project_code='OF')]
         assert o['sutunlar'][:len(katalog_sira)] == katalog_sira
-        assert o['sutunlar'][-2:] == ['EskiKategori', po.BOS]
+        assert o['sutunlar'][-2:] == [po.MANUEL, po.BOS]  # 2.5.1 (H): katalogda olmayan yazımlar tek sütunda
         assert any(x['personel'] == po.BOS and x['bos'] for x in o['satirlar'])
         assert o['donem']['kod'] == 'hepsi' and 'Tümü' in o['donem']['etiket']
         # Eski Excel kaydının saatsiz tarihi ayın ilk günü olarak "Bu ay"a girer.
@@ -224,7 +226,7 @@ def test_ana_sayfa_karti_ilk_10_lider_ve_rapor_baglantisi(web):
     assert 'rapor.js?v=' + panel.SURUM in html
     # Kartta sıfır toplamlı katalog sütunları gizlenir.
     basliklar = re.findall(r'<th scope="col" class="po-sayi po-kat"[^>]*title="([^"]+)"', kart)
-    assert set(basliklar) == {'CVPS', 'HGST', 'DDS', 'ARK', 'EskiKategori', 'PRCST'}
+    assert set(basliklar) == {'CVPS', 'HGST', 'DDS', 'ARK', 'Manuel kayıt — katalogda olmayan yazımlar: EskiKategori', 'PRCST'}  # 2.5.1 (H)
     # Süzgeç durumu adreste: proje + durum + grup seçimi korunur.
     html = c.get('/?proje=PA&donem=hepsi&durum=onayli&grup=ekleyen').get_data(as_text=True)
     kart = html.split('id="personel-ozet"', 1)[1].split('<div class="ana-alt-izgara">', 1)[0]

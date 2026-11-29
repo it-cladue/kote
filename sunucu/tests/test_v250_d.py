@@ -583,7 +583,7 @@ def test_sinir_bant_basina_her_proje_ve_bant_gorunur(web, monkeypatch):
         kat[x['k']] = kat.get(x['k'], 0) + x['n']
     for m in re.finditer(r'data-proje="OF" data-bant="7\+" data-kategori="([^"]*)"', html):
         kat[m.group(1)] = kat.get(m.group(1), 0) + 1
-    assert kat == {'HGST': 5, 'Bonus': 2}
+    assert kat == {'HGST': 5, '__manuel__': 2}  # 2.5.1 (H): katalogda olmayan 'Bonus' Manuel kayıt işaretiyle sayılır
     # ana sayfa kartı, zil ve /bekleyen aynı sayıyı söyler
     ana = c.get('/').get_data(as_text=True)
     assert '<b data-bo-toplam>12</b>' in ana and c.get('/bildirim.json').json['bekleyen']['toplam'] == 12

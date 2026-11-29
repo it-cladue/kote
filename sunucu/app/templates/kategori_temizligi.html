@@ -5,7 +5,8 @@
 <div class="kt-sayfa">
 <section class="sayfa-baslik">
   <div><p class="ust-etiket">Firma yönetimi (süperadmin)</p><h1>Kategori temizliği</h1>
-  <p>Kayıtlarda yazılmış bütün kategori değerleri aşağıda. Aynı kategorinin farklı yazımlarını (büyük/küçük harf, baştaki/sondaki boşluk) tek satırda görürsünüz. Her satır için <b>Şuna dönüştür</b> seçin, önce <b>Önizle</b>, sonra <b>Uygula</b>. Önizleme hiçbir şeyi değiştirmez.</p></div>
+  <p>Kayıtlarda yazılmış bütün kategori değerleri aşağıda. Aynı kategorinin farklı yazımlarını (büyük/küçük harf, baştaki/sondaki boşluk) tek satırda görürsünüz. Her satır için <b>Şuna dönüştür</b> seçin, önce <b>Önizle</b>, sonra <b>Uygula</b>. Önizleme hiçbir şeyi değiştirmez.</p>
+  <p class="kt-manuel-notu">Katalogda olmayan yazımlar (ör. CD, DDST) panelde zaten <b>Manuel kayıt</b> başlığı altında gösterilir; kayıttaki yazım değişmez, burada birleştirmek isteğe bağlıdır.</p></div>
   <div class="baslik-eylemler">{{ yedek_dugmesi(url_for('kategori_temizligi'), 'Önce yedek al') }}<a class="btn" href="{{ url_for('katalog_yonetim') }}">Projeler ve kategoriler</a><a class="btn" href="{{ url_for('denetim', islem='kategori_birlestir') }}">İşlem geçmişi</a></div>
 </section>
 {% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="alert">{{ mesaj }}</div>{% endif %}
@@ -47,7 +48,7 @@
   <div class="tablo-sarici" tabindex="0" role="region" aria-label="Kategori değerleri"><table class="tablo kt-tablo"><thead><tr><th>Değer ve yazımları</th><th>Toplam</th><th>Onaylı</th><th>Bekleyen</th><th>Silinmiş</th><th>Projeler</th><th>Katalog</th><th>Şuna dönüştür</th></tr></thead><tbody>
   {% for grp in gruplar %}
   <tr data-kt-grup="{{ grp.anahtar }}" class="{{ 'soluk' if grp.duzgun and grp.secili == grp.varsayilan }}">
-    <td><b>{{ grp.gorunen }}</b>{% if not grp.bos %} <a class="kucukyazi" href="{{ url_for('kayitlar', durum='hepsi', kategori=grp.gorunen, silinmemis='1') }}" title="Silinmemiş kayıtlar (Toplam sütunuyla aynı)">Kayıtlarda gör</a>{% endif %}
+    <td><b>{{ grp.gorunen }}</b>{% if not grp.bos %} <a class="kucukyazi" href="{{ url_for('kayitlar', durum='hepsi', kategori_yazim=grp.gorunen, silinmemis='1') }}" title="Silinmemiş kayıtlar (Toplam sütunuyla aynı)">Kayıtlarda gör</a>{% endif %}
       {% if not grp.bos and (grp.yazimlar|length > 1 or grp.yazimlar[0].deger != grp.gorunen) %}<br><small>{% for y in grp.yazimlar %}<code>"{{ y.deger }}"</code>×{{ y.adet }}{% if y.silinen %} ({{ y.silinen }} silinmiş){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}
       {% if grp.bos %}<br><small>Kategorisi boş kayıtlar</small>{% endif %}</td>
     <td>{{ grp.toplam }}</td><td>{{ grp.onayli }}</td><td>{{ grp.bekleyen }}</td><td>{{ grp.silinen }}</td>

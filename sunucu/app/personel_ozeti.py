@@ -14,12 +14,19 @@ sunucunun yerel takvim günüdür (ana sayfadaki "Bugün eklenen" sayacı ve db.
 2.3.7: "Durumlar" — ``durumlar(ozet, onceki_ozet, esik, filtre)`` aynı süzgeçli sonuç üzerinden ortalamanın altında kalanları,
 hiç eklenmeyen sütunları, önceki döneme göre düşüşü, onay bekleyeni yüksek olanları ve öne çıkanları çıkarır (saf işlev;
 önceki dönem sonucu ``onceki_filtre`` ile aynı ``personel_ozeti`` çağrısından gelir). Karşılaştırmalar tam sayılarla yapılır
-(ör. ``sayi < ortalama × eşik/100`` ⇔ ``sayi × kişi × 100 < sütun toplamı × eşik``), böylece yuvarlama sınırı kaydırmaz."""
+(ör. ``sayi < ortalama × eşik/100`` ⇔ ``sayi × kişi × 100 < sütun toplamı × eşik``), böylece yuvarlama sınırı kaydırmaz.
+
+2.5.1 (H): kategori sütunları ve süzgeci BAŞLIK kullanır (app/kategori_baslik.py): katalogda olmayan bütün yazımlar tek
+"Manuel kayıt" sütununda toplanır (süzgeç değeri ``__manuel__``), katalog adının farklı yazımları (ör. 'BTAGSZ') katalog adına
+düşer. Veritabanındaki metin değişmez. Katalogda olmayan ham bir değerle gelen eski bağlantılar eskisi gibi o metne eşit
+kayıtları sayar. Durumlar'da "Manuel kayıt" sütunu "(boş)" gibi sütun karşılaştırmalarına katılmaz (eski, serbest yazımlı
+kayıtlar kişiler arası kıyas için anlamlı değildir); kişinin toplamına sayılır."""
 import re
 from datetime import date, datetime, timedelta
 from fractions import Fraction
 
 from . import katalog
+from . import kategori_baslik as kb
 
 # 2.4.0: "Geçen hafta" (önceki pazartesi–pazar) ve "Geçen ay" (önceki takvim ayı) eklendi.
 DONEMLER = (('bugun', 'Bugün'), ('hafta', 'Bu hafta'), ('gecen_hafta', 'Geçen hafta'), ('ay', 'Bu ay'), ('gecen_ay', 'Geçen ay'),
@@ -32,6 +39,9 @@ VARSAYILAN = dict(donem='ay', durum='hepsi', grup='personel', sutun='kategori')
 BOS = '(boş)'
 # Kayıtlar sayfasının personel / ekleyen_ad / tip süzgecinde "boş değer" anlamına gelen işaret.
 BOS_DEGER = '__bos__'
+# 2.5.1 (H): katalogda olmayan kategori yazımlarının başlığı ve süzgeç işareti.
+MANUEL = kb.MANUEL
+MANUEL_DEGER = kb.MANUEL_DEGER
 # Kategori/tip sütun renkleri (açık ve koyu temada okunur orta tonlar); sıra katalog sırasını izler.
 PALET = ('#2457d6', '#15803d', '#c2410c', '#7c3aed', '#0e7490', '#be185d', '#a16207', '#4d7c0f', '#b91c1c', '#0f766e', '#9333ea', '#475569')
 ISI_KADEME = 5
@@ -170,54 +180,31 @@ def donem_etiketi(f):
 
 def _katalog_sirasi(conn, projeler):
     """Seçili projelerin kategori adları, proje sırası ve proje içi katalog sırasıyla (tekrarsız, harf duyarsız)."""
-    sira, gorulen = [], set()
-    for p in projeler:
-        try:
-            kategoriler = katalog.list_categories(conn, project_code=p, active_only=True)
-        except Exception:
-            kategoriler = []
-        for k in kategoriler:
-            ad = str(k.get('label') or '').strip()
-            if ad and ad.casefold() not in gorulen:
-                gorulen.add(ad.casefold()); sira.append(ad)
-    return sira
+    return kb.proje_katalog_adlari(conn, projeler)
 
 
 def kategori_adi(deger):
-    """Süzgeç değerinin ekranda görünen adı ('__bos__' → '(boş)')."""
-    return BOS if deger == BOS_DEGER else (deger or '')
+    """Süzgeç değerinin ekranda görünen adı ('__bos__' → '(boş)', '__manuel__' → 'Manuel kayıt')."""
+    return kb.deger_adi(deger)
 
 
 def kategori_secenekleri(conn, projeler, gizli_sql=None):
-    """2.3.5: süzgeç çubuğundaki "Kategori" seçenekleri: önce seçili projelerin katalog adları (katalog sırası), sonra bu
-    projelerin silinmemiş kayıtlarında geçen diğer adlar (harf duyarsız tekrarsız, alfabetik), en sonda kategorisi boş kayıt
-    varsa '(boş)'. Dönüş: [{deger, ad, katalog}] — deger süzgeç parametresine yazılır."""
-    if not projeler:
-        return []
-    katalog_adlari = _katalog_sirasi(conn, projeler)
-    gorulen = {a.casefold() for a in katalog_adlari}
-    kosul = ['silindi=0', 'proje IN (%s)' % ','.join('?' * len(projeler))]; par = list(projeler)
-    if gizli_sql and gizli_sql[0]:
-        kosul.append(gizli_sql[0]); par.extend(gizli_sql[1])
-    digerleri, bos_var = [], False
-    for r in conn.execute("SELECT DISTINCT %s k FROM kayitlar WHERE %s" % (kirp_sql('kategori'), ' AND '.join(kosul)), par):
-        ad = r[0] or ''
-        if not ad:
-            bos_var = True
-        elif ad.casefold() not in gorulen:
-            gorulen.add(ad.casefold()); digerleri.append(ad)
-    digerleri.sort(key=str.casefold)
-    out = [dict(deger=a, ad=a, katalog=True) for a in katalog_adlari] + [dict(deger=a, ad=a, katalog=False) for a in digerleri]
-    if bos_var:
-        out.append(dict(deger=BOS_DEGER, ad=BOS, katalog=False))
-    return out
+    """2.3.5: süzgeç çubuğundaki "Kategori" seçenekleri. 2.5.1 (H): yalnız başlıklar — önce seçili projelerin katalog adları
+    (katalog sırası), sonra bu projelerin silinmemiş kayıtlarında geçen diğer katalog başlıkları, kayıt varsa 'Manuel kayıt'
+    (``__manuel__``) ve '(boş)' (``__bos__``). Ham yazımlar (CD, DDST ...) artık ayrı seçenek değildir.
+    Dönüş: [{deger, ad, katalog}] — deger süzgeç parametresine yazılır."""
+    return kb.secenekler(conn, projeler, gizli_sql, kb.baslik_haritasi(conn))
 
 
-def kategori_kanonik(secenekler, deger):
-    """Kullanıcının yazdığı kategoriyi seçeneklerdeki adla (doğru harf biçimiyle) eşler; eşleşme yoksa değer aynen kalır."""
-    if not deger or deger == BOS_DEGER:
+def kategori_kanonik(secenekler, deger, harita=None):
+    """Kullanıcının yazdığı kategoriyi seçeneklerdeki adla (doğru harf biçimiyle) eşler. 2.5.1 (H): katalog adı ya da kodu →
+    katalog adı, 'Manuel kayıt' → ``__manuel__``, '(boş)' → ``__bos__``; eşleşme yoksa değer aynen kalır (eski bağlantı)."""
+    if not deger or deger in (BOS_DEGER, MANUEL_DEGER):
         return deger
-    return next((s['deger'] for s in secenekler if s['deger'].casefold() == deger.casefold()), deger)
+    bulunan = next((s['deger'] for s in secenekler if s['deger'].casefold() == deger.casefold()), None)
+    if bulunan:
+        return bulunan
+    return kb.kanonik(deger, harita or kb.baslik_haritasi())
 
 
 _TR_ASCII = str.maketrans('çğıöşüÇĞİÖŞÜâîû', 'cgiosuCGIOSUaiu')
@@ -227,6 +214,8 @@ def dosya_parcasi(deger):
     """Dosya adına girecek güvenli parça (ör. 'S.ARK' → 's-ark', '30gün' → '30gun', '(boş)' → 'bos')."""
     if deger == BOS_DEGER:
         return 'bos'
+    if deger == MANUEL_DEGER:
+        return 'manuel'
     parca = re.sub(r'[^a-z0-9]+', '-', str(deger or '').translate(_TR_ASCII).lower()).strip('-')[:40].strip('-')
     return parca or 'kategori'
 
@@ -247,7 +236,11 @@ def personel_ozeti(conn, izinli_projeler, gizli_sql, filtre):
     projeler = [f['proje']] if f.get('proje') else list(izinli_projeler)
     grup, sutun = f.get('grup', 'personel'), f.get('sutun', 'kategori')
     kategori = f.get('kategori') or ''
-    hucre = {}
+    harita = kb.baslik_haritasi(conn)
+    kat_sutun = sutun == 'kategori'
+    # 2.5.1 (H): katalogda olmayan ham değerle gelen (eski) süzgeçte sütun o ham yazımla adlanır (eskisi gibi).
+    ham_suzgec = bool(kategori) and kategori not in (BOS_DEGER, MANUEL_DEGER) and not harita.katalog_adi(kategori)
+    hucre, yazimlar = {}, {}
     if projeler:
         kosul = ['silindi=0', 'proje IN (%s)' % ','.join('?' * len(projeler))]; par = list(projeler)
         if gizli_sql and gizli_sql[0]:
@@ -260,15 +253,23 @@ def personel_ozeti(conn, izinli_projeler, gizli_sql, filtre):
             kosul.append('tarih >= ?'); par.append(f['tarih1'])
         if f.get('tarih2'):
             kosul.append('tarih <= ?'); par.append(f['tarih2'] + ' 23:59:59')
-        if kategori == BOS_DEGER:
-            kosul.append(kirp_sql('kategori') + "=''")
-        elif kategori:
-            # Kayıtlar süzgeciyle aynı: baş/son kırpılır (KIRP), harf duyarsız (UNICODE_NOCASE = casefold) eşleşir.
-            kosul.append(kirp_sql('kategori') + " COLLATE UNICODE_NOCASE=?"); par.append(kategori)
-        sql = ('SELECT %s g,%s s,COUNT(*) n,COALESCE(SUM(kt=1),0) o FROM kayitlar WHERE %s GROUP BY 1,2'
-               % (_GRUP_KOLON[grup], _SUTUN_KOLON[sutun], ' AND '.join(kosul)))
+        if kategori:
+            # Kayıtlar süzgeciyle aynı kural (kategori_baslik.filtre_sql): başlık, '__manuel__', '__bos__' ya da eski ham değer.
+            ks, kp = kb.filtre_sql(kategori, harita)
+            kosul.append(ks); par.extend(kp)
+        sql = ('SELECT %s g,%s s,%s c,COUNT(*) n,COALESCE(SUM(kt=1),0) o FROM kayitlar WHERE %s GROUP BY 1,2,3'
+               % (_GRUP_KOLON[grup], _SUTUN_KOLON[sutun], kirp_sql('kategori_code') if kat_sutun else "''", ' AND '.join(kosul)))
         for r in conn.execute(sql, par):
-            hucre[(r['g'] or '', r['s'] or '')] = (r['n'], r['o'])
+            ham = r['s'] or ''
+            s_ = ham
+            if kat_sutun and not ham_suzgec:
+                b = harita.baslik(ham, r['c'])
+                s_ = '' if b == kb.BOS else b
+            onceki = hucre.get((r['g'] or '', s_), (0, 0))
+            hucre[(r['g'] or '', s_)] = (onceki[0] + r['n'], onceki[1] + r['o'])
+            if kat_sutun and ham:
+                y = yazimlar.setdefault(s_.casefold(), {})
+                y[ham] = y.get(ham, 0) + r['n']
     # Sütun adları: harf duyarsız birleştirilir (Kayıtlar süzgeci de harf duyarsız eşler); katalog adı önceliklidir.
     katalog_adlari = _katalog_sirasi(conn, projeler) if sutun == 'kategori' else []
     ad_haritasi = {a.casefold(): a for a in katalog_adlari}
@@ -278,26 +279,33 @@ def personel_ozeti(conn, izinli_projeler, gizli_sql, filtre):
         if anahtar not in ad_haritasi:
             ad_haritasi[anahtar] = s
         sutun_toplam[ad_haritasi[anahtar]] = sutun_toplam.get(ad_haritasi[anahtar], 0) + n
-    digerleri = [a for a in sutun_toplam if a not in katalog_adlari and a != '']
+    manuel_var = kat_sutun and not ham_suzgec and MANUEL in sutun_toplam
+    digerleri = [a for a in sutun_toplam if a not in katalog_adlari and a != '' and not (manuel_var and a == MANUEL)]
     if sutun == 'kategori':
         digerleri.sort(key=str.casefold)
     else:
         digerleri.sort(key=lambda a: (-sutun_toplam[a], a.casefold()))
-    sira = katalog_adlari + digerleri + ([''] if '' in sutun_toplam else [])
-    katalogda = {a.casefold() for a in katalog_adlari}
-    sutun_bilgi = [dict(ad=a or BOS, deger=a, bos=not a, katalog=a.casefold() in katalogda, renk=PALET[i % len(PALET)] if a else '#94a3b8',
-                        toplam=sutun_toplam.get(a, 0)) for i, a in enumerate(sira)]
+    sira = katalog_adlari + digerleri + ([MANUEL] if manuel_var else []) + ([''] if '' in sutun_toplam else [])
+    katalogda = {a.casefold() for a in katalog_adlari} | ({kb.anahtar(a) for a in harita.sira} if kat_sutun and not ham_suzgec else set())
+
+    def _bilgi(i, a):
+        manuel = manuel_var and a == MANUEL
+        y = sorted(yazimlar.get(a.casefold(), {}).items(), key=lambda x: (-x[1], x[0]))
+        return dict(ad=a or BOS, deger=MANUEL_DEGER if manuel else a, bos=not a, manuel=manuel, katalog=kb.anahtar(a) in katalogda and not manuel,
+                    renk=PALET[i % len(PALET)] if a else '#94a3b8', toplam=sutun_toplam.get(a, 0),
+                    yazimlar=[h for h, _ in y if h != a][:30])
+    sutun_bilgi = [_bilgi(i, a) for i, a in enumerate(sira)]
     kategori_gorunen = ''
     if kategori:
         # 2.3.5: kategori seçiliyken kategori sütunlarında yalnız o kategori kalır (renk tüm listedeki sırasından gelir);
         # kayıt yoksa bile sütun sıfırla gösterilir. Tip sütunlarında yalnız sayılar o kategoriyle sınırlanır.
         hedef = '' if kategori == BOS_DEGER else kategori.casefold()
-        kategori_gorunen = BOS if kategori == BOS_DEGER else ad_haritasi.get(hedef, kategori)
+        kategori_gorunen = kb.deger_adi(kategori) if kategori in (BOS_DEGER, MANUEL_DEGER) else ad_haritasi.get(hedef, kategori)
         if sutun == 'kategori':
             sutun_bilgi = [b for b in sutun_bilgi if b['deger'].casefold() == hedef]
             if not sutun_bilgi:
-                sutun_bilgi = [dict(ad=kategori_gorunen, deger='' if kategori == BOS_DEGER else kategori, bos=kategori == BOS_DEGER, katalog=False,
-                                    renk='#94a3b8' if kategori == BOS_DEGER else PALET[len(katalog_adlari) % len(PALET)], toplam=0)]
+                sutun_bilgi = [dict(ad=kategori_gorunen, deger='' if kategori == BOS_DEGER else kategori, bos=kategori == BOS_DEGER,
+                                    manuel=kategori == MANUEL_DEGER, katalog=False, yazimlar=[], renk='#94a3b8' if kategori == BOS_DEGER else PALET[len(katalog_adlari) % len(PALET)], toplam=0)]
     satirlar = {}
     for (gk, s), (n, o) in hucre.items():
         sat = satirlar.setdefault(gk, dict(personel=gk or BOS, deger=gk, bos=not gk, toplam=0, onayli=0, bekleyen=0,
@@ -417,7 +425,7 @@ def durumlar(ozet, onceki_ozet=None, esik=VARSAYILAN_ESIK, filtre=None):
     satirlar = ozet['satirlar']; n = ozet['kisi_sayisi']; kayit = ozet['kayit_sayisi']
     bilgi = list(ozet['sutun_bilgi'])
     sira = {b['ad']: i for i, b in enumerate(bilgi)}
-    dolu = [b for b in bilgi if not b['bos'] and b['toplam']]
+    dolu = [b for b in bilgi if not b['bos'] and not b.get('manuel') and b['toplam']]
     kiyas = n >= 2
     genel = Fraction(kayit, n) if n else Fraction(0)
     ifade = ESIK_IFADE[esik]
@@ -443,7 +451,7 @@ def durumlar(ozet, onceki_ozet=None, esik=VARSAYILAN_ESIK, filtre=None):
                     '%d / ort. %s · %%%d' % (x['toplam'], sayi_tr(genel), y), 'kisi', (x['toplam'] / genel, -genel, ad_k, -1), yuzde=y))
             for b in bilgi:
                 T = b['toplam']
-                if b['bos'] or T < 2 * n:
+                if b['bos'] or b.get('manuel') or T < 2 * n:
                     continue  # sütun ortalaması 2'nin altında: küçük sütunlar yok sayılır
                 s = x['sutunlar'].get(b['ad'], 0)
                 ort = Fraction(T, n)

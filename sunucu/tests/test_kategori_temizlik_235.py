@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from app import api_anahtarlari as aa, db, katalog, kategori_temizlik as kt, kullanicilar
+from app import api_anahtarlari as aa, db, katalog, kategori_temizlik as kt, kullanicilar, personel_ozeti as po
 from tests.test_web import web, login, csrf  # noqa: F401
 from tests.test_web import sahip_web  # noqa: F401,E402
 
@@ -154,7 +154,8 @@ def test_sayfa_yonetici_icin_gruplari_ve_derin_baglantilari_gosterir(web):
     # Geri yüklenebilir yedek önerilir (Bot sayfasının .sqlite3 yedeği --geri-yukle ile açılmaz)
     assert 'YEDEK_DOGRULANDI' in html and 'kanit-yedek.sh --geri-yukle' in html
     # Kayıtlar derin bağlantısı (o değer, tüm durumlar)
-    assert '/kayitlar?durum=hepsi&amp;kategori=30+G%C3%9CN&amp;silinmemis=1' in html  # Toplam gibi silinmişler hariç
+    # 2.5.1 (H): bağlantı ham yazım süzgeciyle (kategori_yazim) açılır; başlığa çevrilmez, Toplam'la aynı kalır
+    assert '/kayitlar?durum=hepsi&amp;kategori_yazim=30+G%C3%9CN&amp;silinmemis=1' in html  # Toplam gibi silinmişler hariç
     liste = c.get('/kayitlar?durum=hepsi&kategori=30+G%C3%9CN&gorunum=tablo').data.decode()
     assert re.search(r'<p class="sonuc-ozeti"><b>2</b> kayıt', liste)
 
@@ -317,7 +318,12 @@ def test_kayitlar_suzgeci_personel_raporu_ve_katalog_sayilari(web):
     cdb.close()
     B = {'Authorization': 'Bearer ' + anahtar}
     once = c.get('/api/v1/personel-ozet?donem=hepsi', headers=B).get_json()
-    assert {'30 GÜN', 'BTAGSIZ', 'CVPSZ', 'HGS'} <= set(once['sutunlar'])
+    # 2.5.1 (H): katalogda olmayan yazımlar tek 'Manuel kayıt' sütununda; 'CVPSZ' CVPS'in koduna (cvpsz) eşit olduğundan CVPS'te.
+    assert po.MANUEL in once['sutunlar'] and not {'30 GÜN', 'BTAGSIZ', 'CVPSZ', 'HGS'} & set(once['sutunlar'])
+    def ham(deger):  # eski (ham yazımlı) kategori süzgeci hâlâ o yazımı sayar
+        return c.get('/api/v1/personel-ozet', query_string=dict(donem='hepsi', kategori=deger), headers=B).get_json()['kayit_sayisi']
+    n = {d: ham(d) for d in ('30 GÜN', 'BTAGSIZ', 'HGS', 'HG', 'WP kanıt telegrama  eklenmiştir')}
+    assert all(n.values()), n
     kat = c.get('/yonetim/katalog').data.decode()
     assert 'Pasif yapınca bot yeni kanıt için sunmaz; eski kayıtlar etiketini korur' in kat
     assert '/yonetim/katalog/kategori-temizligi' in kat
@@ -335,10 +341,12 @@ def test_kayitlar_suzgeci_personel_raporu_ve_katalog_sayilari(web):
     assert not {'30 GÜN', 'BTAGSIZ', 'CVPSZ', 'HGS', 'HG', 'WP kanıt telegrama  eklenmiştir'} & set(sonra['sutunlar'])
     assert sonra['kayit_sayisi'] == once['kayit_sayisi']
     t0, t1 = once['toplam']['sutunlar'], sonra['toplam']['sutunlar']
-    assert t1['30gün'] == t0['30gün'] + t0['30 GÜN']
-    assert t1['btagsz'] == t0['btagsz'] + t0['BTAGSIZ']
-    assert t1['CVPS'] == t0['CVPS'] + t0['CVPSZ']
-    assert t1['(boş)'] == t0['(boş)'] + t0['WP kanıt telegrama  eklenmiştir']
+    assert t1['30gün'] == t0['30gün'] + n['30 GÜN']
+    assert t1['btagsz'] == t0['btagsz'] + n['BTAGSIZ']
+    assert t1['CVPS'] == t0['CVPS']  # 2.5.1 (H): CVPSZ zaten CVPS başlığındaydı
+    assert t1['HGST'] == t0['HGST'] + n['HGS'] + n['HG']
+    assert t1['(boş)'] == t0['(boş)'] + n['WP kanıt telegrama  eklenmiştir']
+    assert t1[po.MANUEL] == t0[po.MANUEL] - sum(n.values())
     # Kayıtlar süzgeci (tüm durumlar = silinmişler dahil) birleşmiş değeri görür
     g2 = grup_haritasi(a)
     liste = c.get('/kayitlar?durum=hepsi&kategori=30g%C3%BCn&gorunum=tablo').data.decode()

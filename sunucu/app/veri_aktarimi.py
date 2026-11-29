@@ -112,6 +112,12 @@ KAYIT_SUTUNLARI = (
     ('surum', 'int', 'Düzenleme sayacı: kayıt her değiştiğinde 1 artar (yorum eklemek artırmaz).'),
     ('aktarim_zamani', 'zaman', 'Bu paketin oluşturulduğu an.'),
 )
+# 2.5.1 (H): kayitlar.csv / kayitlar.jsonl'nin SON sütunu. SQL dökümüne (kp_kayitlar) konmaz: döküm "CREATE TABLE IF NOT EXISTS" +
+# sütun adlı INSERT kullanır; eski paketle kurulmuş hedef tabloda bu sütun olmadığından artımlı paket yüklenirken hata verirdi.
+KAYIT_DOSYA_SUTUNLARI = KAYIT_SUTUNLARI + (
+    ('kategori_basligi', 'metin', "Panelde gösterilen kategori başlığı: katalog kategorisinin adı (yazım farkı olsa da) ya da katalogda "
+                                  "olmayan yazımlarda 'Manuel kayıt'; kategorisizse boş. Yalnız CSV/JSONL'de (SQL dökümünde yok)."),
+)
 YORUM_SUTUNLARI = (
     ('id', 'id', 'Yorum numarası. Kalıcıdır; yorumlar silinmez ve değiştirilmez (yalnız eklenir).'),
     ('kayit_id', 'int', 'Yorumun ait olduğu kayıt (kayitlar.csv → id).'),
@@ -564,6 +570,8 @@ class _Katalog:
         for r in conn.execute('SELECT code,label,mode,aktif FROM kategoriler ORDER BY code' if 'aktif' in kat_sutun else
                               'SELECT code,label,mode,1 aktif FROM kategoriler ORDER BY code'):
             self.kategoriler[r['code']] = r
+        from . import kategori_baslik
+        self.baslik = kategori_baslik.harita_kur(self.kategoriler.values())
         self.kategori_projeleri, self.sorular = {}, {}
         if 'proje_kategorileri' in tablolar:
             for r in conn.execute('SELECT proje_code,kategori_code FROM proje_kategorileri WHERE aktif=1 ORDER BY sort_order,proje_code'):
@@ -597,7 +605,10 @@ def _kayit_satiri(r, katalog, yorum_sayilari, plan, bolge, an):
         'silme_zamani': zaman_normal(r['silme_zamani']), 'ilk_gorulme': zaman_normal(r['ilk_gorulme']), 'guncelleme': guncelleme,
         'guncelleme_iso': _iso(guncelleme, bolge), 'surum': int(r['surum'] or 1), 'aktarim_zamani': an,
     }
-    return {k: _temiz(d[k]) for k, _, _ in KAYIT_SUTUNLARI}
+    from . import kategori_baslik
+    b = katalog.baslik.baslik(r['kategori'], r['kategori_code'])
+    d['kategori_basligi'] = None if b == kategori_baslik.BOS else b
+    return {k: _temiz(d[k]) for k, _, _ in KAYIT_DOSYA_SUTUNLARI}
 
 
 def _yorum_satiri(r):
@@ -873,7 +884,7 @@ def _readme(ad, an, f, sayilar, imlec, dosyalar, bolge, surum):
              'botun ham Telegram iletileri ve Telegram sohbet/mesaj numaraları, panel ayarları, işlem geçmişi ve bildirimler hiçbir dosyaya '
              'yazılmaz. Telegram kişileri için not/engelleme sebebi gibi açıklamalar da yoktur.\n')
     b.append('## Alan sözlüğü\n')
-    for baslik, sutunlar in (('kayitlar.csv / kayitlar.jsonl / kp_kayitlar', KAYIT_SUTUNLARI), ('yorumlar.csv / yorumlar.jsonl / kp_yorumlar', YORUM_SUTUNLARI),
+    for baslik, sutunlar in (('kayitlar.csv / kayitlar.jsonl / kp_kayitlar (kategori_basligi yalnız CSV/JSONL)', KAYIT_DOSYA_SUTUNLARI), ('yorumlar.csv / yorumlar.jsonl / kp_yorumlar', YORUM_SUTUNLARI),
                              ('projeler.csv / kp_projeler', PROJE_SUTUNLARI), ('kategoriler.csv / kp_kategoriler', KATEGORI_SUTUNLARI),
                              ('kisiler.csv / kp_kisiler', KISI_SUTUNLARI), ('kp_aktarim (yalnız SQL)', AKTARIM_SUTUNLARI)):
         b.append('### %s\n' % baslik)
@@ -971,7 +982,7 @@ def aktar(ayar, f, *, cozucu=None, ilerleme=None, simdi=None, surum=None):
                 z = _ZipYazici(zf)
                 adim('Kayıtlar yazılıyor (%d)' % n_kayit)
                 sayilar['kayit'] = z.jsonl('kayitlar.jsonl', kayitlar())
-                z.csv('kayitlar.csv', KAYIT_SUTUNLARI, kayitlar())
+                z.csv('kayitlar.csv', KAYIT_DOSYA_SUTUNLARI, kayitlar())
                 adim('Yorumlar yazılıyor')
                 sayilar['yorum'] = z.jsonl('yorumlar.jsonl', yorumlar())
                 z.csv('yorumlar.csv', YORUM_SUTUNLARI, yorumlar())
