@@ -697,5 +697,6 @@ def test_cli_admin_ekle_varsayilani_zorunlu(tmp_path):
     assert r.returncode == 0, r.stderr
     assert kullanicilar.bul(config, 'cli.hayir')['iki_adim_zorunlu'] == 0
     yardim = _cli(tmp_path, 'admin-ekle', '--help')
-    assert '--iki-adim' in yardim.stdout and 'varsayılanı evet' in yardim.stdout
+    duz = ' '.join(yardim.stdout.split())  # argparse yardım metnini satırlara böler
+    assert '--iki-adim' in duz and 'varsayılanı evet' in duz
 
