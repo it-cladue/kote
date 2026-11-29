@@ -64,27 +64,42 @@ _ALBUM_SANIYE = 120
 _YANIT_KOMUTU = re.compile(r"^/yan[iı]t(?:@\w+)?\s+#?(\d{1,12})\s+(.+)$", re.S | re.I)
 _DUZELT_ALANLARI = ("personel", "uye_id", "ana_uye_id", "lead_id", "tip")
 # Telegram komut menüsü (setMyCommands); her başlangıçta yeniden yazılması zararsızdır.
+# 2.5.3: personel menüsü yalın beş komuttur; açıklamalarda sözdizimi yok. /gyazo menüden çıktı.
 KOMUT_MENUSU = [
-    {"command": "start", "description": "Başla / yarım kalan işleme dön"},
-    {"command": "son", "description": "Son 10 kaydım ve durumları"},
-    {"command": "yanit", "description": "Soruya yanıt: /yanit 1203 metin"},
-    {"command": "gyazo", "description": "Gyazo bağlantısını aç/kapat"},
-    {"command": "iptal", "description": "Mevcut işlemi iptal et"},
-    {"command": "yardim", "description": "Kısa kullanım rehberi"},
+    {"command": "start", "description": "Başla"},
+    {"command": "son", "description": "Kayıtlarım"},
+    {"command": "yanit", "description": "Soruları yanıtla"},
+    {"command": "iptal", "description": "İptal"},
+    {"command": "yardim", "description": "Yardım"},
 ]
 YARDIM_METNI = (
     "<b>KANIT BOTU — KISA REHBER</b>\n"
-    "1) Fotoğrafı gönderin (en çok 2 görsel; albüm olarak da gönderebilirsiniz) ya da Lead ID yazın.\n"
-    "2) Projeyi ve kategoriyi seçin. Daha önce kayıt girdiyseniz <b>⚡ Son kullanılan</b> düğmesi ikisini tek dokunuşla seçer.\n"
-    "3) Bilgileri yazın ve <b>SON KONTROL</b> ekranında <b>Onayla</b>'ya basın. Kayıt numaranız hemen gelir.\n"
-    "Kanıtınız onaylanınca ya da silinince size buradan haber verilir.\n\n"
-    "<b>Komutlar</b>\n"
-    "/son — son 10 kaydınız (⏳ bekliyor / ✅ onaylı / ❌ silindi); onay bekleyen kaydın bilgilerini düzeltebilirsiniz\n"
-    "/yanit 1203 metin — takım liderinin sorusuna yanıt (soru mesajına Reply ile de yanıtlayabilirsiniz)\n"
-    "/gyazo — görseli ayrıca Gyazo bağlantısına dönüştürmeyi aç/kapat (varsayılan: yalnız sunucu)\n"
-    "/iptal — yarım kalan işlemi iptal eder\n"
-    "/kimim — Telegram ID'nizi ve varsa gönderim kısıtlarınızı gösterir"
+    "1) Fotoğrafı gönderin ya da Lead ID yazın; projeyi ve kategoriyi seçin, bilgileri yazıp <b>Onayla</b>'ya basın. "
+    "Kayıt numaranız hemen gelir.\n"
+    "2) Kanıtınız onaylanınca ya da silinince size buradan haber verilir.\n"
+    "3) Takım lideri bir kaydınızı sorarsa mesajdaki <b>Yanıtla</b> düğmesine basın; açık sorularınızı /yanit ile de görürsünüz.\n\n"
+    "/start — başla ya da yarım kalan işleme dön\n"
+    "/son — son kayıtlarım\n"
+    "/yanit — soruları yanıtla\n"
+    "/iptal — işlemi iptal et\n"
+    "/yardim — bu rehber"
 )
+# 2.5.3: /yanit listesinde en çok bu kadar açık soru gösterilir; düğmedeki soru özeti bu uzunlukta kesilir.
+_YANIT_LISTE_SINIRI = 10
+_YANIT_OZET_SINIRI = 28
+# 2.5.3: yanıt istemi bu süreden eskiyse yazılan metin sorulmadan yanıt sayılmaz; görsel yeni kayıt başlatır.
+_YANIT_ADIM_SANIYE = 15 * 60
+# 2.5.3: yanıttan sonra bu süre içinde yazılan (Lead ID'ye benzemeyen) metin için "yanıta ekleyeyim mi?" sorulur.
+_YANIT_EK_SANIYE = 3 * 60
+_YANIT_ADIMLARI = ("yanit_yaz", "yanit_onay")
+_YANIT_OTURUM_ALANLARI = ("yanit_onceki_adim", "yanit_soru_id", "yanit_yeni_oturum", "yanit_zaman", "yanit_kayit_id",
+                          "yanit_bekleyen_metin", "yanit_bekleyen_mesaj_id", "yanit_onay_tur")
+
+
+def _lead_gibi(text: str) -> bool:
+    """Boşluksuz ve rakam içeren kısa metin Lead ID sayılır (ek yanıt sorusu sorulmaz)."""
+    t = str(text or "").strip()
+    return bool(re.fullmatch(r"\S{3,60}", t)) and any(ch.isdigit() for ch in t)
 
 
 def _env_int(name: str, default: int, lo: int, hi: int) -> int:
@@ -1348,7 +1363,7 @@ class KanitBot:
                     button["style"] = "primary"
                 elif data in {"confirm", "lead:ok", "dup:evet", "duzelt:kaydet"}:
                     button["style"] = "success"
-                elif data in {"cancel", "lead:exit", "cancel:start", "yarim:yeni", "dup:vazgec", "duzelt:iptal"}:
+                elif data in {"cancel", "lead:exit", "cancel:start", "yarim:yeni", "dup:vazgec", "duzelt:iptal", "yanit:vazgec"}:
                     button["style"] = "danger"
                 # Other buttons deliberately omit style and use Telegram defaults.
                 out.append(button)
@@ -1889,8 +1904,7 @@ class KanitBot:
             self._save_session(conn, uid, session)
             self._show(conn, uid, session, chat_id, self._screen(session), self._storage_keyboard())
             return
-        if os.environ.get("GYAZO_TOKEN", "").strip() and bot_bildirim.gyazo_tercihi(conn, uid):
-            self._gyazo_kuyruga(conn, uid, chat_id, session)
+        # 2.5.3: kişisel /gyazo tercihi artık uygulanmaz; görsel sunucuda saklanır (Gyazo yalnız BOT_GYAZO_SOR=1 ile sorulur).
         self._save_session(conn, uid, session)
         self._proje_adimina_gec(conn, uid, session, chat_id, "<b>Görsel alındı.</b>\n\n")
 
@@ -2194,19 +2208,230 @@ class KanitBot:
         return True, f"✏️ #{kid} güncellendi, teşekkürler."
 
     # ---- 2.4.0: ekleyenin soruya Telegram yanıtı ----------------------------------------
-    def _yanit_kaydet(self, conn, chat_id: str, user: dict, question_row, text: str) -> None:
+    def _yanit_kaydet(self, conn, chat_id: str, user: dict, question_row, text: str,
+                      onceki_ui: Optional[int] = None) -> bool:
         from . import discussion
         kid = int(question_row["kayit_id"])
         if not question_row["yorum_id"]:
             self._say(chat_id, "Bu soru panelde bulunamadı; yanıt kaydedilmedi.")
-            return
+            return False
         ad = str(user.get("first_name") or user.get("username") or user.get("id"))
         try:
             discussion.telegram_yanit(conn, int(question_row["yorum_id"]), ad, text)
         except ValueError as exc:
             self._say(chat_id, f"Yanıt kaydedilemedi: {_h(exc)}")
+            return False
+        onay = (f"✅ Yanıtınız #{kid} kaydına eklendi ve takım liderine iletildi.\n"
+                "Eklemek istediğiniz olursa soru mesajına Reply verin.")
+        if onceki_ui:
+            self._terminal(conn, chat_id, onceki_ui, onay)
+        else:
+            self._say(chat_id, onay)
+        return True
+
+    # ---- 2.5.3: etkileşimli /yanit (açık soru listesi, seçilen soruya yanıt adımı) ------------------
+    @staticmethod
+    def _soru_dugmesi(row: dict) -> str:
+        """'#1203 OF/HGST · <soru özeti> (Ayşe)' — Telegram düğmesinde düz metin. Telefonda düğme ~40 karakter
+        gösterir; yer soruları ayırt eden özete verilir, sorandan yalnız ilk ad kalır (istemde tam adı görünür)."""
+        ozet = " ".join(str(row.get("metin") or "").split())
+        if len(ozet) > _YANIT_OZET_SINIRI:
+            kesik = ozet[:_YANIT_OZET_SINIRI]
+            ozet = (kesik.rsplit(" ", 1)[0] if " " in kesik else kesik).rstrip(" .,;:") + "…"
+        pk = "/".join(x for x in (str(row.get(k) or "").strip() for k in ("proje", "kategori")) if x)
+        bas = f"#{int(row['kayit_id'])}" + (f" {pk}" if pk else "")
+        soran = (str(row.get("soran") or "").split() or [""])[0][:16]
+        return " · ".join(x for x in (bas, ozet) if x) + (f" ({soran})" if soran else "")
+
+    def _acik_soru_listesi(self, conn, chat_id: str, uid: str, bos_mesaj: bool = True) -> int:
+        """Kişinin açık sorularını (en yeni en üstte, en çok 10) düğme olarak gösterir; dönüş toplam açık soru."""
+        rows, toplam = bot_bildirim.acik_sorular(conn, chat_id, uid, self.bot_id, _YANIT_LISTE_SINIRI)
+        if not rows:
+            if bos_mesaj:
+                self._say(chat_id, "Size yöneltilmiş açık soru yok.")
+            return 0
+        lines = ["<b>AÇIK SORULARINIZ</b>", "Yanıtlamak istediğiniz soruyu seçin."]
+        if toplam > len(rows):
+            lines.append(f"Toplam {toplam} açık soru var; en yeni {len(rows)} tanesi gösteriliyor.")
+        keyboard = [[self._button(self._soru_dugmesi(row), f"yanit:{int(row['yorum_id'])}")] for row in rows]
+        self._say(chat_id, "\n".join(lines), keyboard)
+        return toplam
+
+    def _yanit_istemi(self, row: dict) -> str:
+        kid = int(row["kayit_id"])
+        bilgi = [f"Proje: {_h(row.get('proje') or '-')}", f"Kategori: {_h(row.get('kategori') or '-')}"]
+        for alan, etiket in (("uye_id", "Üye"), ("ana_uye_id", "Ana üye"), ("lead_id", "Lead")):
+            if row.get(alan):
+                bilgi.append(f"{etiket}: {_h(row.get(alan))}")
+                break
+        zaman = str(row.get("zaman") or "")
+        ne_zaman = (bot_bildirim.tarih_kisa(zaman) + (" " + zaman[11:16] if len(zaman) >= 16 else "")).strip()
+        metin = str(row.get("metin") or "")
+        if len(metin) > 3000:
+            metin = metin[:3000] + "…"
+        return (f"<b>❓ #{kid} — SORU</b>\n" + " · ".join(bilgi) + "\n"
+                f"Soran: {_h(row.get('soran') or '-')}" + (f" · {_h(ne_zaman)}" if ne_zaman else "") + "\n\n"
+                f"{_h(metin)}\n\n<b>Yanıtınızı yazın.</b>")
+
+    def _yanit_keyboard(self) -> list:
+        return [[self._button("Vazgeç", "yanit:vazgec")]]
+
+    def _yanit_reddi(self, conn, chat_id: str, uid: str, yorum_id: int) -> str:
+        if yorum_id and bot_bildirim.soru_kisinin_mi(conn, chat_id, uid, yorum_id):
+            return "Bu soru zaten yanıtlanmış ya da artık açık değil."
+        return "Bu soru size yöneltilmemiş; yanıt kaydedilmez."
+
+    def _yanit_baslat(self, conn, uid: str, chat_id: str, session: Optional[dict], yorum_id: int) -> None:
+        """Seçilen açık soru için yanıt adımı. Yarım kanıt akışı oturumda olduğu gibi kalır; önceki adım saklanır."""
+        row = bot_bildirim.acik_soru(conn, chat_id, uid, self.bot_id, yorum_id)
+        if not row:
+            mesaj = self._yanit_reddi(conn, chat_id, uid, yorum_id)
+            if session and session.get("step") == "yanit_yaz":
+                self._resume_ui(conn, uid, session, chat_id, mesaj)
+            else:
+                self._say(chat_id, mesaj)
+            if mesaj.startswith("Bu soru zaten"):
+                self._acik_soru_listesi(conn, chat_id, uid)
             return
-        self._say(chat_id, f"✅ Yanıtınız #{kid} kaydına eklendi ve takım liderine iletildi.")
+        session = self._yanit_oturumu(session, chat_id)
+        for alan in ("yanit_bekleyen_metin", "yanit_bekleyen_mesaj_id", "yanit_onay_tur"):
+            session.pop(alan, None)
+        session["step"] = "yanit_yaz"
+        session["yanit_soru_id"] = int(yorum_id)
+        session["yanit_kayit_id"] = int(row["kayit_id"])
+        session["yanit_zaman"] = time.time()
+        self._save_session(conn, uid, session)
+        self._show(conn, uid, session, chat_id, self._yanit_istemi(row), self._yanit_keyboard())
+
+    @staticmethod
+    def _yanit_oturumu(session: Optional[dict], chat_id: str) -> dict:
+        """Yanıt adımına girerken önceki adımı saklar (zaten yanıt adımındaysa saklanan korunur)."""
+        if session is None:
+            return {"chat_id": str(chat_id), "yanit_yeni_oturum": 1, "yanit_onceki_adim": "idle"}
+        if session.get("step") not in _YANIT_ADIMLARI:
+            session["yanit_onceki_adim"] = session.get("step") or "idle"
+        return session
+
+    def _yanit_bitir(self, conn, uid: str, session: dict) -> tuple[str, Optional[int]]:
+        """Yanıt adımını kapatır; önceki adım geri gelir. Dönüş: (önceki adım, idle ise değiştirilecek istem mesajı)."""
+        onceki = session.get("yanit_onceki_adim") or "idle"
+        yeni = session.get("yanit_yeni_oturum")
+        for alan in _YANIT_OTURUM_ALANLARI:
+            session.pop(alan, None)
+        if onceki != "idle":
+            session["step"] = onceki
+            self._save_session(conn, uid, session)
+            return onceki, None
+        ui = session.pop("ui_message_id", None)
+        if yeni:
+            self._delete_session(conn, uid)
+        else:
+            session["step"] = "idle"
+            session.pop("ui_pending_key", None)
+            self._save_session(conn, uid, session)
+        return "idle", int(ui) if ui else None
+
+    def _yanit_kapat(self, conn, uid: str, chat_id: str, session: dict, mesaj: str, liste: bool = False) -> None:
+        """Vazgeç, /iptal ya da kapanmış soru: yanıt kaydetmeden önceki adıma döner."""
+        onceki, ui = self._yanit_bitir(conn, uid, session)
+        if onceki == "idle":
+            self._terminal(conn, chat_id, ui, mesaj)
+            if liste:
+                self._acik_soru_listesi(conn, chat_id, uid)
+            return
+        if liste:
+            self._say(chat_id, mesaj)
+            self._acik_soru_listesi(conn, chat_id, uid, bos_mesaj=False)
+            self._resume_ui(conn, uid, session, chat_id, "Kaldığınız işleme dönüyorsunuz.")
+            return
+        self._resume_ui(conn, uid, session, chat_id, mesaj + " Kaldığınız işleme dönüyorsunuz.")
+
+    @staticmethod
+    def _yanit_bayat(session: dict) -> bool:
+        return time.time() - float(session.get("yanit_zaman") or 0) > _YANIT_ADIM_SANIYE
+
+    def _yanit_metni(self, conn, chat_id: str, user: dict, session: dict, text: str, message_id: int) -> None:
+        """Yanıt adımında yazılan metin seçilen sorunun yanıtıdır (panelde 2.4.0 yoluyla görünür)."""
+        uid = str(user["id"])
+        yorum_id = int(session.get("yanit_soru_id") or 0)
+        row = bot_bildirim.acik_soru(conn, chat_id, uid, self.bot_id, yorum_id) if yorum_id else None
+        if not row:
+            mesaj = self._yanit_reddi(conn, chat_id, uid, yorum_id) + " Yanıtınız kaydedilmedi."
+            self._yanit_kapat(conn, uid, chat_id, session, mesaj, liste=True)
+            return
+        if self._yanit_bayat(session):
+            # Unutulmuş istem: metin (ör. yeni kaydın Lead ID'si) sorulmadan yanıt olarak liderine gitmez.
+            self._yanit_onaya_al(conn, uid, chat_id, session, yorum_id, int(row["kayit_id"]), text, message_id, "gecikme")
+            return
+        self._yanit_kaydet_ve_kapat(conn, chat_id, user, session, row, text)
+
+    def _yanit_kaydet_ve_kapat(self, conn, chat_id: str, user: dict, session: dict, row, text: str) -> bool:
+        """Yanıt adımındaki soruya yanıtı kaydeder, adımı kapatır, kalan açık soruları ve önceki işi gösterir."""
+        uid = str(user["id"])
+        onceki = session.get("yanit_onceki_adim") or "idle"
+        ui = session.get("ui_message_id") if onceki == "idle" else None
+        if not self._yanit_kaydet(conn, chat_id, user, row, text, onceki_ui=int(ui) if ui else None):
+            return False  # adım açık kalır; kişi metni düzeltip yeniden yazabilir
+        onceki, _ = self._yanit_bitir(conn, uid, session)
+        self._acik_soru_listesi(conn, chat_id, uid, bos_mesaj=False)
+        if onceki != "idle":
+            self._resume_ui(conn, uid, session, chat_id, "Kaldığınız işleme dönüyorsunuz.")
+        return True
+
+    def _uyumlu_yanit(self, conn, chat_id: str, user: dict, session: Optional[dict], row, text: str) -> None:
+        """'/yanit N metin' ve Reply: yanıt adımı aynı soru için açıksa o da kapanır (sonraki metin boşa gitmez)."""
+        if (session and session.get("step") in _YANIT_ADIMLARI and row["yorum_id"]
+                and int(session.get("yanit_soru_id") or 0) == int(row["yorum_id"])):
+            self._yanit_kaydet_ve_kapat(conn, chat_id, user, session, row, text)
+            return
+        self._yanit_kaydet(conn, chat_id, user, row, text)
+
+    def _yanit_onay_istemi(self, session: dict) -> str:
+        kid = int(session.get("yanit_kayit_id") or 0)
+        metin = str(session.get("yanit_bekleyen_metin") or "")
+        if session.get("yanit_onay_tur") == "ek":
+            soru = f"<b>Bu metni #{kid} sorusuna verdiğiniz yanıta ekleyeyim mi?</b>"
+        else:
+            soru = (f"Yanıt isteminin üzerinden uzun süre geçti.\n"
+                    f"<b>Bu metni #{kid} sorusuna yanıt olarak göndereyim mi?</b>")
+        return f"{soru}\n\n<code>{_h(metin[:500])}</code>" + ("…" if len(metin) > 500 else "")
+
+    def _yanit_onay_keyboard(self, session: dict) -> list:
+        evet = "Ekle" if session.get("yanit_onay_tur") == "ek" else "Gönder"
+        return [[self._button(evet, "yanit:ekle"), self._button("Hayır, yanıt değil", "yanit:hayir")]]
+
+    def _yanit_onaya_al(self, conn, uid: str, chat_id: str, session: Optional[dict], yorum_id: int, kayit_id: int,
+                        text: str, message_id: int, tur: str) -> None:
+        """Belirsiz metin: yanıta mı (Ekle/Gönder) yoksa normal işleme mi (Hayır) gideceğini kişi seçer."""
+        session = self._yanit_oturumu(session, chat_id)
+        session.update({"step": "yanit_onay", "yanit_soru_id": int(yorum_id), "yanit_kayit_id": int(kayit_id),
+                        "yanit_bekleyen_metin": str(text)[:3000], "yanit_bekleyen_mesaj_id": int(message_id),
+                        "yanit_onay_tur": tur})
+        self._save_session(conn, uid, session)
+        self._show(conn, uid, session, chat_id, self._yanit_onay_istemi(session), self._yanit_onay_keyboard(session))
+
+    def _yanit_onay_secimi(self, conn, chat_id: str, user: dict, session: dict, ekle: bool) -> None:
+        uid = str(user["id"])
+        yorum_id = int(session.get("yanit_soru_id") or 0)
+        text = str(session.get("yanit_bekleyen_metin") or "")
+        mid = int(session.get("yanit_bekleyen_mesaj_id") or 0)
+        if ekle:
+            if session.get("yanit_onay_tur") == "ek":
+                row = bot_bildirim.kisinin_sorusu(conn, chat_id, uid, yorum_id)
+            else:
+                row = bot_bildirim.acik_soru(conn, chat_id, uid, self.bot_id, yorum_id)
+            if not row:
+                mesaj = self._yanit_reddi(conn, chat_id, uid, yorum_id) + " Metin kaydedilmedi."
+                self._yanit_kapat(conn, uid, chat_id, session, mesaj, liste=True)
+                return
+            self._yanit_kaydet_ve_kapat(conn, chat_id, user, session, row, text)
+            return
+        yeni = bool(session.get("yanit_yeni_oturum"))
+        onceki, ui = self._yanit_bitir(conn, uid, session)
+        if onceki == "idle":
+            self._terminal(conn, chat_id, ui, "Metin yanıt olarak kaydedilmedi.")
+        # Metin, yanıt adımı hiç açılmamış gibi işlenir (Lead ID, alan değeri ya da yarım işlem ekranı).
+        self._serbest_metin(conn, chat_id, uid, None if (yeni and onceki == "idle") else session, text, mid, ek_sor=False)
 
     def _ikinci_oturum(self, session: dict) -> dict:
         """Albümün 2. görseli için _final_path/_prepare_final_file'a verilecek görünüm."""
@@ -2532,6 +2757,18 @@ class KanitBot:
 
     def _resume_ui(self,conn,uid,session,chat_id,note='',fresh=True):
         """Durumu değiştirmeden doğru düğmeleri görünür son mesaj olarak yeniler."""
+        if session.get('step') == 'yanit_onay':
+            self._show(conn, uid, session, chat_id, (note + '\n\n' if note else '') + self._yanit_onay_istemi(session),
+                       self._yanit_onay_keyboard(session))
+            return
+        if session.get('step') == 'yanit_yaz':
+            # 2.5.3: yanıt adımı (kanıt akışı oturumda bekler); soru kapanmışsa önceki adıma dönülür.
+            row = bot_bildirim.acik_soru(conn, chat_id, uid, self.bot_id, int(session.get('yanit_soru_id') or 0))
+            if not row:
+                self._yanit_kapat(conn, uid, chat_id, session, (note + ' ' if note else '') + 'Bu soru artık açık değil.', liste=True)
+                return
+            self._show(conn, uid, session, chat_id, (note + '\n\n' if note else '') + self._yanit_istemi(row), self._yanit_keyboard())
+            return
         if self._panel_kategorisinde(conn, session):
             # 2.5.1: güncellemeden önce SMS seçilmiş açık / yarım oturum özete değil kategori adımına döner.
             self._panel_kategorisinden_don(conn, uid, session, chat_id)
@@ -2593,6 +2830,23 @@ class KanitBot:
                 self._resume_ui(conn, uid, session, chat_id, "Önce yarım kalan işlemi bitirin ya da /iptal yazın.")
                 return
             self._duzelt_baslat(conn, uid, chat_id, int(data.split(":", 1)[1]), session)
+            return
+        if re.fullmatch(r"yanit:\d{1,12}", data):
+            # 2.5.3: /yanit listesindeki ya da gelen sorudaki "Yanıtla" düğmesi; yarım akışı bozmaz.
+            self._yanit_baslat(conn, uid, chat_id, session, int(data.split(":", 1)[1]))
+            return
+        if data in ("yanit:ekle", "yanit:hayir"):
+            if session and session.get("step") == "yanit_onay":
+                self._yanit_onay_secimi(conn, chat_id, user, session, data == "yanit:ekle")
+            elif session and session.get("step") not in (None, "idle"):
+                self._resume_ui(conn, uid, session, chat_id)
+            return
+        if data == "yanit:vazgec":
+            if session and session.get("step") in _YANIT_ADIMLARI:
+                self._yanit_kapat(conn, uid, chat_id, session,
+                                  "Yanıt verilmedi; soru açık duruyor. /yanit ile istediğiniz zaman yanıtlayabilirsiniz.")
+            elif session and session.get("step") not in (None, "idle"):
+                self._resume_ui(conn, uid, session, chat_id)
             return
         if not session:
             self._say(chat_id,"Bu işlem tamamlanmış veya iptal edilmiş. Yeni görsel ya da Lead ID gönderebilirsiniz.");return
@@ -2957,6 +3211,10 @@ class KanitBot:
                 else:
                     self._say(chat_id, "Başlamak için görsel gönderin veya Lead ID yazın. /iptal ile mevcut akışı iptal edebilirsiniz.")
                 return
+            if command == "/iptal" and session and session.get("step") in _YANIT_ADIMLARI:
+                # 2.5.3: yanıt adımı kapanır; yarım kalan kanıt akışı (varsa) kaldığı adımdan sürer.
+                self._yanit_kapat(conn, uid, chat_id, session, "Yanıt iptal edildi; soru açık duruyor.")
+                return
             if command == "/iptal":
                 self._cancel_conversion(conn, session)
                 self._remove_pending(session)
@@ -2971,36 +3229,60 @@ class KanitBot:
                 self._son_kayitlar(conn, chat_id, uid)
                 return
             if command == "/gyazo":
-                if bot_bildirim.gyazo_sor():
-                    self._say(chat_id, "Bu kurulumda saklama yöntemi her görselde soruluyor; ayrıca bir tercih gerekmez.")
-                    return
-                yeni = not bot_bildirim.gyazo_tercihi(conn, uid)
-                if yeni and not os.environ.get("GYAZO_TOKEN", "").strip():
-                    self._say(chat_id, "Gyazo bu kurulumda yapılandırılmamış; görselleriniz sunucuda saklanmaya devam eder.")
-                    return
-                bot_bildirim.gyazo_tercihi_yaz(conn, uid, yeni)
-                if yeni:
-                    self._say(chat_id, "Gyazo <b>açık</b>: yeni görselleriniz sunucuda saklanır ve ayrıca Gyazo bağlantısına dönüştürülür "
-                                       "(bağlantıyı bilen görebilir). Kapatmak için yeniden /gyazo yazın.")
-                else:
-                    self._say(chat_id, "Gyazo <b>kapalı</b>: görselleriniz yalnız sunucuda saklanır.")
+                # 2.5.3: kişisel Gyazo tercihi kalktı (menüde de yok); Gyazo yalnız kurulum ayarıdır.
+                self._say(chat_id, "Görselleriniz sunucuda saklanır; bu ayar artık kişiye özel değil.")
                 return
             if command.split("@", 1)[0] == "/yanit":
                 match = _YANIT_KOMUTU.match(text)
                 if not match:
-                    self._say(chat_id, "Kullanım: <code>/yanit 1203 yanıtınız</code> (soru mesajına Reply ile de yanıtlayabilirsiniz).")
+                    # 2.5.3: argümansız /yanit açık soruları düğme olarak listeler.
+                    self._acik_soru_listesi(conn, chat_id, uid)
                     return
+                # Uyumluluk: "/yanit 1203 metin" (menüde ve yardımda gösterilmez).
                 row = bot_bildirim.son_soru(conn, chat_id, int(match.group(1)))
                 if not row:
                     self._say(chat_id, f"#{int(match.group(1))} için size yöneltilmiş bir soru bulunamadı.")
                     return
-                self._yanit_kaydet(conn, chat_id, user, row, match.group(2))
+                self._uyumlu_yanit(conn, chat_id, user, session, row, match.group(2))
                 return
         reply_to = message.get("reply_to_message") if isinstance(message.get("reply_to_message"), dict) else None
         if text and not text.startswith("/") and reply_to and reply_to.get("message_id") is not None:
             row = bot_bildirim.soru_bul(conn, chat_id, reply_to.get("message_id"))
             if row:
-                self._yanit_kaydet(conn, chat_id, user, row, text)
+                self._uyumlu_yanit(conn, chat_id, user, session, row, text)
+                return
+        if session and session.get("step") in _YANIT_ADIMLARI:
+            onay = session.get("step") == "yanit_onay"
+            if text and not text.startswith("/"):
+                if onay:
+                    # Düğme beklenirken yazılan parça bekleyen metne eklenir; seçim yeniden sorulur.
+                    session["yanit_bekleyen_metin"] = (str(session.get("yanit_bekleyen_metin") or "") + "\n" + text)[:3000]
+                    self._save_session(conn, uid, session)
+                    self._resume_ui(conn, uid, session, chat_id)
+                else:
+                    self._yanit_metni(conn, chat_id, user, session, text, int(message["message_id"]))
+                return
+            if image and (onay or session.get("yanit_yeni_oturum") or self._yanit_bayat(session)):
+                # Yarım kanıt yoksa ya da istem bayatsa görsel yanıt adımını kapatır ve normal kayıt başlatır.
+                yeni = bool(session.get("yanit_yeni_oturum"))
+                onceki, ui = self._yanit_bitir(conn, uid, session)
+                if onceki == "idle":
+                    self._terminal(conn, chat_id, ui, "Yanıt verilmedi; soru açık duruyor. /yanit ile istediğiniz zaman yanıtlayabilirsiniz.")
+                    if yeni:
+                        session = None
+            elif image or not text:
+                # Yarım kanıt varken (taze istemde) gelen görsel yeni kanıt başlatmaz; geçici kopyası silinir, yeniden gönderilmeli.
+                if image:
+                    self._remove_pending({"pending_path": image.get("_pending_path")})
+                self._resume_ui(conn, uid, session, chat_id, "Önce yanıtınızı metin olarak yazın ya da <b>Vazgeç</b>'e basın. "
+                                "Görseli yanıttan sonra yeniden gönderin." if image else
+                                "Önce yanıtınızı metin olarak yazın ya da <b>Vazgeç</b>'e basın.")
+                return
+            else:
+                # Tanınmayan "/…" metni: kişiye yanıt beklendiği hatırlatılır.
+                self._resume_ui(conn, uid, session, chat_id,
+                                "Önce düğmelerden birini seçin." if onay else
+                                "Yanıtınızı metin olarak yazın ya da <b>Vazgeç</b>'e basın.")
                 return
         if image:
             self._start_image(conn, chat_id, user, message, image, session)
@@ -3014,27 +3296,40 @@ class KanitBot:
         if text.startswith("/"):
             self._say(chat_id, "Başlamak için görsel gönderin veya Lead ID yazın. /iptal ile işlem iptal edilir.")
             return
+        self._serbest_metin(conn, chat_id, uid, session, text, int(message["message_id"]))
+
+    def _serbest_metin(self, conn, chat_id: str, uid: str, session: Optional[dict], text: str, message_id: int,
+                       ek_sor: bool = True) -> None:
+        """Komut olmayan serbest metin: akıştaki alan değeri, yarım işlem ekranı ya da yeni Lead ID."""
         if self._panel_kategorisinde(conn, session):
             # 2.5.1: SMS seçilmiş açık oturumda yazılan metin akışı ilerletmez; kişi kategori adımına döner.
             self._panel_kategorisinden_don(conn, uid, session, chat_id)
             return
-        if session and self._text_input(conn, chat_id, uid, session, text, int(message["message_id"])):
+        if session and self._text_input(conn, chat_id, uid, session, text, message_id):
             return
         # URL'den görsel indirmeyiz: doğrulanmış Telegram dosyası olmadan Gyazo
         # bağlantısını Lead ID olarak kaydetmek güvenli değildir.
         if _GYAZO_URL.fullmatch(text):
             self._say(chat_id, "Bu akışta Gyazo linkinden otomatik görsel çekmiyorum. Görseli Telegram’dan gönderin; yerel veya Gyazo kayıt biçimini seçebilirsiniz.")
             return
+        if ek_sor and not _lead_gibi(text):
+            # 2.5.3: yanıttan hemen sonra gelen parça (ör. iki mesaja bölünmüş yanıt) sorulmadan yeni kayıt
+            # başlatmaz ya da yarım kanıtı bozmaz; kişi "Ekle" ya da "Hayır" der.
+            son = bot_bildirim.son_telegram_yaniti(conn, chat_id, uid, _YANIT_EK_SANIYE)
+            if son:
+                self._yanit_onaya_al(conn, uid, chat_id, session, int(son["yorum_id"]), int(son["kayit_id"]),
+                                     text, message_id, "ek")
+                return
         if session and session.get("step") not in (None, "idle"):
             # 2.4.0: düğme beklenirken yazılan metin yarım kanıtı silmez; kullanıcı açıkça seçer.
             if session.get("step") != "yarim":
                 session["yarim_onceki"] = session.get("step")
-            session.update({"step": "yarim", "bekleyen_metin": text[:500], "bekleyen_mesaj_id": int(message["message_id"])})
+            session.update({"step": "yarim", "bekleyen_metin": text[:500], "bekleyen_mesaj_id": message_id})
             self._save_session(conn, uid, session)
             self._show(conn, uid, session, chat_id, self._screen(session), self._yarim_keyboard())
             return
         # Veri alanı beklenmiyorsa metin yeni bir Lead ID başlatır.
-        self._start_lead(conn, chat_id, uid, text, int(message["message_id"]), session)
+        self._start_lead(conn, chat_id, uid, text, message_id, session)
 
     def _preflight_confirmation(self, update: dict) -> Optional[str]:
         """Confirm callback'inin dosya kopyasını DB transaction'ından önce hazırlar."""

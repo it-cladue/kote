@@ -304,7 +304,12 @@ def soru_metni(record: Any, soru: str) -> str:
         govde = _h(soru) + "…"
     return (f"❓ <b>#{kid}</b> için takım liderinin sorusu" + (f" ({ozet})" if ozet else "") + ":\n"
             f"{govde}\n\n"
-            f"— Yanıtlamak için bu mesaja yanıt verin (Reply) ya da <code>/yanit {kid} metniniz</code> yazın.")
+            "— Yanıtlamak için Yanıtla düğmesine basın ya da bu mesaja Reply verin.")
+
+
+def soru_klavyesi(yorum_id: int) -> list:
+    """2.5.3: gelen soru mesajındaki tek düğme; bot bu soruya yanıt adımını açar."""
+    return [[{"text": "Yanıtla", "callback_data": f"yanit:{int(yorum_id)}"}]]
 
 
 def soru_kuyruga(conn, record: Any, yorum_id: int, soru: str) -> int:
@@ -313,7 +318,7 @@ def soru_kuyruga(conn, record: Any, yorum_id: int, soru: str) -> int:
         raise ValueError("Bu kaydı Telegram botuyla ekleyen biri yok; soruyu panel kullanıcısına yöneltin.")
     chat_id, bot_id = hedef
     return kuyruga(conn, chat_id, soru_metni(record, soru), "soru", int(_sozluk(record)["id"]),
-                   bot_id=bot_id, yorum_id=int(yorum_id))
+                   soru_klavyesi(yorum_id), bot_id=bot_id, yorum_id=int(yorum_id))
 
 
 def soru_bul(conn, chat_id: Any, message_id: Any):
@@ -336,6 +341,69 @@ def son_soru(conn, chat_id: Any, kayit_id: int):
         "SELECT * FROM bot_giden WHERE tur='soru' AND chat_id=? AND kayit_id=? ORDER BY id DESC LIMIT 1",
         (str(chat_id), int(kayit_id)),
     ).fetchone()
+
+
+# 2.5.3: kişinin açık soruları. Soru: panelden bu sohbete ('tg:<chat_id>') yöneltilmiş, bot tarafından teslim edilmiş,
+# kaydı bu kişinin Telegram ile eklediği ve silinmemiş kayıt; açık: Telegram'dan yanıtlanmamış ve lider aynı soruya
+# Telegram'a yeni bir ek soru yazmamış (o durumda açık olan yeni sorudur).
+_ACIK_SORU_SQL = (
+    "FROM yorumlar y JOIN kayitlar k ON k.id=y.kayit_id "
+    "LEFT JOIN panel_kullanicilari p ON p.kullanici_adi=y.kullanici "
+    "WHERE y.alici=? AND k.ekleyen_id=? AND k.anahtar LIKE 'tg:%' AND COALESCE(k.silindi,0)=0 "
+    "AND NOT EXISTS (SELECT 1 FROM yorumlar r WHERE r.yanit_id=y.id "
+    "AND (r.kullanici LIKE 'Telegram: %' OR r.alici LIKE 'tg:%')) "
+    "AND EXISTS (SELECT 1 FROM bot_giden g WHERE g.tur='soru' AND g.yorum_id=y.id AND g.chat_id=? "
+    "AND g.durum='tamam' AND (g.bot_id IS NULL OR g.bot_id=?))"
+)
+_ACIK_SORU_ALANLARI = ("SELECT y.id yorum_id,y.kayit_id,y.metin,y.zaman,y.kullanici,"
+                       "COALESCE(NULLIF(p.ad,''),y.kullanici) soran,k.proje,k.kategori,k.uye_id,k.ana_uye_id,k.lead_id ")
+
+
+def acik_sorular(conn, chat_id: Any, user_id: Any, bot_id: Any, limit: int = 10) -> tuple[list[dict], int]:
+    """/yanit listesi: (en yeniden eskiye en çok ``limit`` açık soru, toplam açık soru sayısı)."""
+    ensure_schema(conn)
+    params = ("tg:" + str(chat_id), str(user_id), str(chat_id), str(bot_id))
+    toplam = int(conn.execute("SELECT COUNT(*) " + _ACIK_SORU_SQL, params).fetchone()[0])
+    rows = [dict(r) for r in conn.execute(_ACIK_SORU_ALANLARI + _ACIK_SORU_SQL + " ORDER BY y.id DESC LIMIT ?",
+                                          (*params, max(1, int(limit))))]
+    return rows, toplam
+
+
+def acik_soru(conn, chat_id: Any, user_id: Any, bot_id: Any, yorum_id: int) -> Optional[dict]:
+    """Tek açık soru (bu kişiye ait ve hâlâ açıksa); değilse None."""
+    ensure_schema(conn)
+    row = conn.execute(_ACIK_SORU_ALANLARI + _ACIK_SORU_SQL + " AND y.id=?",
+                       ("tg:" + str(chat_id), str(user_id), str(chat_id), str(bot_id), int(yorum_id))).fetchone()
+    return dict(row) if row else None
+
+
+def soru_kisinin_mi(conn, chat_id: Any, user_id: Any, yorum_id: int) -> bool:
+    """Soru bu sohbete ve bu kişinin eklediği kayda mı yöneltilmiş (açık olup olmadığından bağımsız)?"""
+    row = conn.execute("SELECT 1 FROM yorumlar y JOIN kayitlar k ON k.id=y.kayit_id WHERE y.id=? AND y.alici=? "
+                       "AND k.ekleyen_id=? AND k.anahtar LIKE 'tg:%'",
+                       (int(yorum_id), "tg:" + str(chat_id), str(user_id))).fetchone()
+    return bool(row)
+
+
+def kisinin_sorusu(conn, chat_id: Any, user_id: Any, yorum_id: int) -> Optional[dict]:
+    """Bu kişiye yöneltilmiş soru (açık olmasa da; kaydı silinmemiş). Yanıta ek için {yorum_id, kayit_id}."""
+    row = conn.execute("SELECT y.id yorum_id,y.kayit_id FROM yorumlar y JOIN kayitlar k ON k.id=y.kayit_id "
+                       "WHERE y.id=? AND y.alici=? AND k.ekleyen_id=? AND k.anahtar LIKE 'tg:%' "
+                       "AND COALESCE(k.silindi,0)=0",
+                       (int(yorum_id), "tg:" + str(chat_id), str(user_id))).fetchone()
+    return dict(row) if row else None
+
+
+def son_telegram_yaniti(conn, chat_id: Any, user_id: Any, saniye: int) -> Optional[dict]:
+    """2.5.3: kişinin son ``saniye`` içinde Telegram'dan yanıtladığı soru ({yorum_id, kayit_id}); yoksa None.
+    İki mesaja bölünmüş yanıtın ikinci parçası yeni kayıt başlatmasın diye kullanılır."""
+    row = conn.execute(
+        "SELECT y.id yorum_id,y.kayit_id FROM yorumlar r JOIN yorumlar y ON y.id=r.yanit_id "
+        "JOIN kayitlar k ON k.id=y.kayit_id WHERE r.tur='yanit' AND r.kullanici LIKE 'Telegram: %' "
+        "AND y.alici=? AND k.ekleyen_id=? AND k.anahtar LIKE 'tg:%' AND COALESCE(k.silindi,0)=0 AND r.zaman>=? "
+        "ORDER BY r.id DESC LIMIT 1",
+        ("tg:" + str(chat_id), str(user_id), _zaman(-int(saniye)))).fetchone()
+    return dict(row) if row else None
 
 
 # ---- bot tarafı: kuyruğu boşaltma ---------------------------------------------------------
@@ -396,6 +464,8 @@ def _soru_iletilemedi(conn, row: dict) -> None:
 
 
 # ---- kullanıcı tercihi (/gyazo) -----------------------------------------------------------
+# 2.5.3: kişisel Gyazo tercihi artık uygulanmaz (görseller sunucuda saklanır; Gyazo kurulum düzeyinde BOT_GYAZO_SOR ve
+# panelden dönüştürmeyle kalır). Tablo ve işlevler eski verinin okunabilmesi için durur.
 def gyazo_tercihi(conn, user_id: Any) -> bool:
     ensure_schema(conn)
     row = conn.execute("SELECT gyazo FROM tg_tercihler WHERE user_id=?", (str(user_id),)).fetchone()

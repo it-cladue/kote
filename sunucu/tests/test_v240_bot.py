@@ -140,15 +140,17 @@ def test_saklama_sorusu_yok_kayit_numarasi_hemen_ve_son_kullanilan_kisayolu(setu
 
 
 def test_gyazo_tercihi_ve_kayit_numarasi_gyazoda_da_hemen(setup, monkeypatch):
+    # 2.5.3: kişisel /gyazo tercihi kalktı; Gyazo yalnız kurulum ayarıyla (BOT_GYAZO_SOR=1 + GYAZO_TOKEN) seçilir.
     ayar, fake, bot = setup
-    monkeypatch.delenv("GYAZO_TOKEN", raising=False)
+    monkeypatch.setenv("GYAZO_TOKEN", "x")
+    monkeypatch.setenv("BOT_GYAZO_SOR", "1")
     giris(bot)
     feed(bot, message(4, 4, "/gyazo"))
-    assert "yapılandırılmamış" in fake.texts()[-1]
-    monkeypatch.setenv("GYAZO_TOKEN", "x")
-    feed(bot, message(5, 5, "/gyazo"))
-    assert any("Gyazo <b>açık</b>" in t for t in fake.texts())
+    assert "kişiye özel değil" in fake.texts()[-1]
     feed(bot, foto(10, 10))
+    s = session(ayar, bot)
+    assert s["step"] == "storage"
+    feed(bot, callback(9, s["ui_message_id"], "storage:gyazo"))
     s = session(ayar, bot)
     assert s["save_mode"] == "gyazo" and s["conversion_job_key"] and s["step"] == "project"
     feed(bot, callback(11, s["ui_message_id"], "p:PP"))
@@ -158,8 +160,6 @@ def test_gyazo_tercihi_ve_kayit_numarasi_gyazoda_da_hemen(setup, monkeypatch):
     kid = q(ayar, "SELECT id FROM kayitlar")[0]["id"]
     final = [t for t in fake.texts() if f"Kayıt: <code>{kid}</code>" in t]
     assert final and "arka planda" in final[-1] and "panele işlendi" not in final[-1]
-    feed(bot, message(16, 16, "/gyazo"))
-    assert any("Gyazo <b>kapalı</b>" in t for t in fake.texts())
 
 
 def test_yardim_ve_setmycommands(setup):
@@ -432,7 +432,7 @@ def test_ekleyene_sor_reply_ve_yanit_komutu_yorum_ve_bildirim(web, env):
     assert bot.process_bildirimler() == 2
     sorular = q(a, "SELECT yorum_id,message_id,metin FROM bot_giden WHERE tur='soru' ORDER BY id")
     assert [s["yorum_id"] for s in sorular] == [q1, q2] and all(s["message_id"] for s in sorular)
-    assert f"❓ <b>#{kid}</b> için takım liderinin sorusu" in sorular[0]["metin"] and f"/yanit {kid}" in sorular[0]["metin"]
+    assert f"❓ <b>#{kid}</b> için takım liderinin sorusu" in sorular[0]["metin"] and "Yanıtla düğmesine basın" in sorular[0]["metin"]
     # Bot oturumu yarımken bile Reply yanıtı akışı bozmaz ve doğru soruya (ilk mesaj) bağlanır.
     upd = message(30, 30, "Evet, doğru.")
     upd["message"]["reply_to_message"] = {"message_id": sorular[0]["message_id"]}
@@ -531,7 +531,7 @@ def test_uzun_ozel_karakterli_soru_kesilmez_ve_iletilemeyince_lider_bilgilenir(w
     metin = "<&" * 1500
     assert c.post(f"/kayit/{kid}/yorum", data={"csrf": csrf(c), "yorum": metin, "alici": "tg"}).json["ok"]
     giden = q(a, "SELECT metin FROM bot_giden WHERE tur='soru'")[0]["metin"]
-    assert len(giden) < 4000 and giden.endswith(f"<code>/yanit {kid} metniniz</code> yazın.")
+    assert len(giden) < 4000 and giden.endswith("Yanıtla düğmesine basın ya da bu mesaja Reply verin.")
     govde = giden.split(":\n", 1)[1].split("\n\n—", 1)[0]
     assert govde.endswith("…") and "&lt;&amp;" in govde and not govde[:-1].endswith(("&", "&l", "&lt", "&a", "&am", "&amp"))
     fake, bot = web_bot(a)

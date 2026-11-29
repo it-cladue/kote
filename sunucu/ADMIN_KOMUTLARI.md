@@ -27,6 +27,10 @@ Telegram’da `/yardim_admin` yeni komut listesini gösterir. Bot duraklatılmı
 
 2.5.0'dan itibaren süperadmin **firma yöneticisidir**: bütün projeleri ve kayıtları, Kullanıcılar, Proje / Kategoriler, Düzeltme talepleri ve Kişiler sayfalarını görür; Bot yönetimi, Arşiv, Yedekler, Çalışma ayarları, API anahtarları, Erişim sınırı, Sistem durumu ve Veri aktarımı yalnız **sahip** hesabına açıktır. Yukarıdaki tablodaki bot yönetimi sayfaları bu yüzden sahip içindir; Telegram kişilerinin onay / engel / sınır işlemleri ise süperadminin **Yönetim → Kişiler** sayfasındadır. Telegram `/admin` komutları (`ADMIN_IDS` + `ADMIN_PASSWORD`) panel rolünden bağımsızdır: `ADMIN_IDS` yalnız sistem sahibinin Telegram kimliği olmalı; firma yöneticisinin kimliği eklenmez.
 
+## Personelin Telegram menüsü (2.5.3)
+
+Saha personelinin telefonundaki bot menüsünde yalnız beş komut vardır: `/start` (Başla), `/son` (Kayıtlarım), `/yanit` (Soruları yanıtla), `/iptal` (İptal), `/yardim` (Yardım). `/yanit` kişiye panelden **Ekleyene sor (Telegram)** ile yöneltilmiş ve henüz yanıtlanmamış soruları düğme olarak listeler; kişi hangisini yanıtlayacağını seçer ve yanıtını yazar. Gelen soru mesajında da **Yanıtla** düğmesi vardır. Yanıttan sonraki 3 dakika içinde yazılan, Lead ID'ye benzemeyen metin için bot "yanıta ekleyeyim mi?" diye sorar; 15 dakikadan eski bir yanıt isteminde yazılan metin de sorulmadan yanıt sayılmaz. `/gyazo` menüden kalktı: görseller sunucuda saklanır, kişiye özel Gyazo tercihi yoktur (Gyazo yalnız kurulum ayarıdır: `GYAZO_TOKEN`, `BOT_GYAZO_SOR=1` ve paneldeki dönüştürme düğmesi). Yönetici komutları (`/admin` ve sonrası) menüde görünmez; eskisi gibi elle yazılır.
+
 ## Excel Check
 
 Excel Kontrol’den XLSX yükle, çalışma sayfasını seç, alanları Excel sütunlarına bağla ve karşılaştırılacak kutuları işaretle. Örneğin Proje + Kategori + Personel + Üye ID. En az bir kimlik alanı gerekir. İstersen projeyi ve KT durumunu sabitle. Kriterlerin tümü aynı kayıtta tutmalıdır; benzer metin tahmini yapılmaz.
