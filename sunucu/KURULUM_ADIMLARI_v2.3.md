@@ -332,6 +332,8 @@ Beklenen: `DRY-RUN_TAMAM`, `GÜNCELLEME_TAMAM`, `OK`, iki `active`. 2.3.1'e öze
 
 2.5.1 (H — kategori başlıkları): veritabanında değişiklik yok, geçiş adımı yok. Katalogda olmayan yazımlar panelde tek "Manuel kayıt" başlığında görünür; kayıttaki yazım değişmez. Güncellemeden sonra Kayıtlar → Kategori süzgecinde "Manuel kayıt" seçeneğini ve Excel'in son sütunu "Kategori başlığı"nı kontrol edin. Kayıt penceresindeki Düzenle listesi yalnız katalog kategorilerini ve kaydın kendi yazımını sunar. Yazımları birleştirmek isterseniz `python -m app.cli kategori-temizle --onizle --donustur "ESKI=YENI"` (önce önizleme). Ayrıntı: `DEGISIKLIKLER_v2.5.1-H.md`.
 
+2.5.2 ile gelenler (aynı indirme + güncelleme yolu; şema ve `.env` değişmez): tarayıcı araçlarıyla (F12 / İncele) kurcalamaya karşı sunucu denetimleri. Bağımsız bir saldırı denetiminde yetki aşımı, kapsam dışı veri ya da 2FA / kilit / onay atlatma bulunmadı; bulunan tek şey ve küçük sertleştirmeler kapatıldı: inceleme kilidinin hareketsizlik sınırı ve kişi başına 3 kilit sınırı sunucuda; taşıma formu kategori listesi ve API SQL `kategoriler` görünümü kapsamlı; 2FA "Yeniden kur" güvenilen cihazları kaldırır; çok büyük kayıt numaraları 404 verir; görsel bağlantısında tehlikeli işaretler reddedilir. Güncellemeden sonra kontrol gerekmez; `/saglik` 2.5.2 döner. Ayrıntı: `DEGISIKLIKLER_v2.5.2.md`.
+
 ## Sorun çıkarsa
 
 - Güncelleme hatası: betik kendisi geri alır; notu `/var/backups/kanit-paneli/<tarih>/GERI_DONUS_NOTU.txt`.
