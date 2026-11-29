@@ -483,7 +483,7 @@ def giris_dogrulama():
             iki_adim.on_giris_sil(c,numara);session.clear()
             return render_template('giris.html',hata='Çok fazla hatalı doğrulama kodu; hesap %d dakika kilitlendi.' % kullanicilar.KILIT_DAKIKA),429
         hata='Kod doğrulanamadı. Uygulamadaki güncel 6 haneli kodu ya da bir kurtarma kodunu girin. Kalan deneme: %d.' % max(0,iki_adim.KOD_DENEME-iki_adim.son_hatalar(c,ad))
-    return render_template('giris_kod.html',hata=hata,guven_gun=guven,kalan_sn=kalan_sn,kullanici_adi=ad),durum
+    return render_template('giris_kod.html',hata=hata,guven_gun=guven,kalan_sn=kalan_sn,kullanici_adi=ad,sahip_hesap=yetki.sahip_mi(u['yetki'])),durum
 
 @app.route('/cikis',methods=['POST'])
 def cikis():
@@ -1167,6 +1167,7 @@ SIRALAMALAR={'eski':"COALESCE("+hatirlatma.BASLANGIC_SQL+",'9999') ASC,id ASC",'
 # hafta pazartesi başlar). Kod adları panel.js HIZLI_DONEM ile aynıdır.
 HIZLI_DONEMLER=(('bugun','Bugün'),('bu_hafta','Bu hafta'),('gecen_hafta','Geçen hafta'),('bu_ay','Bu ay'),('gecen_ay','Geçen ay'))
 app.jinja_env.globals['hizli_donemler']=HIZLI_DONEMLER
+app.jinja_env.globals.update(yetki_seviyeleri=yetki.SEVIYELER,yetki_seviye_adlari=yetki.SEVIYE_ADLARI)  # 2.5.1 (I): Kullanıcılar formları
 
 def _siralama(args,durum):
     """'sirala' parametresi (eski|yeni); verilmemişse Onay bekleyen sekmesinde eski, diğerlerinde yeni."""
@@ -1746,11 +1747,15 @@ def _role_from_form():
     if request.form.get('rol','admin')=='sahip':return 'sahip'
     if request.form.get('rol','admin')!='admin':raise ValueError('Geçersiz rol.')
     selected=request.form.getlist('projeler')
-    if not selected or any(p not in projeler() for p in selected):raise ValueError('Admin için en az bir tanımlı proje seçin.')
+    if not selected or any(p not in projeler() for p in selected):raise ValueError('Proje kullanıcısı için en az bir tanımlı proje seçin.')
     rules=[]
     for code in dict.fromkeys(selected):
-        actions=set(request.form.getlist('eylemler_'+code))
-        if not actions.issubset({'kt','duzenle','sil'}):raise ValueError('Geçersiz eylem.')
+        # 2.5.1 (I): proje başına hazır seviye (seviye_<KOD>: goruntuleyici / duzenleyici / proje_admini) ayrıntılı kutulardan
+        # önce gelir; 'ozel' ya da alan yoksa (eski form, API istemcileri, testler) ayrıntılı kutular (eylemler_<KOD>) okunur.
+        seviye=(request.form.get('seviye_'+code) or '').strip()
+        if seviye and seviye!='ozel':actions=yetki.seviye_eylemleri(seviye)
+        else:actions=set(request.form.getlist('eylemler_'+code))
+        if not actions.issubset(set(yetki.EK_EYLEMLER)):raise ValueError('Geçersiz eylem.')
         actions.update(('oku','gorsel'))
         rules.append(code+':'+','.join(a for a in yetki.EYLEMLER if a in actions))
     return yetki.kanonikle(';'.join(rules),projeler())
@@ -1777,12 +1782,14 @@ def gecici_sifreleri_temizle(c=None):
         if kapat and c is not None:c.close()
     return silinen
 
-def _gecici_sifre_sakla(ad,sifre,uretildi):
-    """Geçici parola imzalı (şifrelenmemiş) oturum çerezine değil, sunucuda tek kullanımlık anahtara yazılır."""
+def _gecici_sifre_sakla(ad,sifre,uretildi,yeni=False,iki_adim_zorunlu=None):
+    """Geçici parola imzalı (şifrelenmemiş) oturum çerezine değil, sunucuda tek kullanımlık anahtara yazılır.
+    2.5.1 (I): yeni hesapta başarı kartı (yeni=True) ve ilk girişte 2FA kurulup kurulmayacağı da saklanır."""
     token=secrets.token_hex(16);c=baglanti()
     with db.transaction(c):
         gecici_sifreleri_temizle(c)
-        db.ayar_yaz(c,'gecici_sifre:'+token,json.dumps({'ad':ad,'sifre':sifre,'uretildi':bool(uretildi),'zaman':simdi()},ensure_ascii=False))
+        db.ayar_yaz(c,'gecici_sifre:'+token,json.dumps({'ad':ad,'sifre':sifre,'uretildi':bool(uretildi),'zaman':simdi(),
+                                                       'yeni':bool(yeni),'iki_adim':bool(iki_adim_zorunlu)},ensure_ascii=False))
     session['gecici_sifre']=token
 
 def _gecici_sifre_al():
@@ -1801,10 +1808,85 @@ def _onay_kontrol(gerekce,beklenen):
     if gerekce and not kullanicilar.onay_dogru(beklenen,request.form.get('onay','')):
         raise ValueError(gerekce+' yazılı onay ister: onay kutusuna "'+str(beklenen)+'" yazın.')
 
+IKI_ADIM_SIFIRLA_YASAK='İki adımlı doğrulamayı sıfırlamayı ve güvenilen cihazları iptal etmeyi yalnız süperadmin ve sahip yapabilir.'
+SAHIP_2FA_YASAK='Sahibin 2FA’sını yalnız sahip sıfırlar: sahip hesabının iki adımlı doğrulamasını ve güvenilen cihazlarını yalnız sahip değiştirir.'
+
+def _proje_satirlari(mevcut=None,secili=None):
+    """2.5.1 (I): Yeni kullanıcı / Düzenle formundaki proje tablosu. Etkin projeler ve (düzenlemede) hesabın şu anki
+    projeleri; her satırda seçili mi, hazır seviye (goruntuleyici / duzenleyici / proje_admini / ozel) ve ek eylemler.
+    mevcut: {KOD: eylem kümesi} (hesabın yetkisi); secili: hata sonrası yeniden çizimde formdan gelen değerler."""
+    mevcut=mevcut or {};bilgi={p['code']:p for p in _all_project_info()}
+    kodlar=[p['code'] for p in _all_project_info() if p.get('aktif',1)]
+    kodlar+=[k for k in sorted(mevcut) if k not in kodlar and k in bilgi]
+    if secili:kodlar+=[k for k in secili['projeler'] if k not in kodlar and k in bilgi]
+    satirlar=[]
+    for kod in kodlar:
+        if secili:
+            sec=kod in secili['projeler'];seviye=(secili['seviye'].get(kod) or '').strip()
+            ek=set(secili['eylemler'].get(kod,[]))&set(yetki.EK_EYLEMLER)
+            if seviye not in yetki.SEVIYE_ADLARI:seviye=yetki.proje_seviyesi(ek) if sec else 'goruntuleyici'
+            if seviye!='ozel':ek=set(yetki.SEVIYE_EYLEMLERI[seviye])
+        else:
+            sec=kod in mevcut;ek=set(mevcut.get(kod,()))&set(yetki.EK_EYLEMLER);seviye=yetki.proje_seviyesi(ek) if sec else 'goruntuleyici'
+        p=bilgi.get(kod,{})
+        satirlar.append(dict(kod=kod,ad=p.get('label') or kod,secili=sec,seviye=seviye,eylemler=sorted(ek),aktif=bool(p.get('aktif',1))))
+    return satirlar
+
+def _yeni_form_degerleri():
+    """Hata sonrası Yeni kullanıcı formunu yazılanlarla yeniden çizmek için (geçici şifre dahil; zaten bir kez gösterilecek)."""
+    f=request.form;secilen=list(dict.fromkeys(f.getlist('projeler')))
+    return dict(ad=(f.get('ad') or '').strip().lower()[:40],gorunen_ad=db.metin_temizle(f.get('gorunen_ad') or '',120).strip(),
+                rol=f.get('rol') if f.get('rol') in ('admin','superadmin','sahip') else 'admin',
+                sifre=(f.get('sifre') or '')[:200] or kullanicilar.gecici_parola_uret(),
+                sifre_kaynak='elle' if f.get('sifre_kaynak')=='elle' else 'uretildi',
+                iki_adim=not (f.get('iki_adim_alan')=='1' and (f.get('iki_adim_zorunlu') or '0').strip() in ('0','hayir')),
+                proje_satirlari=_proje_satirlari(secili=dict(projeler=secilen,seviye={p:f.get('seviye_'+p) for p in secilen},
+                                                              eylemler={p:f.getlist('eylemler_'+p) for p in secilen})))
+
+def _kullanici_ekle(ad,gorunen,actor):
+    """Yeni hesap (Kullanıcılar → Yeni kullanıcı sayfası ve eski islem=ekle gönderimi). Dönüş: mesaj; hata ValueError / Yasak."""
+    rol=_role_from_form()
+    # 2.4.0: süperadmin/sahip hesabı yalnız sahip açar ve yazılı onay ister (yeni kullanıcı adını yazma).
+    kullanicilar.yonetim_denetimi(g.yk,None,rol)
+    _onay_kontrol(kullanicilar.onay_gerekli({'yetki':'','aktif':1},rol),ad)
+    girilen=request.form.get('sifre') or ''
+    # 2.5.1 (I): form şifreyi sunucuda üretilmiş olarak önceden doldurur (sifre_kaynak=uretildi); "Kendim yazayım" ile admin
+    # kendisi yazar (elle). Boş gelirse eskisi gibi burada üretilir. Dolu gelen her şifre parola kuralından geçer.
+    uretildi=not girilen or request.form.get('sifre_kaynak')=='uretildi'
+    password=girilen or kullanicilar.gecici_parola_uret()
+    if girilen and kullanicilar.parola_politikasi(ad,password):raise ValueError(kullanicilar.parola_politikasi(ad,password))
+    # Hesap ilk girişte şifre değiştirmek zorunda açılır (kullanicilar.ekle → sifre_degistir=1).
+    # 2.4.2: formdan açılan hesap varsayılan olarak 2FA zorunludur (kutu işaretli → 1, genel politika ne olursa olsun).
+    # Kutu kaldırılırsa 0 = zorunlu değil; bu sayfa zaten yalnız süperadmin/sahibe açık. Alan işareti (iki_adim_alan)
+    # olmayan eski/önbellekteki form da 1 kaydeder.
+    zorunlu=0 if request.form.get('iki_adim_alan')=='1' and (request.form.get('iki_adim_zorunlu') or '0').strip() in ('0','hayir') else 1
+    kullanicilar.ekle(AYAR,ad,rol,password,gorunen or ad,actor,ip=ip(),iki_adim_zorunlu=zorunlu)
+    _gecici_sifre_sakla(ad,password,uretildi,yeni=True,iki_adim_zorunlu=zorunlu)
+    return 'Hesap açıldı: '+ad+'. İlk girişte değiştirilecek şifre aşağıdaki kutuda.'
+
+@app.route('/yonetim/kullanicilar/yeni',methods=['GET','POST'])
+@admin_gerekli
+def yonetim_kullanici_yeni():
+    """2.5.1 (I): Yeni kullanıcı formu ayrı, sade bir sayfa. Başarıda Kullanıcılar listesine (başarı kartı) döner; hatada
+    form yazılanlarla yeniden çizilir (403: yetki, 200: doğrulama hatası; liste sayfasıyla aynı kurallar)."""
+    mesaj=None;durum=200
+    if request.method=='POST':
+        ad=(request.form.get('ad') or '').strip().lower()
+        try:
+            mesaj=_kullanici_ekle(ad,db.metin_temizle(request.form.get('gorunen_ad') or '',120).strip(),g.k['kullanici_adi'])
+            flash(mesaj);return redirect(url_for('yonetim_kullanicilar')+'#gecici-sifre')
+        except kullanicilar.Yasak as e:mesaj='Hata: '+str(e);durum=403
+        except ValueError as e:mesaj='Hata: '+str(e)
+        degerler=_yeni_form_degerleri()
+    else:
+        degerler=dict(ad='',gorunen_ad='',rol='admin',sifre=kullanicilar.gecici_parola_uret(),sifre_kaynak='uretildi',iki_adim=True,
+                      proje_satirlari=_proje_satirlari())
+    return render_template('kullanici_yeni.html',mesaj=mesaj,f=degerler,ben_sahip=bool(g.yk.get('sahip'))),durum
+
 @app.route('/yonetim/kullanicilar',methods=['GET','POST'])
 @admin_gerekli
 def yonetim_kullanicilar():
-    mesaj=None;durum=200
+    mesaj=None;durum=200;acik_satir=None
     if request.method=='POST':
         try:
             op=request.form.get('islem')
@@ -1815,21 +1897,7 @@ def yonetim_kullanicilar():
             hedef=kullanicilar.bul(AYAR,ad) if op in ('guncelle','yetki','sifre','pasif','sahip_ata','iki_adim_sifirla','iki_adim_cihazlar','iki_adim_zorunlu') else None
             if op in ('guncelle','yetki','sifre','pasif','iki_adim_sifirla','iki_adim_cihazlar','iki_adim_zorunlu') and not hedef:raise ValueError('Hesap bulunamadı.')
             if op=='ekle':
-                rol=_role_from_form()
-                # 2.4.0: süperadmin/sahip hesabı yalnız sahip açar ve yazılı onay ister (yeni kullanıcı adını yazma).
-                kullanicilar.yonetim_denetimi(g.yk,None,rol)
-                _onay_kontrol(kullanicilar.onay_gerekli({'yetki':'','aktif':1},rol),ad)
-                uretildi=not request.form.get('sifre')
-                password=request.form.get('sifre') or secrets.token_urlsafe(15)
-                if not uretildi and kullanicilar.parola_politikasi(ad,password):raise ValueError(kullanicilar.parola_politikasi(ad,password))
-                # Hesap ilk girişte şifre değiştirmek zorunda açılır (kullanicilar.ekle → sifre_degistir=1).
-                # 2.4.2: formdan açılan hesap varsayılan olarak 2FA zorunludur (kutu işaretli → 1, genel politika ne olursa olsun).
-                # Kutu kaldırılırsa 0 = zorunlu değil; bu sayfa zaten yalnız süperadmin/sahibe açık. Alan işareti (iki_adim_alan)
-                # olmayan eski/önbellekteki form da 1 kaydeder.
-                zorunlu=0 if request.form.get('iki_adim_alan')=='1' and (request.form.get('iki_adim_zorunlu') or '0').strip() in ('0','hayir') else 1
-                kullanicilar.ekle(AYAR,ad,rol,password,gorunen or ad,actor,ip=ip(),iki_adim_zorunlu=zorunlu)
-                _gecici_sifre_sakla(ad,password,uretildi)
-                mesaj='Hesap açıldı: '+ad+'. İlk girişte değiştirilecek şifre aşağıdaki kutuda.'
+                mesaj=_kullanici_ekle(ad,gorunen,actor)
             elif op=='guncelle':
                 fields=dict(yetki=_role_from_form(),aktif=1 if request.form.get('aktif')=='1' else 0,
                             sifre_degistir=1 if request.form.get('sifredegistir')=='1' else 0,
@@ -1849,7 +1917,7 @@ def yonetim_kullanicilar():
                 kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),yetki=rol);mesaj='Yetki güncellendi.'
             elif op=='sifre':
                 kullanicilar.yonetim_denetimi(g.yk,hedef)
-                password=secrets.token_urlsafe(15)
+                password=kullanicilar.gecici_parola_uret()  # 2.5.1 (I): okunur, güçlü geçici şifre
                 kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),sifre=password,sifre_degistir=1)
                 _gecici_sifre_sakla(ad,password,True)
                 mesaj=ad+' için geçici şifre üretildi; aşağıdaki kutudan kopyalayın.'
@@ -1882,8 +1950,11 @@ def yonetim_kullanicilar():
                 mesaj='%s: iki adımlı doğrulama zorunluluğu → %s (şu an %s).' % (ad,iki_adim.HESAP_AYAR_ADLARI[iki_adim.hesap_ayari(u)],
                       'zorunlu' if iki_adim.zorunlu_mu(u,conn=baglanti()) else 'zorunlu değil')
             elif op in ('iki_adim_sifirla','iki_adim_cihazlar'):
-                # 2.4.1: iki adımlı doğrulamayı sıfırlama / güvenilen cihazları iptal yalnız sahipte (telefon kaybı vb.).
-                if not g.yk.get('sahip'):raise kullanicilar.Yasak('İki adımlı doğrulamayı sıfırlamayı ve güvenilen cihazları iptal etmeyi yalnız sahip yapabilir.')
+                # 2.4.1: iki adımlı doğrulamayı sıfırlama / güvenilen cihazları iptal (telefon kaybı vb.).
+                # 2.5.1 (I): süperadmin (firma yöneticisi) de yapar: proje kullanıcıları, diğer süperadminler ve kendisi; sahip
+                # hesaplarına yalnız sahip dokunur. Yazılı onay, denetim satırı ve hedefin oturumlarının düşmesi aynıdır.
+                if not (g.yk.get('admin') or g.yk.get('sahip')):raise kullanicilar.Yasak(IKI_ADIM_SIFIRLA_YASAK)
+                if not g.yk.get('sahip') and yetki.sahip_mi(hedef.get('yetki')):raise kullanicilar.Yasak(SAHIP_2FA_YASAK)
                 if op=='iki_adim_sifirla':
                     _onay_kontrol('İki adımlı doğrulamayı sıfırlama',ad)
                     onceki,cihaz=iki_adim.sifirla(baglanti(),ad,actor,ip())
@@ -1891,12 +1962,14 @@ def yonetim_kullanicilar():
                     mesaj=(ad+' için iki adımlı doğrulama sıfırlandı'+(' (%d güvenilen cihaz kaldırıldı)' % cihaz if cihaz else '')+
                            '; açık oturumları kapandı. Zorunluysa bir sonraki girişte yeniden kurar.') if onceki else ad+' hesabında iki adımlı doğrulama zaten kapalıydı; kalan kayıtlar temizlendi.'
                 else:
-                    n=iki_adim.cihazlari_kaldir(baglanti(),ad,actor,ip(),'sahip iptal etti')
+                    n=iki_adim.cihazlari_kaldir(baglanti(),ad,actor,ip(),'sahip iptal etti' if g.yk.get('sahip') else 'süperadmin iptal etti')
                     mesaj='%s: %d güvenilen cihaz iptal edildi; bir sonraki girişte kod sorulur.' % (ad,n)
             else:raise ValueError('Bilinmeyen işlem.')
             flash(mesaj);return redirect(url_for('yonetim_kullanicilar'))
         except kullanicilar.Yasak as e:mesaj='Hata: '+str(e);durum=403
         except ValueError as e:mesaj='Hata: '+str(e);durum=200  # eski davranış: hata mesajıyla aynı sayfa (200)
+        # 2.5.1 (I): hata, bir hesabın Düzenle panelinden geldiyse o panel açık gelir (yeniden açıp aramak gerekmez).
+        if request.form.get('islem')!='ekle':acik_satir=(request.form.get('ad') or '').strip().lower()
     users=[]
     ben_sahip=bool(g.yk.get('sahip'))
     c_ia=baglanti();pol=iki_adim.politika(c_ia)
@@ -1909,6 +1982,10 @@ def yonetim_kullanicilar():
         safe.update(ozet=yetki.ozet(user['yetki']),rol=rol,rol_adi=yetki.ROL_ADLARI[rol] if rol!='proje' else yetki.rol_etiketi(parsed),
                     duzenlenebilir=ben_sahip or rol=='proje',
                     iki_adim_duzenlenebilir=ben_sahip or rol=='proje' or user['kullanici_adi']==g.k['kullanici_adi'],
+                    # 2.5.1 (I): 2FA sıfırlama / cihaz iptali: sahip herkeste, süperadmin sahip hesapları dışında
+                    iki_adim_sifirlanabilir=ben_sahip or rol!='sahip',ben=user['kullanici_adi']==g.k['kullanici_adi'],
+                    proje_ozetleri=[dict(kod=p,seviye=yetki.proje_seviyesi(a),eylemler=sorted(a)) for p,a in sorted(parsed['projeler'].items())],
+                    proje_satirlari=_proje_satirlari(parsed['projeler']),
                     rol_aciklama=yetki.ROL_ACIKLAMALARI[rol],
                     parsed_yetkiler=dict(rol={'sahip':'sahip','superadmin':'superadmin'}.get(rol,'admin'),
                     projeler=list(parsed['projeler']),eylemler={p:list(a) for p,a in parsed['projeler'].items()}))
@@ -1917,7 +1994,7 @@ def yonetim_kullanicilar():
     sahip_var=kullanicilar.aktif_sahip_var(AYAR)
     # 2.5.0: "Sahip hesabını belirleyin" kartı süperadmine yalnız hiç sahip olmamış kurulumda görünür.
     sahip_ata_acik=not sahip_var and (ben_sahip or not kullanicilar.sahip_gecmisi_var(AYAR))
-    return render_template('kullanicilar.html',kullanicilar=users,mesaj=mesaj,tum_projeler=projeler(),gecici_sifre=gecici,
+    return render_template('kullanicilar.html',kullanicilar=users,mesaj=mesaj,tum_projeler=projeler(),gecici_sifre=gecici,acik_satir=acik_satir,
                            ben_sahip=ben_sahip,sahip_var=sahip_var,sahip_ata_acik=sahip_ata_acik,sahip_adaylari=[u for u in users if u['aktif']],
                            iki_adim_politika=pol,iki_adim_politika_adi=iki_adim.POLITIKA_ADLARI[pol],iki_adim_bekleyen=[u['kullanici_adi'] for u in users if u['aktif'] and u['iki_adim']=='zorunlu_bekliyor']),durum
 

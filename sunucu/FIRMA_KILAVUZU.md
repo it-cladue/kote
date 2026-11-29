@@ -31,9 +31,20 @@ Kendi rolünüz sağ üstte adınızın altında yazar.
 
 Proje adminlerinin her şeyine ek olarak:
 
-- **Yönetim → Firma → Kullanıcılar**: yeni proje admini ekleyin, projelerini ve haklarını (Onay / Düzenleme / Silme)
-  seçin. Yeni hesap ilk girişte şifresini değiştirir ve varsayılan olarak iki adımlı doğrulama (Google Authenticator)
-  kurar. Ayrılan çalışanın hesabını **pasife alın**; silmeye gerek yoktur, geçmişi korunur.
+- **Yönetim → Firma → Kullanıcılar**: listede her hesabın rolü, projeleri, 2FA durumu ("2FA kurulu" / "Henüz kurmadı —
+  ilk girişte kuracak" / "Zorunlu değil") ve Aktif / Pasif durumu görünür. Yeni hesap için **Yeni kullanıcı**: kullanıcı
+  adı, görünen ad, rol (Proje kullanıcısı), projeler ve her proje için seviye seçin: **Görüntüleyici** (görür),
+  **Düzenleyici** (ayrıca düzenler), **Proje admini** (ayrıca onaylar, yorum yazar, siler). Geçici şifre hazır gelir;
+  **Kaydet**'ten sonra çıkan kartta kullanıcı adı ve şifre **bir kez** görünür, kopyalayıp kişiye iletin. Kişi ilk
+  girişte şifresini değiştirir ve Google Authenticator kurar. Bir hesabı değiştirmek için satırındaki **Düzenle**:
+  seviye, şifre sıfırlama, 2FA sıfırlama, güvenilen cihazları iptal, pasife alma. Ayrılan çalışanın hesabını
+  **pasife alın**; silmeye gerek yoktur, geçmişi korunur.
+- **2FA sıfırlama** (telefon kaybolduysa): Düzenle → İşlemler → **2FA sıfırla** (onay için kullanıcı adını yazarsınız).
+  Proje kullanıcılarının, diğer süperadminlerin ve kendinizin 2FA'sını sıfırlayabilirsiniz; **sahibin 2FA'sını yalnız
+  sahip sıfırlar**. Kişinin açık oturumları kapanır, bir sonraki girişte yeniden kurar.
+- **2.5.1 güncellemesinden sonra** herkes (2FA'sı henüz kurulu olmayan her hesap) bir sonraki girişinde önce Google
+  Authenticator kurar; kurmadan panel açılmaz (yaklaşık 2 dakika). Gerçekten gerekmeyen bir hesapta zorunluluğu
+  Düzenle → "İki adımlı doğrulama zorunluluğu" → "Zorunlu değil" ile kaldırabilirsiniz.
 - **Yönetim → Firma → Proje / Kategoriler**: proje ve kategori ekleyin, kullanılmayanları pasife alın. Telegram botu yeni
   seçimleri hemen görür.
 - **İşlem Geçmişi**: bütün projelerin kayıt hareketleri ve hesap olayları (giriş, kullanıcı ekleme, 2FA).
@@ -62,5 +73,7 @@ süperadminin 2FA zorunluluğunu değiştirmek. Kendi 2FA zorunluluğunuzu ve pr
 - Hatırlatma ya da özet bildirimlerinin saatini değiştirmek istiyorsunuz.
 - Kategori temizliği yapacaksınız: önce sahibin **yedek almasını** isteyin. Temizlik yalnız yedekten geri alınır.
 - Dış bir sisteme veri aktarımı ya da API erişimi gerekiyor.
-- Yeni bir süperadmin hesabı gerekiyor ya da bir süperadminin telefonu kayboldu (2FA sıfırlama yalnız sahipte).
+- Yeni bir süperadmin hesabı gerekiyor.
+- Sahibin telefonu kayboldu ya da başka süperadmin olmadığı için kendi 2FA'nızı sıfırlatacak kimse yok (proje
+  kullanıcılarının ve diğer süperadminlerin 2FA'sını siz sıfırlarsınız).
 - Panel "Bu adresten erişim izinli değil" diyor (ofis IP adresi değişmiş olabilir).

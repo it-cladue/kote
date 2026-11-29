@@ -665,15 +665,9 @@ pre.log { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius
   .eslestirme-ipucu { display: none; }
   .sifre-deger code { font-size: 16px; }
   .kart-baslik .btn { flex: 1 1 auto; }
-  /* Kullanıcı listesi: telefonda yatay kaydırma yerine sarmalanır; Düzenle düğmesi ad hücresine taşınır, işlem sütunu gizlenir. */
+  /* Kullanıcı listesi: telefonda yatay kaydırma yok; 2.5.1 (I) ile satırlar kart olur (dosyanın sonundaki kurallar). */
   .kullanici-listesi .tablo { min-width: 0; }
   .kullanici-listesi .tablo td { max-width: none; }
-  .kullanici-listesi .tablo .islem-hucre { display: none; }
-  .kullanici-listesi .tablo td[colspan] { display: table-cell; }
-  .kullanici-listesi .kapsam-listesi { max-width: 150px; }
-  /* 2.4.1: telefonda 2FA sütunu gizlenir, aynı bilgi Durum hücresinin altında görünür (tablo ekrana sığar). */
-  .kullanici-listesi .tablo .iki-adim-hucre, .kullanici-listesi .tablo thead th.iki-adim-baslik { display: none; }
-  .kullanici-listesi .iki-adim-telefon { display: block; margin-top: 6px; font-size: 12.5px; color: var(--soluk); }
   /* Sözcükler ortadan bölünmesin (anywhere yerine break-word); dar hücre boşluğu sütunlara yer açar. */
   .kullanici-listesi .tablo th, .kullanici-listesi .tablo td { padding: 8px 7px; }
   .kullanici-listesi .tablo td { overflow-wrap: break-word; }
@@ -1075,10 +1069,8 @@ pre.api-kod code { background: none; color: inherit; padding: 0; font-size: inhe
 .iki-adim-izgara > * { min-width: 0; }
 .iki-adim-izgara .form-iki { grid-template-columns: 1fr; }
 .iki-adim-hucre small { display: block; color: var(--soluk); }
-.iki-adim-telefon { display: none; }
 /* 2.4.2: hesap başına 2FA zorunluluğu politikadan farklıysa küçük not */
 .iki-adim-hucre small.iki-adim-hesap { font-size: 12px; }
-.iki-adim-telefon small.iki-adim-hesap { margin-left: 6px; }
 .durum-etiket.uyari-etiket { background: var(--sari-yumusak); color: var(--sari); }
 .iki-adim-yonetim { border-top: 1px dashed var(--cizgi); margin-top: 12px; padding-top: 10px; }
 .iki-adim-yonetim form { margin: 6px 0; }
@@ -1099,3 +1091,89 @@ pre.api-kod code { background: none; color: inherit; padding: 0; font-size: inhe
 /* 2.5.0 (B): açık düzeltme talebi sayısı — "Yönetim" düğmesinde ve "Düzeltme talepleri" satırında küçük rozet
    (süperadmin / sahip; sayı 0 iken gizli). Ayrı bir üst menü bağlantısı eklenmez; başlık tek satırda kalır. */
 .talep-sayi-rozet { position: relative; display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--sari); color: #1f1a05; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; vertical-align: 1px; }
+
+/* ---------- 2.5.1 (I): Kullanıcılar — sade liste, Düzenle paneli, Yeni kullanıcı sayfası ---------- */
+.kullanici-tablosu td { vertical-align: top; }
+.kullanici-tablosu td small { display: block; }
+.kullanici-tablosu .kapsam-listesi { gap: 5px; }
+.kullanici-tablosu .iki-adim-hucre .durum-etiket { white-space: normal; }
+.kullanici-tablosu .islem-hucre { text-align: right; white-space: nowrap; }
+.durum-etiket.rol-etiket { background: var(--birincil-yumusak); color: var(--birincil-koyu); }
+:root[data-theme="dark"] .durum-etiket.rol-etiket { color: var(--birincil); }
+.proje-cip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 7px; border: 1px solid var(--cizgi); border-radius: 999px; background: var(--yuzey-2); color: var(--yazi-2); font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.proje-nokta { width: 9px; height: 9px; border-radius: 50%; background: var(--renk, var(--soluk)); flex: none; }
+.duzenle-satiri > td { background: var(--yuzey-2); padding: 0 !important; }
+.duzenle-paneli { padding: var(--b2) var(--b3) var(--b3); border-left: 3px solid var(--birincil); }
+.duzenle-paneli .panel-baslik { display: flex; justify-content: space-between; align-items: center; gap: var(--b1); margin-bottom: var(--b1); }
+.duzenle-paneli .panel-baslik h3 { margin: 0; font-size: 1.05rem; }
+.duzenle-paneli .panel-baslik h3 small { display: inline; margin-left: 6px; font-weight: 500; }
+.kullanici-formu-govde { display: grid; gap: var(--b2); }
+.kullanici-formu-govde .form-grup { margin: 0; }
+fieldset.form-grup, .kullanici-formu-govde fieldset { border: 1px solid var(--cizgi); border-radius: var(--yuvarlak); padding: 12px 14px 14px; background: var(--kart); min-width: 0; }
+.kullanici-formu-govde .form-iki { border: 0; padding: 0; background: none; }
+.kullanici-formu-govde legend { font-weight: 700; padding: 0 5px; }
+.kullanici-formu-govde .form-eylemler { margin: 0; }
+.durum-alanlari .satir-label { margin: 4px 0 !important; }
+.proje-yetkileri .yardim-metni { margin: 0 0 10px; }
+.proje-yetki-listesi { display: grid; gap: 6px; }
+.proje-yetki-satiri { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(170px, 220px) minmax(0, 1.4fr); gap: 6px 12px; align-items: start; padding: 8px 10px; border: 1px solid var(--cizgi); border-radius: var(--yuvarlak-kucuk); background: var(--yuzey-2); }
+.proje-yetki-satiri.secili { border-color: color-mix(in srgb, var(--birincil) 55%, var(--cizgi)); background: var(--birincil-yumusak); }
+.proje-yetki-satiri .proje-sec { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 36px; flex-wrap: wrap; }
+.proje-yetki-satiri .proje-sec small { display: inline; }
+.proje-yetki-satiri select { width: 100%; }
+.ayrinti-yetki summary { cursor: pointer; color: var(--birincil); font-weight: 600; font-size: 13px; min-height: 36px; display: flex; align-items: center; }
+.ayrinti-yetki .eylem-secimleri { margin: 4px 0 6px; }
+.ayrinti-yetki small { display: block; }
+.sifre-satiri { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.sifre-satiri .sifre-girdi { flex: 1 1 220px; min-width: 0; font-family: var(--mono); font-size: 16px; letter-spacing: .04em; }
+.sifre-satiri .sifre-girdi[readonly] { background: var(--yuzey-3); }
+.sifre-alani small, .iki-adim-secimi small { display: block; margin-top: 6px; }
+.iki-adim-secimi .satir-label { align-items: flex-start; padding: 10px 12px; border: 1px solid var(--cizgi); border-radius: var(--yuvarlak); background: var(--kart); }
+.iki-adim-secimi .satir-label span, .rol-secimi .satir-label span { display: flex; flex-direction: column; }
+.yeni-kullanici-karti { max-width: 920px; }
+.islemler { margin-top: var(--b2); border-top: 1px solid var(--cizgi); padding-top: var(--b1); }
+.islemler h4 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--soluk); }
+.islemler .iki-adim-yonetim { border-top: 0; margin: 0; padding: 0; }
+.islemler .islem-satiri, .islemler .iki-adim-yonetim form.islem-satiri { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin: 0; padding: 10px 0; border-bottom: 1px dashed var(--cizgi); }
+.islemler .islem-metin { display: flex; flex-direction: column; min-width: 0; flex: 1 1 260px; }
+.islemler .islem-metin small { display: block; }
+.islemler .islem-girdi { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.islemler .islem-girdi input { width: 190px; max-width: 100%; }
+.basari-karti { border-color: color-mix(in srgb, var(--yesil) 50%, var(--cizgi)); background: var(--yesil-yumusak); }
+#gecici-sifre { scroll-margin-top: 76px; } /* #gecici-sifre atlamasında başlık ve "Şifreyi kopyala" yapışkan üst çubuğun altında kalmasın */
+.kullanici-satiri.soluk { opacity: 1; } /* pasif satırda yalnız bilgi hücreleri soluk; Düzenle düğmesi (Aktifleştir'e giden yol) tam görünür */
+.kullanici-satiri.soluk > td:not(.islem-hucre) { opacity: .6; }
+.bekleyen-listesi { margin-top: 4px; font-size: 12.5px; }
+.bekleyen-listesi summary { cursor: pointer; color: var(--birincil); font-weight: 600; }
+.bekleyen-adlar { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
+.basari-bilgi { display: flex; gap: var(--b3); flex-wrap: wrap; margin: 0 0 var(--b1); }
+.basari-bilgi dt { font-size: 12px; color: var(--soluk); }
+.basari-bilgi dd { margin: 2px 0 0; }
+.basari-bilgi code { font-size: 16px; padding: 3px 8px; }
+.basari-cumle { font-size: 14.5px; }
+@media (max-width: 900px) {
+  .proje-yetki-satiri { grid-template-columns: minmax(0, 1fr) minmax(150px, 200px); }
+  .proje-yetki-satiri .ayrinti-hucre { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  /* Telefonda kullanıcı tablosu kartlara dönüşür; her hücre kendi başlığını (data-etiket) gösterir. */
+  .kullanici-listesi .tablo thead { display: none; }
+  .kullanici-listesi .tablo, .kullanici-listesi .tablo tbody { display: block; width: 100%; }
+  .kullanici-listesi .tablo tr.kullanici-satiri { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 12px 4px; border-bottom: 1px solid var(--cizgi); }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td { display: block; padding: 0; border: 0; min-width: 0; }
+  .kullanici-listesi .tablo td[data-etiket]::before { content: attr(data-etiket); display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--soluk); margin-bottom: 2px; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Kullanıcı"], .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Projeler"] { grid-column: 1 / -1; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td.islem-hucre { grid-column: 1 / -1; text-align: left; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td.islem-hucre .btn { width: 100%; min-height: 44px; justify-content: center; }
+  .kullanici-listesi .tablo tr.duzenle-satiri { display: block; }
+  .kullanici-listesi .tablo tr.duzenle-satiri[hidden] { display: none !important; }
+  .kullanici-listesi .tablo tr.duzenle-satiri > td { display: block; }
+  .duzenle-paneli { padding: 12px; border-left-width: 0; border-top: 3px solid var(--birincil); }
+  .proje-yetki-satiri { grid-template-columns: minmax(0, 1fr); }
+  .proje-cip { white-space: normal; }
+  .islemler .islem-girdi, .islemler .islem-girdi input, .islemler .islem-satiri > .btn { width: 100%; }
+  .islemler .islem-girdi .btn { flex: 1 1 auto; }
+  .sifre-satiri .btn { flex: 1 1 auto; min-height: 44px; }
+  .basari-bilgi { gap: var(--b1); flex-direction: column; }
+  #gecici-sifre { scroll-margin-top: 72px; }
+}

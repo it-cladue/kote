@@ -188,6 +188,20 @@ def parola_politikasi(ad, yeni, eski=None):
     return None
 
 
+_GECICI_HARFLER = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # karışan 0/O, 1/l/I yok
+
+
+def gecici_parola_uret():
+    """2.5.1 (I): Yeni kullanıcı formunda önceden doldurulan, okunması ve yazdırılması kolay geçici parola:
+    dört gruplu 'Abcd-Efgh-2jkm-Npqr' biçimi (16 rastgele karakter, ~90 bit). Küçük harf, büyük harf ve rakam
+    her zaman bulunur; parola_politikasi'ndan geçer (yaygın değildir; 3+ harfli kullanıcı adını içerme olasılığı
+    ihmal edilebilir ve sunucu kaydederken yine denetler)."""
+    while True:
+        ham = ''.join(secrets.choice(_GECICI_HARFLER) for _ in range(16))
+        if re.search('[a-z]', ham) and re.search('[A-Z]', ham) and re.search('[0-9]', ham):
+            return '-'.join(ham[i:i + 4] for i in range(0, 16, 4))
+
+
 def parola_dogru(ayar, ad, sifre):
     """Oturumu açık kullanıcının mevcut parolasını doğrular; kilit sayacına DOKUNMAZ (/sifre sayfası için).
     Olmayan/pasif hesapta da hash maliyeti ödenir."""

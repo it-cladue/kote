@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{# 2.5.1 (I) — Yeni kullanıcı: ayrı, sade sayfa. Alan sırası: Kullanıcı adı, Görünen ad, Rol, Projeler ve seviye,
+   Geçici şifre, İki adımlı doğrulama, Kaydet. Gönderim panel.yonetim_kullanici_yeni → _kullanici_ekle (liste sayfasındaki
+   eski islem=ekle ile aynı kurallar). #}
+{% import "_kullanici_form.html" as kf with context %}
+{% block baslik %}Yeni kullanıcı — Kanıt Paneli{% endblock %}
+{% block icerik %}
+<section class="sayfa-baslik">
+  <div><p class="ust-etiket"><a href="{{ url_for('yonetim_kullanicilar') }}">Kullanıcılar</a></p><h1>Yeni kullanıcı</h1><p>Hesabı açın, ekrandaki geçici şifreyi kişiye verin. Kişi ilk girişte kendi şifresini belirler{{ ' ve Google Authenticator kurar' if f.iki_adim }}.</p></div>
+</section>
+{% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="{{ 'alert' if mesaj.startswith('Hata') else 'status' }}" id="kullanici-mesaj">{{ mesaj }}</div>{% endif %}
+<section class="kart yeni-kullanici-karti" id="yeni-kullanici" aria-labelledby="yeni-kullanici-baslik">
+  <h2 id="yeni-kullanici-baslik" class="ekran-okuyucu">Yeni kullanıcı formu</h2>
+  <form method="post" action="{{ url_for('yonetim_kullanici_yeni') }}" autocomplete="off" class="kullanici-formu-govde" data-kullanici-form data-yeni-form data-eski-rol="admin" data-eski-aktif="1">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="ekle">
+    <div class="form-grup form-iki">
+      <label for="yeni-ad">Kullanıcı adı<input id="yeni-ad" name="ad" value="{{ f.ad }}" required autocapitalize="off" spellcheck="false" pattern="[a-z0-9_.]{1,40}" maxlength="40" placeholder="ornek.kullanici" autocomplete="off" title="Küçük harf, rakam, nokta ve alt çizgi" data-gecersiz="Kullanıcı adı yalnız küçük harf, rakam, nokta ve alt çizgi içerebilir (en çok 40 karakter)." data-bos="Kullanıcı adı zorunludur." aria-describedby="yeni-ad-not"><small id="yeni-ad-not">Girişte yazılır. Küçük harf, rakam, nokta ve alt çizgi.</small></label>
+      <label for="yeni-gorunen">Görünen ad<input id="yeni-gorunen" name="gorunen_ad" value="{{ f.gorunen_ad }}" maxlength="120" placeholder="Ad Soyad" aria-describedby="yeni-gorunen-not"><small id="yeni-gorunen-not">Listelerde ve kayıtlarda görünen ad.</small></label>
+    </div>
+    {{ kf.rol_secimi(f.rol, ben_sahip, 'yeni') }}
+    {{ kf.proje_tablosu(f.proje_satirlari, 'yeni') }}
+    <fieldset class="form-grup sifre-alani"><legend>Geçici şifre</legend>
+      <div class="sifre-satiri">
+        <label for="yeni-sifre" class="ekran-okuyucu">Geçici şifre</label>
+        <input id="yeni-sifre" type="text" name="sifre" value="{{ f.sifre }}"{{ ' readonly' if f.sifre_kaynak == 'uretildi' }} required minlength="8" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" class="sifre-girdi" data-sifre-alani data-gecersiz="Şifre en az 8 karakter olmalı." aria-describedby="yeni-sifre-not">
+        <button type="button" class="btn" data-kopyala-alan="yeni-sifre">Kopyala</button>
+        <button type="button" class="btn" data-kendim aria-pressed="{{ 'true' if f.sifre_kaynak == 'elle' else 'false' }}">{{ 'Üretilen şifreyi kullan' if f.sifre_kaynak == 'elle' else 'Kendim yazayım' }}</button>
+      </div>
+      <input type="hidden" name="sifre_kaynak" value="{{ f.sifre_kaynak }}" data-sifre-kaynak>
+      <small id="yeni-sifre-not">Güçlü bir şifre hazırlandı. Kaydettikten sonra bir kez daha gösterilir; kişiye iletin. Kendiniz yazarsanız: en az 8 karakter, kullanıcı adını içermesin, yaygın bir şifre olmasın.</small>
+    </fieldset>
+    <div class="form-grup iki-adim-secimi">
+      <input type="hidden" name="iki_adim_alan" value="1">
+      <label class="satir-label"><input type="checkbox" name="iki_adim_zorunlu" value="1"{{ ' checked' if f.iki_adim }} data-yeni-iki-adim aria-describedby="yeni-iki-adim-not"> <span><b>İki adımlı doğrulama zorunlu</b><small id="yeni-iki-adim-not">Kişi ilk girişte telefonuna Google Authenticator kurar; kurmadan panel açılmaz. Yalnız gerçekten gerekmiyorsa kaldırın.</small></span></label>
+    </div>
+    <div class="onay-alani" data-onay-alani hidden>
+      <label>Onay <small>(süperadmin/sahip hesabı açmak için yeni kullanıcı adını yazın)</small><input name="onay" autocomplete="off" autocapitalize="off" spellcheck="false" data-onay-girdi></label>
+      <p class="kucukyazi" data-onay-neden></p>
+    </div>
+    <div class="form-eylemler"><button class="btn birincil">Kaydet</button><a class="btn" href="{{ url_for('yonetim_kullanicilar') }}">Vazgeç</a></div>
+  </form>
+</section>
+{% endblock %}
+{% block script %}{{ kf.betik() }}{% endblock %}

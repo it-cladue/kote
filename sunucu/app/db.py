@@ -193,7 +193,8 @@ def _ready(conn):
                 and ayar_al(conn, 'core_schema_250_kisi') == '1'
                 and ayar_al(conn, 'core_schema_250_aktarim') == '1'
                 and ayar_al(conn, 'core_schema_250_bekleyen') == '1'  # 2.5.0 (D): bekleyen_tercih + eski hatırlatmalar okundu
-                and ayar_al(conn, 'core_schema_251_kilit') == '1')  # 2.5.1 (G): kayit_kilitleri (inceleme kilidi; app/kilit.py)
+                and ayar_al(conn, 'core_schema_251_kilit') == '1'  # 2.5.1 (G): kayit_kilitleri (inceleme kilidi; app/kilit.py)
+                and ayar_al(conn, 'core_schema_251_iki_adim_herkes') == '1')  # 2.5.1 (I): mevcut hesaplar 2FA zorunlu
     except sqlite3.OperationalError:
         return False
 
@@ -257,6 +258,10 @@ def baglan(yol):
             bekleyen.ensure_schema(conn)  # 2.5.0 (D): bayrağı (core_schema_250_bekleyen) kendisi yazar
             from . import kilit
             kilit.ensure_schema(conn)  # 2.5.1 (G): inceleme kilidi; bayrağı (core_schema_251_kilit) kendisi yazar
+            # 2.5.1 (I): "politikaya göre" (NULL) hesaplar bir kez "zorunlu" olur; bayrağı (core_schema_251_iki_adim_herkes) kendisi yazar.
+            from . import iki_adim
+            if ayar_al(conn, 'core_schema_251_iki_adim_herkes') != '1':
+                iki_adim.herkese_zorunlu_gecisi(conn)
         return conn
     except BaseException:
         conn.close()

@@ -55,5 +55,8 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
   Telegram yönetici girişi) yalnız siz görürsünüz. Firma yöneticisinin CSV indirmeleri de size "İşlem Geçmişi CSV"
   olarak görünür.
 - Firma "bu sayfa teknik" uyarısıyla geldiğinde istenen işi siz yaparsınız: hatırlatma saati, yedekten dönüş, IP
-  listesi, yeni süperadmin, 2FA sıfırlama.
+  listesi, yeni süperadmin. 2FA sıfırlamayı 2.5.1'den beri süperadmin de yapar (sahip hesapları hariç); size yalnız
+  sahip hesaplarının 2FA'sı ya da tek süperadminin kendi 2FA'sı kalır (sizde veya sunucuda `2fa-sifirla`).
+- 2.5.1 güncellemesinden sonra 2FA'sı kurulu olmayan her hesap (sahip dahil) bir sonraki girişinde Google Authenticator
+  kurar; kendi sahip hesabınızda 2FA kurulu değilse ilk girişte siz de kurarsınız.
 - Firma yöneticisi ayrılırsa: hesabını pasife alın (yalnız sahip yapabilir), yeni süperadmin açın.

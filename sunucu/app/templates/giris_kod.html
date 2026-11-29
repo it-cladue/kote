@@ -24,7 +24,7 @@
   {% endif %}
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit" class="btn birincil genis">Doğrula ve gir</button>
-  <p class="giris-alt">Bu adım <span id="kod-sure" data-kalan="{{ kalan_sn }}">{{ (kalan_sn // 60) }} dk {{ '%02d' % (kalan_sn % 60) }} sn</span> içinde tamamlanmalı; süre dolarsa şifreyle yeniden başlarsınız. Telefonunuzu kaybettiyseniz ve kurtarma kodunuz yoksa sahibe başvurun: iki adımlı doğrulamanızı sıfırlayabilir.<br><a href="{{ url_for('giris') }}">Başka hesapla giriş yap</a></p>
+  <p class="giris-alt">Bu adım <span id="kod-sure" data-kalan="{{ kalan_sn }}">{{ (kalan_sn // 60) }} dk {{ '%02d' % (kalan_sn % 60) }} sn</span> içinde tamamlanmalı; süre dolarsa şifreyle yeniden başlarsınız. Telefonunuzu kaybettiyseniz ve kurtarma kodunuz yoksa {% if sahip_hesap %}başka bir sahibe başvurun ya da sunucuda <code>2fa-sifirla</code> komutunu çalıştırın (süperadmin sahibin 2FA’sını sıfırlayamaz).{% else %}firma yöneticinize (süperadmin) ya da sahibe başvurun: iki adımlı doğrulamanızı sıfırlayabilir.{% endif %}<br><a href="{{ url_for('giris') }}">Başka hesapla giriş yap</a></p>
 </form>
 <script nonce="{{ csp_nonce }}">
 (function(){var e=document.getElementById('kod-sure');if(!e)return;var kalan=parseInt(e.getAttribute('data-kalan'),10)||0;var bitis=Date.now()+kalan*1000;

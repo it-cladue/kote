@@ -153,6 +153,32 @@ def rol_etiketi(yk):
     return 'Görüntüleyici'
 
 
+# 2.5.1 (I): Kullanıcılar sayfasındaki hazır yetki seviyeleri (proje başına tek seçim). Okuma ve görsel her seviyede vardır
+# (formdaki eski kural); seviyeler yalnız ek eylemleri belirler. Etiketler rol_etiketi ile birebir aynıdır: bir hesabın bütün
+# projeleri aynı hazır seviyedeyse Rol sütununda da o ad görünür. Hiçbir hazır seviyeye uymayan izin 'ozel' sayılır.
+SEVIYELER = (('goruntuleyici', 'Görüntüleyici'), ('duzenleyici', 'Düzenleyici'), ('proje_admini', 'Proje admini'))
+SEVIYE_EYLEMLERI = {'goruntuleyici': frozenset(), 'duzenleyici': frozenset({'duzenle'}),
+                    'proje_admini': frozenset({'kt', 'duzenle', 'sil'})}
+SEVIYE_ADLARI = dict(SEVIYELER, ozel='Özel')
+EK_EYLEMLER = ('kt', 'duzenle', 'sil')  # seçilebilen eylemler; 'oku' ve 'gorsel' her seçili projede kendiliğinden verilir
+
+
+def proje_seviyesi(eylemler):
+    """Bir projedeki eylem kümesinin hazır seviyesi: 'goruntuleyici' | 'duzenleyici' | 'proje_admini' | 'ozel'."""
+    ek = frozenset(eylemler or ()) & frozenset(EK_EYLEMLER)
+    for kod, kume in SEVIYE_EYLEMLERI.items():
+        if ek == kume:
+            return kod
+    return 'ozel'
+
+
+def seviye_eylemleri(kod):
+    """Hazır seviyenin ek eylemleri (kopya küme). 'ozel' ya da bilinmeyen kod ValueError (çağıran ayrıntılı kutulara bakar)."""
+    if kod not in SEVIYE_EYLEMLERI:
+        raise ValueError('Geçersiz yetki seviyesi.')
+    return set(SEVIYE_EYLEMLERI[kod])
+
+
 def ozet(metin):
     parsed = coz(metin)
     if parsed['sahip']:

@@ -258,7 +258,8 @@ def test_temporary_password_box_and_turkish_validation_hints(web):
     assert r.status_code == 302
     html = c.get('/yonetim/kullanicilar').data.decode()
     assert 'id="gecici-sifre"' in html and 'için geçici şifre üretildi' in html
-    assert 'data-gecersiz="Kullanıcı adı yalnız küçük harf, rakam, nokta ve alt çizgi içerebilir' in html and 'data-bos="Kullanıcı adı zorunludur."' in html
+    yeni = c.get('/yonetim/kullanicilar/yeni').data.decode()  # 2.5.1 (I): Yeni kullanıcı formu ayrı sayfada
+    assert 'data-gecersiz="Kullanıcı adı yalnız küçük harf, rakam, nokta ve alt çizgi içerebilir' in yeni and 'data-bos="Kullanıcı adı zorunludur."' in yeni
     js = (STATIC / 'panel.js').read_text(encoding='utf-8')
     assert "addEventListener('invalid'" in js and 'data-gecersiz' in js and 'setCustomValidity' in js
 

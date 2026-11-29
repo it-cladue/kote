@@ -9,7 +9,7 @@
 </section>
 {% if hata %}<div class="hata" role="alert" id="iki-adim-hata">{{ hata }}</div>{% endif %}
 {% if iki_adim_kilit %}
-<div class="bilgi uyari" role="status" id="iki-adim-zorunlu"><b>Yönetici kararıyla iki adımlı doğrulama hesabınız için zorunlu.</b> Kurulumu bitirene kadar panelin diğer sayfaları açılmaz. Aşağıdaki 4 adım yaklaşık 2 dakika sürer; takılırsanız sahibe başvurun.</div>
+<div class="bilgi uyari" role="status" id="iki-adim-zorunlu"><b>Yönetici kararıyla iki adımlı doğrulama hesabınız için zorunlu.</b> Kurulumu bitirene kadar panelin diğer sayfaları açılmaz. Aşağıdaki 4 adım yaklaşık 2 dakika sürer; takılırsanız {% if yk and yk.sahip %}başka bir sahibe ya da sunucuda <code>2fa-sifirla</code> komutuna başvurun (süperadmin sahibin 2FA’sını sıfırlayamaz){% else %}firma yöneticinize (süperadmin) başvurun{% endif %}.</div>
 {% elif zorunlu and acik %}
 <p class="kucukyazi">Bu hesap için iki adımlı doğrulama yönetici kararıyla zorunlu; kapatılamaz, yalnız yeniden kurulabilir.</p>
 {% endif %}

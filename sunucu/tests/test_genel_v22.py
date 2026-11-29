@@ -93,9 +93,9 @@ def test_beta_added_to_existing_21_database_without_touching_rows(tmp_path):
 def test_beta_visible_in_ui_and_bot_config(web):
     client, config = web
     login(client)
-    for url in ('/yonetim/kullanicilar', '/disa-aktar', '/'):
+    for url in ('/yonetim/kullanicilar/yeni', '/disa-aktar', '/'):  # 2.5.1 (I): proje listesi Yeni kullanıcı sayfasında
         assert 'value="BETA"' in client.get(url).data.decode() or 'BETA' in client.get(url).data.decode(), url
-    assert 'value="BETA"' in client.get('/yonetim/kullanicilar').data.decode()
+    assert 'value="BETA"' in client.get('/yonetim/kullanicilar/yeni').data.decode()
     assert '#FFA500' in client.get('/').data.decode()
     from app import bot_yonetim
     assert 'BETA' in bot_yonetim.config(config)['Projeler']
@@ -113,7 +113,7 @@ def test_password_rule_is_eight_characters(web):
     assert client.post('/sifre', data={'csrf': csrf(client), 'eski': 'Test-Password-123!', 'yeni': 'tam8kara', 'yeni2': 'tam8kara'}).status_code == 302
     assert kullanicilar.dogrula(config, 'testadmin', 'tam8kara')[0]
     assert 'minlength="8"' in client.get('/sifre').data.decode()
-    assert 'minlength="8"' in client.get('/yonetim/kullanicilar').data.decode()
+    assert 'minlength="8"' in client.get('/yonetim/kullanicilar/yeni').data.decode()  # 2.5.1 (I): şifre alanı Yeni kullanıcı sayfasında
     assert client.post('/yonetim/kullanicilar', data={'csrf': csrf(client), 'islem': 'ekle', 'ad': 'yeni8', 'rol': 'admin', 'projeler': 'OF', 'sifre': 'Sekiz123'}).status_code == 302
     assert kullanicilar.bul(config, 'yeni8')['sifre_degistir'] == 1
 

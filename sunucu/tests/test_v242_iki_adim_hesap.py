@@ -53,8 +53,14 @@ def ilk_giris(c, ad):
 
 
 def bekleyenler(html):
-    m = re.search(r'id="iki-adim-bekleyen">Henüz kurmayan: ([^<]*)<', html)
-    return m.group(1).split(', ') if m else []
+    # 2.5.1 (I): başlıkta yalnız sayı ("Henüz kurmayan: N kişi"); adlar açılır listede (data-bekleyen-ad). Sayı ile liste tutarlı olmalı.
+    m = re.search(r'id="iki-adim-bekleyen" data-bekleyen-sayi="(\d+)">Henüz kurmayan: (\d+) kişi<', html)
+    adlar = re.findall(r'data-bekleyen-ad="([^"]+)"', html)
+    if not m:
+        assert adlar == []
+        return []
+    assert int(m.group(1)) == int(m.group(2)) == len(adlar)
+    return adlar
 
 
 # ================================================================ T1: şema / geçiş
@@ -126,13 +132,13 @@ def test_ekle_varsayilani_politika_semantigini_korur(web):
 def test_yeni_kullanici_formu_kutu_isaretli_ve_metin(web):
     c, a = web
     login(c)
-    html = c.get('/yonetim/kullanicilar').data.decode()
+    # 2.5.1 (I): Yeni kullanıcı formu ayrı sayfada (/yonetim/kullanicilar/yeni); kutu, alan işareti ve anlamı aynı, metin sadeleşti.
+    html = c.get('/yonetim/kullanicilar/yeni').data.decode()
     kutu = re.search(r'<input type="checkbox" name="iki_adim_zorunlu"[^>]*>', html).group(0)
     assert 'checked' in kutu and 'value="1"' in kutu
     assert '<input type="hidden" name="iki_adim_alan" value="1">' in html
-    assert 'İki adımlı doğrulama zorunlu (ilk girişte kurulum ister)' in html
-    assert 'Kutu işaretli kalırsa kullanıcı ilk girişte Google Authenticator kurar; kaldırmak yalnız süperadmin ve sahibe açıktır.' in html
-    assert 'yeni hesaplar varsayılan olarak zorunlu; hesap ayarı politikadan önce gelir' in html
+    assert '<b>İki adımlı doğrulama zorunlu</b>' in html
+    assert 'Kişi ilk girişte telefonuna Google Authenticator kurar; kurmadan panel açılmaz.' in html
 
 
 def test_kutu_degeri_1_disinda_dolu_gelse_de_isaretli_sayilir(web):
@@ -156,7 +162,9 @@ def test_varsayilan_form_zorunlu_kapali_politikada_ilk_giriste_kurulum(web, alan
     d = satirlar(a, "SELECT * FROM denetim WHERE islem='kullanici_ekle' AND anahtar='yeni_kisi'")[0]
     assert d['kullanici'] == 'testadmin' and d['aciklama'] == '2FA zorunluluğu: zorunlu'
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert re.search(r'id="kullanici-yeni_kisi".*?data-iki-adim="zorunlu_bekliyor".*?data-iki-adim-hesap="zorunlu">hesap ayarı: zorunlu<', html, re.S)
+    assert re.search(r'id="kullanici-yeni_kisi".*?data-iki-adim="zorunlu_bekliyor".*?data-iki-adim-hesap="zorunlu"></span>', html, re.S)
+    # 2.5.1 (I): "zorunlu" hesap ayarı görünür not olarak tekrar edilmez (durum etiketi söyler); yalnız "zorunlu değil" not alır.
+    assert 'hesap ayarı: zorunlu<' not in html.split('id="kullanici-yeni_kisi"')[1].split('</tr>')[0]
     assert bekleyenler(html) == ['yeni_kisi']
     cikis(c)
     # İlk giriş: önce geçici şifre değişir, sonra yalnız kurulum sayfası açılır
@@ -360,11 +368,11 @@ def test_henuz_kurmayan_ve_hesap_ayari_etiketleri(web):
     assert bekleyenler(html) == ['zor']
     beklenen = {'pol': ('yok', 'politika'), 'zor': ('zorunlu_bekliyor', 'zorunlu'), 'degil': ('yok', 'degil'), 'testadmin': ('yok', 'degil')}
     for ad, (durum, hesap_ayari) in beklenen.items():
+        # 2.5.1 (I): telefondaki ayrı 2FA rozeti (iki-adim-telefon) kalktı; telefonda satır kart olur ve aynı 2FA hücresi görünür.
         hucre = re.search(r'id="kullanici-%s".*?(<td class="iki-adim-hucre".*?</td>)' % ad, html, re.S).group(1)
-        telefon = re.search(r'id="kullanici-%s".*?(<span class="iki-adim-telefon".*?</td>)' % ad, html, re.S).group(1)
-        for parca in (hucre, telefon):
-            assert 'data-iki-adim-hesap="%s"' % hesap_ayari in parca and ('hesap ayarı:' in parca) is (hesap_ayari != 'politika'), ad
-        assert 'data-iki-adim="%s"' % durum in hucre, ad
+        assert 'data-iki-adim-hesap="%s"' % hesap_ayari in hucre and ('hesap ayarı:' in hucre) is (hesap_ayari == 'degil'), ad  # 2.5.1 (I): not yalnız istisnada
+        assert 'data-iki-adim="%s"' % durum in hucre and 'data-etiket="2FA"' in hucre, ad
+    assert 'iki-adim-telefon' not in html
     ayar(a, 'IKI_ADIM_ZORUNLU', 'hepsi')
     html = c.get('/yonetim/kullanicilar').data.decode()
     assert bekleyenler(html) == ['pol', 'zor']

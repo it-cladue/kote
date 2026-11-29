@@ -1,27 +1,19 @@
 {% extends "base.html" %}
+{# 2.5.1 (I) — Kullanıcılar: sade liste (Kullanıcı / Rol / Projeler / 2FA / Durum / Düzenle). Yeni hesap ayrı sayfada
+   (kullanici_yeni.html). Her satırın Düzenle paneli varsayılan gizlidir (hata varsa o satırın paneli açık gelir).
+   Telefonda (≤ 700 px) tablo kartlara dönüşür; her hücre data-etiket ile kendi başlığını gösterir. #}
+{% import "_kullanici_form.html" as kf with context %}
 {% block baslik %}Kullanıcılar — Kanıt Paneli{% endblock %}
-{% block head %}<style>.onay-alani{border:1px solid var(--uyari,#d97706);border-radius:8px;padding:10px 12px;margin:10px 0;background:color-mix(in srgb,var(--uyari,#d97706) 8%,transparent)}.onay-alani input{max-width:320px}.sahip-kart{border-left:4px solid var(--uyari,#d97706)}.salt-okunur-not{margin:8px 0}</style>{% endblock %}
 {% block icerik %}
 {% set eylem_adlari = {'kt':'Onay','duzenle':'Düzenleme','sil':'Silme','oku':'Okuma','gorsel':'Görsel'} %}
 {% macro kapsam_ozeti(eylemler) -%}
 {%- set sirali = ['kt','duzenle','sil']|select('in', eylemler)|list -%}
 {%- if sirali %}{% for e in sirali %}{{ eylem_adlari.get(e, e) }}{{ ', ' if not loop.last }}{% endfor %}{% else %}yalnız okuma{% endif -%}
 {%- endmacro %}
-{% macro yetki_alanlari(values, prefix='', sahip_yetkili=false) -%}
-  {% set parsed = values.parsed_yetkiler|default({}) %}{% set secili_projeler = parsed.get('projeler',[]) %}{% set eylemler = parsed.get('eylemler',{}) %}
-  <fieldset class="yetki-alanlari"><legend>Rol ve proje kapsamı</legend>
-    <div class="rol-secimi">
-      <label class="satir-label"><input type="radio" name="rol" value="admin" {{ 'checked' if parsed.get('rol','admin') != 'superadmin' }}> <span><b>Proje admini</b><small>Firma çalışanı: yalnız seçili projelerde, seçili işlemleri yapar. Onay hakkı verilirse <i>Proje admini</i>, yalnız düzenleme verilirse <i>Düzenleyici</i>, hiçbiri verilmezse <i>Görüntüleyici</i> görünür.</small></span></label>
-      <label class="satir-label"><input type="radio" name="rol" value="superadmin" {{ 'checked' if parsed.get('rol','') == 'superadmin' }} {{ 'disabled' if not sahip_yetkili }}> <span><b>Süperadmin</b><small>Firma yöneticisi: bütün projeler ve kayıtlar, proje adminleri, proje/kategori kataloğu. Teknik sayfaları (Bot, Arşiv, Yedekler, ayarlar, IP verileri) görmez{% if not sahip_yetkili %} · yalnız sahip atayabilir{% endif %}</small></span></label>
-      <label class="satir-label"><input type="radio" name="rol" value="sahip" {{ 'checked' if parsed.get('rol','') == 'sahip' }} {{ 'disabled' if not sahip_yetkili }}> <span><b>Sahip</b><small>Sistem sahibi (teknik): her şey; teknik sayfalar, süperadminler, API anahtarları ve erişim sınırı. Firmaya verilmez{% if not sahip_yetkili %} · yalnız sahip atayabilir{% endif %}</small></span></label>
-    </div>
-    <div class="yetki-projeleri">{% for p in tum_projeler %}<div class="yetki-proje" style="--renk:{{ renk(p) }}"><label><input type="checkbox" name="projeler" value="{{ p }}" {{ 'checked' if p in secili_projeler }}> <span class="rozet" style="background:{{ renk(p) }};color:{{ metin_rengi(renk(p)) }}">{{ p }}</span></label><div class="eylem-secimleri">{% for code,label in [('kt','Onay / yorum'),('duzenle','Düzenleme'),('sil','Silme') ] %}<label><input type="checkbox" name="eylemler_{{ p }}" value="{{ code }}" {{ 'checked' if code in eylemler.get(p,[]) }}> {{ label }}</label>{% endfor %}</div></div>{% endfor %}</div>
-    <p class="yardim-metni">Seçili her projede okuma ve görsel görüntüleme temel olarak verilir. Proje admini için en az bir proje seçin; süperadmin ve sahip için proje seçimi gerekmez. Süperadmin/sahip rolüne geçiş ve bu rollerden çıkış yazılı onay ister.</p>
-  </fieldset>
-{%- endmacro %}
+{% set iki_adim_adlari = {'acik': '2FA kurulu', 'zorunlu_bekliyor': 'Henüz kurmadı — ilk girişte kuracak', 'yok': 'Zorunlu değil'} %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Erişim yönetimi</p><h1>Panel kullanıcıları</h1><p>Hesapları, rollerini ve proje kapsamlarını buradan yönetin. Yeni hesaplar varsayılan olarak proje admini (proje kullanıcısı) rolündedir; proje kapsamı açıkça seçilir.{% if not ben_sahip %} Süperadmin (firma yöneticisi) ve sahip (sistem sahibi) hesaplarını yalnız sahip düzenler.{% endif %}</p></div>
-  <div class="baslik-eylemler"><a class="btn birincil" href="#yeni-kullanici">Yeni kullanıcı ekle</a></div>
+  <div><p class="ust-etiket">Erişim yönetimi</p><h1>Kullanıcılar</h1><p>Panel hesapları, rolleri ve proje yetkileri. Bir hesabı değiştirmek için satırındaki <b>Düzenle</b> düğmesine basın.{% if not ben_sahip %} Süperadmin ve sahip hesaplarını yalnız sahip düzenler.{% endif %}</p></div>
+  <div class="baslik-eylemler"><a class="btn birincil" href="{{ url_for('yonetim_kullanici_yeni') }}">Yeni kullanıcı</a></div>
 </section>
 {% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="{{ 'alert' if mesaj.startswith('Hata') else 'status' }}" id="kullanici-mesaj">{{ mesaj }}</div>{% endif %}
 {% if sahip_ata_acik %}{# 2.5.0: süperadmine yalnız hiç sahip olmamış kurulumda (ilk kurulum) görünür #}
@@ -37,132 +29,92 @@
   </form>
 </section>
 {% endif %}
-{% if gecici_sifre %}
-<section class="kart sifre-kutusu" id="gecici-sifre" aria-labelledby="gecici-sifre-baslik">
-  <div class="kart-baslik"><div><p class="ust-etiket">{{ 'Üretilen geçici şifre' if gecici_sifre.uretildi else 'İlk giriş şifresi' }}</p><h2 id="gecici-sifre-baslik"><b>{{ gecici_sifre.ad }}</b> için şifre</h2></div><button type="button" class="btn birincil" data-kopyala="{{ gecici_sifre.sifre }}">Şifreyi kopyala</button></div>
-  <p class="sifre-deger"><code id="gecici-sifre-deger">{{ gecici_sifre.sifre }}</code></p>
-  <p class="kucukyazi">Bu şifre yalnız bu sayfada görünür; sayfa yenilenince kaybolur. Kullanıcıya güvenli bir yoldan iletin; ilk girişte kendi şifresini belirleyecek.</p>
-</section>
-{% endif %}
-<div class="kullanici-izgara">
+{{ kf.gecici_kart(gecici_sifre) }}
 <section class="kart kullanici-listesi" aria-labelledby="kullanici-listesi-baslik">
-  <div class="kart-baslik"><div><h2 id="kullanici-listesi-baslik">Mevcut kullanıcılar</h2><p class="kucukyazi" style="margin:0">{{ kullanicilar|length }} hesap · Düzenlemek için satırdaki düğmeyi kullanın. İki adımlı doğrulama politikası: <b id="iki-adim-politika" data-politika="{{ iki_adim_politika }}">{{ iki_adim_politika_adi }}</b> · yeni hesaplar varsayılan olarak zorunlu; hesap ayarı politikadan önce gelir{% if iki_adim_bekleyen %} · <span class="flash-hata" id="iki-adim-bekleyen">Henüz kurmayan: {{ iki_adim_bekleyen|join(', ') }}</span>{% endif %}</p></div></div>
-  <div class="tablo-sarici" tabindex="0" role="region" aria-label="Panel kullanıcıları"><table class="tablo"><thead><tr><th>Kullanıcı</th><th>Rol ve kapsam</th><th>Durum</th><th class="iki-adim-baslik">2FA</th><th class="islem-hucre"><span class="ekran-okuyucu">İşlem</span></th></tr></thead><tbody>
+  <div class="kart-baslik"><div><h2 id="kullanici-listesi-baslik">Hesaplar</h2>
+    <p class="kucukyazi liste-ozeti">{{ kullanicilar|length }} hesap · 2FA kurulu: {{ kullanicilar|selectattr('iki_adim', 'equalto', 'acik')|list|length }} · Genel 2FA politikası: <b id="iki-adim-politika" data-politika="{{ iki_adim_politika }}">{{ iki_adim_politika_adi }}</b>{% if iki_adim_bekleyen %} · <span class="flash-hata" id="iki-adim-bekleyen" data-bekleyen-sayi="{{ iki_adim_bekleyen|length }}">Henüz kurmayan: {{ iki_adim_bekleyen|length }} kişi</span>{% endif %}</p>
+    {% if iki_adim_bekleyen %}<details class="bekleyen-listesi" data-bekleyen-listesi><summary>Henüz kurmayanları göster</summary><ul class="bekleyen-adlar">{% for ad in iki_adim_bekleyen %}<li><a href="#kullanici-{{ ad }}" data-bekleyen-ad="{{ ad }}">{{ ad }}</a></li>{% endfor %}</ul></details>{% endif %}</div></div>
+  <div class="tablo-sarici" role="region" aria-label="Panel kullanıcıları"><table class="tablo kullanici-tablosu"><thead><tr><th>Kullanıcı</th><th>Rol</th><th>Projeler</th><th class="iki-adim-baslik">2FA</th><th>Durum</th><th class="islem-hucre"><span class="ekran-okuyucu">İşlem</span></th></tr></thead><tbody>
   {% for u in kullanicilar %}
   {% set p = u.parsed_yetkiler %}
-  <tr class="{{ 'soluk' if not u.aktif }}" id="kullanici-{{ u.kullanici_adi }}">
-    <td><div class="kullanici-satir-ad"><b>{{ u.ad or u.kullanici_adi }}</b><small>{{ u.kullanici_adi }}</small><button type="button" class="btn kucuk yalniz-telefon" data-ac="duzenle-{{ u.kullanici_adi }}" aria-expanded="false" aria-controls="duzenle-{{ u.kullanici_adi }}">Düzenle</button></div></td>
-    <td>{% if p.rol == 'sahip' %}<span class="durum-etiket aktif tek-satir">Sahip</span><small class="kapsam-notu">sistem sahibi (teknik) · her şey</small>{% elif p.rol == 'superadmin' %}<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">firma yöneticisi · tüm projeler</small>{% else %}<div class="kapsam-listesi">{% for proje in p.projeler %}<span class="rozet" style="background:{{ renk(proje) }};color:{{ metin_rengi(renk(proje)) }}" title="{{ proje }}: {{ kapsam_ozeti(p.eylemler.get(proje,[])) }}">{{ proje }}</span>{% else %}<small>Proje yetkisi yok</small>{% endfor %}{% if p.projeler %}<small>{% for proje in p.projeler %}{{ proje }}: {{ kapsam_ozeti(p.eylemler.get(proje,[])) }}{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}</div>{% endif %}</td>
-    <td>{% if u.aktif %}<span class="durum-etiket aktif">Aktif</span>{% else %}<span class="durum-etiket pasif">Pasif</span>{% endif %}{% if u.sifre_degistir %}<br><small>İlk girişte şifre değiştirecek</small>{% endif %}{% if u.kilit_bitis and u.kilit_bitis > simdi() %}<br><small class="flash-hata">Kilitli: {{ u.kilit_bitis[11:16] }} kadar · Düzenle → "Değişiklikleri kaydet" kilidi hemen açar</small>{% endif %}{% if u.son_giris %}<br><small>Son giriş: {{ u.son_giris }}</small>{% endif %}<span class="iki-adim-telefon" data-iki-adim-telefon="{{ u.iki_adim }}">2FA: {% if u.iki_adim == 'acik' %}<span class="durum-etiket aktif">açık</span>{% elif u.iki_adim == 'zorunlu_bekliyor' %}<span class="durum-etiket uyari-etiket">zorunlu, bekliyor</span>{% else %}<span class="durum-etiket notr">yok</span>{% endif %}{% if u.iki_adim_hesap != 'politika' %}<small class="iki-adim-hesap telefon" data-iki-adim-hesap="{{ u.iki_adim_hesap }}">hesap ayarı: {{ 'zorunlu' if u.iki_adim_hesap == 'zorunlu' else 'zorunlu değil' }}</small>{% else %}<span hidden data-iki-adim-hesap="politika"></span>{% endif %}</span></td>
-    <td class="iki-adim-hucre" data-iki-adim="{{ u.iki_adim }}">{% if u.iki_adim == 'acik' %}<span class="durum-etiket aktif">açık</span>{% if u.iki_adim_cihaz %}<small>{{ u.iki_adim_cihaz }} güvenilen cihaz</small>{% endif %}{% elif u.iki_adim == 'zorunlu_bekliyor' %}<span class="durum-etiket uyari-etiket">zorunlu, bekliyor</span><small>kurulumu yapmadı</small>{% else %}<span class="durum-etiket notr">yok</span>{% endif %}{% if u.iki_adim_hesap != 'politika' %}<small class="iki-adim-hesap" data-iki-adim-hesap="{{ u.iki_adim_hesap }}">hesap ayarı: {{ 'zorunlu' if u.iki_adim_hesap == 'zorunlu' else 'zorunlu değil' }}</small>{% else %}<span hidden data-iki-adim-hesap="politika"></span>{% endif %}</td>
-    <td class="islem-hucre"><button type="button" class="btn kucuk" data-ac="duzenle-{{ u.kullanici_adi }}" aria-expanded="false" aria-controls="duzenle-{{ u.kullanici_adi }}">Düzenle</button></td>
+  <tr class="kullanici-satiri{{ ' soluk' if not u.aktif }}" id="kullanici-{{ u.kullanici_adi }}">
+    <td data-etiket="Kullanıcı"><div class="kullanici-satir-ad"><b>{{ u.ad or u.kullanici_adi }}</b><small>{{ u.kullanici_adi }}{{ ' · siz' if u.ben }}</small></div></td>
+    <td data-etiket="Rol" data-rol-etiketi="{{ u.rol_adi }}">{% if p.rol == 'sahip' %}<span class="durum-etiket aktif tek-satir">Sahip</span><small class="kapsam-notu">sistem sahibi (teknik) · her şey</small>{% elif p.rol == 'superadmin' %}<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">firma yöneticisi · tüm projeler</small>{% else %}<span class="durum-etiket rol-etiket tek-satir">{{ u.rol_adi }}</span>{% endif %}</td>
+    <td data-etiket="Projeler"><div class="kapsam-listesi">{% if p.rol != 'admin' %}<small>Tüm projeler</small>{% else %}{% for po in u.proje_ozetleri %}<span class="proje-cip" style="--renk:{{ renk(po.kod) }}" title="{{ po.kod }}: {{ kapsam_ozeti(po.eylemler) }}"><i class="proje-nokta" aria-hidden="true"></i>{{ po.kod }} · {% if po.seviye == 'ozel' %}Özel: {{ kapsam_ozeti(po.eylemler) }}{% else %}{{ yetki_seviye_adlari[po.seviye] }}{% endif %}</span>{% else %}<small>Proje yetkisi yok</small>{% endfor %}{% endif %}</div></td>
+    <td class="iki-adim-hucre" data-etiket="2FA" data-iki-adim="{{ u.iki_adim }}"><span class="durum-etiket {{ {'acik':'aktif','zorunlu_bekliyor':'uyari-etiket','yok':'notr'}[u.iki_adim] }}">{{ iki_adim_adlari[u.iki_adim] }}</span>{% if u.iki_adim == 'acik' and u.iki_adim_cihaz %}<small>{{ u.iki_adim_cihaz }} güvenilen cihaz</small>{% endif %}{# 2.5.1 (I): görünür not yalnız istisnada (hesap ayarı "zorunlu değil"); "zorunlu" ve "politikaya göre" durum etiketinden okunur, işaret (data-iki-adim-hesap) yine yazılır. #}{% if u.iki_adim_hesap == 'degil' %}<small class="iki-adim-hesap" data-iki-adim-hesap="degil">hesap ayarı: zorunlu değil</small>{% else %}<span hidden data-iki-adim-hesap="{{ u.iki_adim_hesap }}"></span>{% endif %}</td>
+    <td data-etiket="Durum">{% if u.aktif %}<span class="durum-etiket aktif">Aktif</span>{% else %}<span class="durum-etiket pasif">Pasif</span>{% endif %}{% if u.sifre_degistir %}<small>İlk girişte şifre değiştirecek</small>{% endif %}{% if u.kilit_bitis and u.kilit_bitis > simdi() %}<small class="flash-hata">Kilitli: {{ u.kilit_bitis[11:16] }} kadar · Düzenle → Kaydet kilidi hemen açar</small>{% endif %}{% if u.son_giris %}<small>Son giriş: {{ u.son_giris }}</small>{% endif %}</td>
+    <td class="islem-hucre"><button type="button" class="btn kucuk" data-ac="duzenle-{{ u.kullanici_adi }}" aria-expanded="{{ 'true' if acik_satir == u.kullanici_adi else 'false' }}" aria-controls="duzenle-{{ u.kullanici_adi }}">Düzenle</button></td>
   </tr>
-  <tr id="duzenle-{{ u.kullanici_adi }}" hidden><td colspan="5">
+  <tr id="duzenle-{{ u.kullanici_adi }}" class="duzenle-satiri"{{ ' hidden' if acik_satir != u.kullanici_adi }}><td colspan="6"><div class="duzenle-paneli">
+    <div class="panel-baslik"><h3>{{ u.ad or u.kullanici_adi }} <small>{{ u.kullanici_adi }} · {{ u.rol_adi }}</small></h3><button type="button" class="btn kucuk" data-ac="duzenle-{{ u.kullanici_adi }}">Kapat</button></div>
     {% if not u.duzenlenebilir %}
-    <p class="salt-okunur-not bilgi">{{ u.rol_adi }} ({{ u.rol_aciklama }}) hesabını yalnız <b>sahip</b> düzenleyebilir (rol, şifre, pasife alma{{ '' if u.iki_adim_duzenlenebilir else ', iki adımlı doğrulama zorunluluğu' }}){% if u.iki_adim_duzenlenebilir %}; iki adımlı doğrulama zorunluluğu aşağıdan değiştirilebilir{% endif %}. Kendi şifrenizi üst menüdeki "Şifre" bağlantısından değiştirirsiniz.</p>
+    <p class="salt-okunur-not bilgi">{{ u.rol_adi }} ({{ u.rol_aciklama }}) hesabını yalnız <b>sahip</b> düzenleyebilir (rol, şifre, pasife alma{{ '' if u.iki_adim_duzenlenebilir else ', iki adımlı doğrulama zorunluluğu' }}){% if u.iki_adim_duzenlenebilir %}; iki adımlı doğrulama zorunluluğu aşağıdan değiştirilebilir{% endif %}.{% if u.ben %} Kendi şifrenizi üst menüdeki "Şifre" bağlantısından değiştirirsiniz.{% endif %}</p>
     {% else %}
-    <form method="post" autocomplete="off" class="kullanici-duzenle-govde" aria-label="{{ u.kullanici_adi }} hesabını düzenle" data-kullanici-form data-hedef="{{ u.kullanici_adi }}" data-eski-rol="{{ p.rol }}" data-eski-rol-adi="{{ u.rol_adi }}" data-eski-aktif="{{ 1 if u.aktif else 0 }}">
+    <form method="post" autocomplete="off" class="kullanici-formu-govde" aria-label="{{ u.kullanici_adi }} hesabını düzenle" data-kullanici-form data-hedef="{{ u.kullanici_adi }}" data-eski-rol="{{ p.rol }}" data-eski-rol-adi="{{ u.rol_adi }}" data-eski-aktif="{{ 1 if u.aktif else 0 }}">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="guncelle"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
-      <h3>{{ u.kullanici_adi }} hesabını düzenle</h3>
-      <div class="form-iki">
-        <label>Görünen ad<input name="gorunen_ad" value="{{ u.ad or '' }}" maxlength="120"></label>
-        <label>Yeni şifre <small>(değiştirmek için doldurun, en az 8 karakter; geçici sayılır, kullanıcı ilk girişte değiştirir)</small><input type="password" name="sifre" minlength="8" autocomplete="new-password" data-gecersiz="Şifre en az 8 karakter olmalı."></label>
-        <div><label class="satir-label"><input type="checkbox" name="aktif" value="1" {{ 'checked' if u.aktif }}> Aktif hesap</label><label class="satir-label" style="margin-top:8px!important"><input type="checkbox" name="sifredegistir" value="1" {{ 'checked' if u.sifre_degistir }}> Sonraki girişte şifre değiştirsin <small>(yeni şifre girildiğinde her durumda zorunlu)</small></label></div>
+      <div class="form-grup form-iki">
+        <label for="gorunen-{{ u.kullanici_adi }}">Görünen ad<input id="gorunen-{{ u.kullanici_adi }}" name="gorunen_ad" value="{{ u.ad or '' }}" maxlength="120"></label>
+        <fieldset class="durum-alanlari"><legend>Durum</legend>
+          <label class="satir-label"><input type="checkbox" name="aktif" value="1"{{ ' checked' if u.aktif }}{{ ' disabled' if u.ben }}> Aktif hesap{% if u.ben %} <small>(kendi hesabınızı kapatamazsınız)</small>{% endif %}</label>
+          {% if u.ben %}<input type="hidden" name="aktif" value="1">{% endif %}
+          <label class="satir-label"><input type="checkbox" name="sifredegistir" value="1"{{ ' checked' if u.sifre_degistir }}> Sonraki girişte şifresini değiştirsin</label>
+        </fieldset>
       </div>
-      {{ yetki_alanlari(u, sahip_yetkili=ben_sahip) }}
+      {{ kf.rol_secimi(p.rol, ben_sahip, u.kullanici_adi) }}
+      {{ kf.proje_tablosu(u.proje_satirlari, u.kullanici_adi) }}
       <div class="onay-alani" data-onay-alani {{ 'hidden' if p.rol == 'admin' }}>
         <label>Onay <small>(süperadmin/sahip rolüne geçiş, bu rollerden çıkış ya da bu hesabı pasife alma için kullanıcı adını yazın: <b>{{ u.kullanici_adi }}</b>)</small><input name="onay" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="{{ u.kullanici_adi }}" data-onay-girdi></label>
         <p class="kucukyazi" data-onay-neden></p>
       </div>
-      <div class="form-eylemler"><button class="btn birincil">Değişiklikleri kaydet</button><button type="button" class="btn" data-ac="duzenle-{{ u.kullanici_adi }}">Kapat</button></div>
+      <div class="form-eylemler"><button class="btn birincil">Kaydet</button><button type="button" class="btn" data-ac="duzenle-{{ u.kullanici_adi }}">Vazgeç</button></div>
     </form>
-    {% if ben_sahip %}
-    <div class="iki-adim-yonetim" data-iki-adim-yonetim="{{ u.kullanici_adi }}">
-      <h3>İki adımlı doğrulama: {{ {'acik':'açık','zorunlu_bekliyor':'zorunlu, henüz kurmadı','yok':'kapalı'}[u.iki_adim] }}</h3>
-      {% if u.iki_adim == 'acik' %}
-      <form method="post" autocomplete="off" class="form-eylemler" data-iki-adim-sifirla><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iki_adim_sifirla"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}">
-        <label>Onay: kullanıcı adını yazın (<b>{{ u.kullanici_adi }}</b>)<input name="onay" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="{{ u.kullanici_adi }}" data-onay-girdi data-beklenen="{{ u.kullanici_adi }}"></label>
-        <button class="btn kucuk tehlike">İki adımlı doğrulamayı sıfırla</button><small>Telefon kaybolduysa: anahtar, kurtarma kodları ve güvenilen cihazlar silinir, açık oturumları kapanır; kullanıcı yeniden kurar.</small></form>
-      {% if u.iki_adim_cihaz %}
-      <form method="post" class="form-eylemler" data-onay="{{ u.kullanici_adi }} hesabının {{ u.iki_adim_cihaz }} güvenilen cihazı iptal edilsin mi? Bir sonraki girişte kod sorulur."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iki_adim_cihazlar"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><button class="btn kucuk">Güvenilen cihazları iptal et ({{ u.iki_adim_cihaz }})</button></form>
+    {% endif %}
+    <section class="islemler" data-islemler aria-label="{{ u.kullanici_adi }} için işlemler"><h4>İşlemler</h4>
+      {% if u.duzenlenebilir %}
+      <form method="post" class="islem-satiri" data-onay="{{ u.kullanici_adi }} için yeni geçici şifre üretilsin mi? Eski şifre geçersiz olur."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="sifre"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
+        <div class="islem-metin"><b>Şifre sıfırla</b><small>Yeni geçici şifre üretilir ve bir kez gösterilir; kişi ilk girişte değiştirir.</small></div><button class="btn kucuk">Şifre sıfırla</button></form>
       {% endif %}
-      {% else %}<p class="kucukyazi">Kullanıcı kendisi kurar: üst menü → “2FA” ya da Şifre sayfası → İki adımlı doğrulama.{% if u.iki_adim == 'zorunlu_bekliyor' %} {{ 'Hesap ayarı' if u.iki_adim_hesap == 'zorunlu' else 'Politika' }} zorunlu kıldığı için bir sonraki girişinde kurulum sayfasına yönlendirilir.{% endif %}</p>{% endif %}
-    </div>
-    {% endif %}
-    <form method="post" class="form-eylemler" data-onay="{{ u.kullanici_adi }} için geçici şifre üretilsin mi? Eski şifre geçersiz olur."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="sifre"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}"><button class="btn kucuk">Geçici şifre üret</button><small>Üretilen şifre bir kez ekranda gösterilir; kullanıcı ilk girişte değiştirir.</small></form>
-    {% endif %}
-    {# 2.4.2: hesap başına 2FA zorunluluğu. 2.5.0: sahip her satırda; süperadmin yalnız proje kullanıcılarında ve kendi satırında. #}
-    {% if u.iki_adim_duzenlenebilir %}
-    <form method="post" class="form-eylemler iki-adim-zorunluluk" data-iki-adim-zorunluluk="{{ u.kullanici_adi }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iki_adim_zorunlu"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
-      <label>İki adımlı doğrulama zorunluluğu <small>(hesap ayarı politikadan önce gelir; kurulu 2FA kapanmaz; sahip her hesapta, süperadmin yalnız proje kullanıcılarında ve kendisinde değiştirir)</small>
-        <select name="iki_adim_zorunlu" data-iki-adim-zorunlu-sec>
-          <option value="1" {{ 'selected' if u.iki_adim_hesap == 'zorunlu' }}>Zorunlu</option>
-          <option value="0" {{ 'selected' if u.iki_adim_hesap == 'degil' }}>Zorunlu değil</option>
-          <option value="politika" {{ 'selected' if u.iki_adim_hesap == 'politika' }}>Politikaya göre (şu an: {{ iki_adim_politika_adi }})</option>
-        </select></label>
-      <button class="btn kucuk">Zorunluluğu kaydet</button></form>
-    {% endif %}
-    {% if not u.duzenlenebilir %}<div class="form-eylemler"><button type="button" class="btn" data-ac="duzenle-{{ u.kullanici_adi }}">Kapat</button></div>{% endif %}
-  </td></tr>
-  {% else %}<tr><td colspan="5"><div class="bos-tablo">Henüz kullanıcı yok.</div></td></tr>{% endfor %}
+      <div class="iki-adim-yonetim" data-iki-adim-yonetim="{{ u.kullanici_adi }}">
+        {# 2.4.2: hesap başına 2FA zorunluluğu. 2.5.0: sahip her satırda; süperadmin yalnız proje kullanıcılarında ve kendi satırında. #}
+        {% if u.iki_adim_duzenlenebilir %}
+        <form method="post" class="islem-satiri iki-adim-zorunluluk" data-iki-adim-zorunluluk="{{ u.kullanici_adi }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iki_adim_zorunlu"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
+          <div class="islem-metin"><label for="zorunlu-{{ u.kullanici_adi }}"><b>İki adımlı doğrulama zorunluluğu</b></label><small>Zorunluysa kişi kurmadan panel açılmaz. Kurulu doğrulama bu ayarla kapanmaz.</small></div>
+          <span class="islem-girdi"><select name="iki_adim_zorunlu" id="zorunlu-{{ u.kullanici_adi }}" data-iki-adim-zorunlu-sec>
+            <option value="1" {{ 'selected' if u.iki_adim_hesap == 'zorunlu' }}>Zorunlu</option>
+            <option value="0" {{ 'selected' if u.iki_adim_hesap == 'degil' }}>Zorunlu değil</option>
+            <option value="politika" {{ 'selected' if u.iki_adim_hesap == 'politika' }}>Politikaya göre (şu an: {{ iki_adim_politika_adi }})</option>
+          </select><button class="btn kucuk">Zorunluluğu kaydet</button></span></form>
+        {% endif %}
+        {% if u.iki_adim_sifirlanabilir %}
+        {% if u.iki_adim == 'acik' %}
+        <form method="post" autocomplete="off" class="islem-satiri" data-iki-adim-sifirla><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iki_adim_sifirla"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}">
+          <div class="islem-metin"><b>2FA sıfırla</b><small>Telefon kaybolduysa: anahtar, kurtarma kodları ve güvenilen cihazlar silinir, açık oturumları kapanır; kişi bir sonraki girişte yeniden kurar.</small></div>
+          <span class="islem-girdi"><label class="ekran-okuyucu" for="sifirla-onay-{{ u.kullanici_adi }}">Onay için kullanıcı adını yazın</label><input id="sifirla-onay-{{ u.kullanici_adi }}" name="onay" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Onay: {{ u.kullanici_adi }}" data-onay-girdi data-beklenen="{{ u.kullanici_adi }}"><button class="btn kucuk tehlike">2FA sıfırla</button></span></form>
+        {% if u.iki_adim_cihaz %}
+        <form method="post" class="islem-satiri" data-onay="{{ u.kullanici_adi }} hesabının {{ u.iki_adim_cihaz }} güvenilen cihazı iptal edilsin mi? Bir sonraki girişte kod sorulur."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iki_adim_cihazlar"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}">
+          <div class="islem-metin"><b>Güvenilen cihazları iptal et</b><small>“Bu cihazda sorma” denen tarayıcılarda bir sonraki girişte kod yeniden sorulur.</small></div><button class="btn kucuk">Güvenilen cihazları iptal et ({{ u.iki_adim_cihaz }})</button></form>
+        {% endif %}
+        {% else %}
+        <p class="islem-satiri kucukyazi">Bu hesapta iki adımlı doğrulama kurulu değil; sıfırlanacak bir şey yok.{% if u.iki_adim == 'zorunlu_bekliyor' %} {{ 'Hesap ayarı' if u.iki_adim_hesap == 'zorunlu' else 'Politika' }} zorunlu kıldığı için kişi bir sonraki girişinde kurulum sayfasına yönlendirilir.{% else %} Kişi isterse kendisi kurar: üst menü → “2FA”.{% endif %}</p>
+        {% endif %}
+        {% else %}
+        <p class="islem-satiri kucukyazi" data-sahip-2fa-notu>Sahibin 2FA’sını yalnız sahip sıfırlar.</p>
+        {% endif %}
+      </div>
+      {% if u.duzenlenebilir and not u.ben %}
+      <form method="post" autocomplete="off" class="islem-satiri"{{ ' data-yazili-onay' if u.aktif and p.rol != 'admin' }}{% if not (u.aktif and p.rol != 'admin') %} data-onay="{{ u.kullanici_adi }} hesabı {{ 'pasife alınsın' if u.aktif else 'yeniden etkinleştirilsin' }} mi?"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="pasif"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
+        <div class="islem-metin"><b>{{ 'Pasife al' if u.aktif else 'Aktifleştir' }}</b><small>{{ 'Kişi giriş yapamaz; kayıtları ve geçmişi silinmez. Açık oturumları kapanır.' if u.aktif else 'Kişi yeniden giriş yapabilir.' }}</small></div>
+        <span class="islem-girdi">{% if u.aktif and p.rol != 'admin' %}<label class="ekran-okuyucu" for="pasif-onay-{{ u.kullanici_adi }}">Onay için kullanıcı adını yazın</label><input id="pasif-onay-{{ u.kullanici_adi }}" name="onay" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Onay: {{ u.kullanici_adi }}" data-onay-girdi data-beklenen="{{ u.kullanici_adi }}">{% endif %}<button class="btn kucuk{{ ' tehlike' if u.aktif }}">{{ 'Pasife al' if u.aktif else 'Aktifleştir' }}</button></span></form>
+      {% endif %}
+      {% if ben_sahip and p.rol != 'sahip' %}
+      <form method="post" autocomplete="off" class="islem-satiri" data-yazili-onay><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="yetki"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}"><input type="hidden" name="rol" value="sahip">
+        <div class="islem-metin"><b>Sahip yap</b><small>Sistem sahibi (teknik) olur: teknik sayfalar, süperadminler, API anahtarları. Açık oturumları kapanır.</small></div>
+        <span class="islem-girdi"><label class="ekran-okuyucu" for="sahip-onay-{{ u.kullanici_adi }}">Onay için kullanıcı adını yazın</label><input id="sahip-onay-{{ u.kullanici_adi }}" name="onay" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Onay: {{ u.kullanici_adi }}" data-onay-girdi data-beklenen="{{ u.kullanici_adi }}"><button class="btn kucuk">Sahip yap</button></span></form>
+      {% endif %}
+    </section>
+  </div></td></tr>
+  {% else %}<tr><td colspan="6"><div class="bos-tablo">Henüz kullanıcı yok.</div></td></tr>{% endfor %}
   </tbody></table></div>
 </section>
-<section class="kart kullanici-formu" id="yeni-kullanici" aria-labelledby="yeni-kullanici-baslik">
-  <p class="ust-etiket">Yeni hesap</p>
-  <h2 id="yeni-kullanici-baslik">Yeni kullanıcı</h2>
-  <form method="post" autocomplete="off" data-kullanici-form data-yeni-form data-eski-rol="admin" data-eski-aktif="1">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="ekle">
-    <label>Kullanıcı adı <small>(küçük harf, rakam, nokta ve alt çizgi; en çok 40 karakter)</small><input name="ad" required autocapitalize="off" pattern="[a-z0-9_.]{1,40}" placeholder="ornek.kullanici" autocomplete="off" title="Küçük harf, rakam, nokta ve alt çizgi" data-gecersiz="Kullanıcı adı yalnız küçük harf, rakam, nokta ve alt çizgi içerebilir (en çok 40 karakter)." data-bos="Kullanıcı adı zorunludur."></label>
-    <label>Görünen ad<input name="gorunen_ad" maxlength="120" placeholder="Ad Soyad"></label>
-    <label>Şifre <small>(boş bırakılırsa geçici şifre üretilir; en az 8 karakter, çok yaygın parolalar kabul edilmez)</small><input name="sifre" type="password" minlength="8" autocomplete="new-password" data-gecersiz="Şifre en az 8 karakter olmalı."></label>
-    <p class="kucukyazi">Yeni hesap ilk girişte kendi şifresini belirler; buraya yazılan ya da üretilen şifre geçicidir.</p>
-    <input type="hidden" name="iki_adim_alan" value="1"><label class="satir-label"><input type="checkbox" name="iki_adim_zorunlu" value="1" checked data-yeni-iki-adim> İki adımlı doğrulama zorunlu (ilk girişte kurulum ister)</label>
-    <p class="kucukyazi" id="yeni-iki-adim-not">Kutu işaretli kalırsa kullanıcı ilk girişte Google Authenticator kurar; kaldırmak yalnız süperadmin ve sahibe açıktır.</p>
-    {{ yetki_alanlari({}, sahip_yetkili=ben_sahip) }}
-    <div class="onay-alani" data-onay-alani hidden>
-      <label>Onay <small>(süperadmin/sahip hesabı açmak için yeni kullanıcı adını yazın)</small><input name="onay" autocomplete="off" autocapitalize="off" spellcheck="false" data-onay-girdi></label>
-      <p class="kucukyazi" data-onay-neden></p>
-    </div>
-    <button class="btn birincil genis">Kullanıcı ekle</button>
-  </form>
-</section>
-</div>
 {% endblock %}
-{% block script %}
-<script nonce="{{ csp_nonce }}">
-/* 2.4.0: tehlikeli değişiklikte onay alanını göster (sunucu da aynı kuralı doğrular; bu yalnız kolaylık). */
-(function(){
-  var adlar={admin:'Proje kullanıcısı',superadmin:'Süperadmin',sahip:'Sahip'};
-  function gerekce(f){
-    var secili=f.querySelector('input[name="rol"]:checked');var yeni=secili?secili.value:'admin';var eski=f.getAttribute('data-eski-rol')||'admin';
-    /* 2.5.0: eski rol hesap bazlı etiketle (Görüntüleyici / Düzenleyici / Proje admini) — sunucudaki onay_gerekli metniyle aynı. */
-    var eskiAd=f.getAttribute('data-eski-rol-adi')||adlar[eski];
-    if(yeni!==eski)return 'Rol değişikliği: '+eskiAd+' → '+adlar[yeni];
-    var aktif=f.querySelector('input[name="aktif"]');
-    if(aktif&&!aktif.checked&&f.getAttribute('data-eski-aktif')==='1'&&eski!=='admin')return adlar[eski]+' hesabını pasife alma';
-    return '';
-  }
-  function hedefAd(f){if(f.hasAttribute('data-yeni-form')){var a=f.querySelector('input[name="ad"]');return a?a.value.trim().toLowerCase():'';}return f.getAttribute('data-hedef')||'';}
-  function guncelle(f){
-    var alan=f.querySelector('[data-onay-alani]');if(!alan)return;var g=gerekce(f);var eski=f.getAttribute('data-eski-rol')||'admin';
-    var goster=!!g||(!f.hasAttribute('data-yeni-form')&&eski!=='admin');alan.hidden=!goster;
-    var n=alan.querySelector('[data-onay-neden]');if(n)n.textContent=g?(g+' — onay için "'+hedefAd(f)+'" yazın.'):'';
-    var girdi=alan.querySelector('[data-onay-girdi]');if(girdi){girdi.required=!!g;if(f.hasAttribute('data-yeni-form'))girdi.placeholder=hedefAd(f);}
-  }
-  Array.prototype.forEach.call(document.querySelectorAll('[data-kullanici-form]'),function(f){
-    f.addEventListener('change',function(){guncelle(f);});f.addEventListener('input',function(e){if(e.target&&e.target.name==='ad')guncelle(f);});guncelle(f);
-    f.addEventListener('submit',function(e){var g=gerekce(f);if(!g)return;var girdi=f.querySelector('[data-onay-girdi]');
-      if(!girdi||girdi.value.trim().toLowerCase()!==hedefAd(f)){e.preventDefault();e.stopImmediatePropagation();guncelle(f);if(girdi){girdi.setCustomValidity('Onay için "'+hedefAd(f)+'" yazın.');girdi.reportValidity();girdi.focus();}}});
-    var gg=f.querySelector('[data-onay-girdi]');if(gg)gg.addEventListener('input',function(){gg.setCustomValidity('');});
-  });
-  /* 2.4.1: 2FA sıfırlama yazılı onayı (sunucu da doğrular). */
-  Array.prototype.forEach.call(document.querySelectorAll('[data-iki-adim-sifirla]'),function(f){var gi=f.querySelector('[data-onay-girdi]');
-    f.addEventListener('submit',function(e){if(gi.value.trim().toLowerCase()!==gi.getAttribute('data-beklenen')){e.preventDefault();gi.setCustomValidity('Onay için "'+gi.getAttribute('data-beklenen')+'" yazın.');gi.reportValidity();}});
-    gi.addEventListener('input',function(){gi.setCustomValidity('');});});
-  var sa=document.querySelector('[data-sahip-ata]');
-  if(sa){sa.addEventListener('submit',function(e){var sec=sa.querySelector('[data-onay-kaynak]');var g=sa.querySelector('[data-onay-girdi]');if(sec&&g&&g.value.trim().toLowerCase()!==sec.value){e.preventDefault();g.setCustomValidity('Onay için "'+sec.value+'" yazın.');g.reportValidity();}});
-    var g2=sa.querySelector('[data-onay-girdi]');if(g2)g2.addEventListener('input',function(){g2.setCustomValidity('');});
-    var s2=sa.querySelector('[data-onay-kaynak]');if(s2&&g2)s2.addEventListener('change',function(){g2.placeholder=s2.value;});}
-})();
-</script>
-{% endblock %}
+{% block script %}{{ kf.betik() }}{% endblock %}

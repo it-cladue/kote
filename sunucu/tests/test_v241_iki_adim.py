@@ -601,10 +601,13 @@ def test_kullanicilar_telefon_2fa_rozeti(web, saat):
     sahip_yap(a); hesap(a, 'okur', 'OF:oku'); ayar(a, 'IKI_ADIM_ZORUNLU', 'hepsi')
     login(c); kur(c, a, saat)
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert re.search(r'id="kullanici-okur".*?data-iki-adim-telefon="zorunlu_bekliyor">2FA: <span[^>]*>zorunlu, bekliyor', html, re.S)
-    assert re.search(r'id="kullanici-testadmin".*?data-iki-adim-telefon="acik">2FA: <span[^>]*>açık', html, re.S)
+    # 2.5.1 (I): telefonda satırlar kart olur; ayrı telefon rozeti yerine aynı 2FA hücresi kendi başlığıyla (data-etiket) görünür.
+    assert re.search(r'id="kullanici-okur".*?<td class="iki-adim-hucre" data-etiket="2FA" data-iki-adim="zorunlu_bekliyor"><span[^>]*>Henüz kurmadı — ilk girişte kuracak', html, re.S)
+    assert re.search(r'id="kullanici-testadmin".*?<td class="iki-adim-hucre" data-etiket="2FA" data-iki-adim="acik"><span[^>]*>2FA kurulu', html, re.S)
     css = (Path(__file__).resolve().parents[1] / 'app' / 'static' / 'stil.css').read_text(encoding='utf-8')
-    assert '.kullanici-listesi .tablo .iki-adim-hucre' in css and '.iki-adim-telefon { display: none; }' in css
+    telefon = re.findall(r'@media \(max-width: 700px\) \{(.*?)\n\}', css, re.S)
+    assert any('.kullanici-listesi .tablo td[data-etiket]::before' in b and '.kullanici-listesi .tablo thead { display: none; }' in b for b in telefon)
+    assert '.kullanici-tablosu .iki-adim-hucre .durum-etiket { white-space: normal; }' in css
 
 
 # ================================================================ T4: politika
@@ -692,17 +695,19 @@ def test_kullanicilar_sutunu_ve_sahip_sifirlama(web, saat):
     login(c, 'okur'); sir, _ = kur(c, a, saat, 'okur'); cikis(c)
     parola_adimi(c, 'okur'); kod_adimi(c, saat(sir), guven=True); cikis(c)
     ayar(a, 'IKI_ADIM_ZORUNLU', 'yonetici')
-    # Süperadmin (sahip değil): sütunu görür, sıfırlayamaz
+    # Süperadmin (sahip değil): sütunu görür. 2.5.1 (I) ile değişti: süperadmin de sahip hesapları dışındaki hesaplarda
+    # sıfırlama formunu görür ve yazılı onayla sıfırlar (izinler ve 403 durumları tests/test_v251_i.py içinde sınanır);
+    # burada yalnız formun göründüğü ve onaysız gönderimin hiçbir şeyi değiştirmediği denetlenir.
     login(c, 'ikinci')
     kur(c, a, saat, 'ikinci')
     html = c.get('/yonetim/kullanicilar').data.decode()
     assert '<th class="iki-adim-baslik">2FA</th>' in html
     assert re.search(r'id="kullanici-okur".*?data-iki-adim="acik"', html, re.S)
     assert re.search(r'id="kullanici-testadmin".*?data-iki-adim="zorunlu_bekliyor"', html, re.S)
-    assert 'zorunlu, bekliyor' in html and 'Henüz kurmayan: testadmin' in html and 'data-iki-adim-sifirla><input' not in html
-    r = c.post('/yonetim/kullanicilar', data={'csrf': csrf(c), 'islem': 'iki_adim_sifirla', 'ad': 'okur', 'onay': 'okur'})
-    assert r.status_code == 403 and kullanicilar.bul(a, 'okur')['iki_adim_acik'] == 1
-    assert c.post('/yonetim/kullanicilar', data={'csrf': csrf(c), 'islem': 'iki_adim_cihazlar', 'ad': 'okur'}).status_code == 403
+    assert 'Henüz kurmadı — ilk girişte kuracak' in html and 'Henüz kurmayan: 1 kişi' in html and 'data-bekleyen-ad="testadmin"' in html  # 2.5.1 (I): sayı + açılır liste
+    assert 'data-iki-adim-sifirla><input' in html.split('id="duzenle-okur"')[1].split('</tr>')[0]
+    r = c.post('/yonetim/kullanicilar', data={'csrf': csrf(c), 'islem': 'iki_adim_sifirla', 'ad': 'okur', 'onay': ''})
+    assert r.status_code == 200 and 'yazılı onay ister' in r.data.decode() and kullanicilar.bul(a, 'okur')['iki_adim_acik'] == 1
     cikis(c)
     # Sahip: önce kendisi kurmalı (politika), sonra sıfırlar
     sahip_yap(a); login(c)

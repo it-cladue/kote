@@ -387,7 +387,10 @@ def test_etiketler_ve_rol_secici_aciklamalari(web):
     hesap(a, 'okur', 'OF:oku')
     login(c)
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert '<b>Proje admini</b>' in html and 'Firma yöneticisi: bütün projeler' in html and 'Sistem sahibi (teknik)' in html
+    # 2.5.1 (I): rol seçicide rol sınıfı adları; hesap etiketi (Görüntüleyici / Düzenleyici / Proje admini) proje seviyesinden gelir.
+    # Sahip seçeneği yalnız sahibe görünür (süperadmin zaten atayamaz).
+    assert '<b>Proje kullanıcısı</b>' in html and '<b>Süperadmin — firma yöneticisi</b>' in html and 'Yalnız sahip atayabilir.' in html
+    assert 'name="rol" value="sahip"' not in html
     assert 'firma yöneticisi · tüm projeler' in html
     assert "var adlar={admin:'Proje kullanıcısı',superadmin:'Süperadmin',sahip:'Sahip'}" in html
 

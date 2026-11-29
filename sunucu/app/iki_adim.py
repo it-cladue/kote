@@ -207,6 +207,29 @@ def zorunlu_mu(kullanici, pol=None, conn=None):
     return False
 
 
+HERKES_BAYRAK = 'core_schema_251_iki_adim_herkes'
+
+
+def herkese_zorunlu_gecisi(conn):
+    """2.5.1 (I) — bir kerelik geçiş: hesap ayarı "Politikaya göre" (NULL) olan HER hesap "Zorunlu" (1) olur; 0 (zorunlu
+    değil) ve 1 olduğu gibi kalır. Böylece güncellemeden sonra 2FA'sını kurmamış herkes bir sonraki girişinde (geçici şifre
+    değişiminden sonra) yalnız Google Authenticator kurulum sayfasını görür; kurmuş hesaplar pratikte etkilenmez.
+    Zorunluluk sonra hesap başına yine kaldırılabilir (2.4.2 kuralları aynen). Her değişen hesap için İşlem Geçmişi'ne
+    'sunucu-gecis' adıyla bir satır yazılır; açık oturumlar düşmez (kurulum kilidi bir sonraki istekte devreye girer).
+    db.baglan geçiş bloğu (açık işlem içinde) çağırır ve bayrağı (core_schema_251_iki_adim_herkes) bu işlev yazar; bayrak
+    yazıldıktan sonra açılan "politikaya göre" hesaplara (CLI ilk kurulumu vb.) dokunulmaz. Tekrar çağrı güvenlidir.
+    Dönüş: zorunlu yapılan hesap sayısı."""
+    adlar = [r[0] for r in conn.execute('SELECT kullanici_adi FROM panel_kullanicilari WHERE iki_adim_zorunlu IS NULL ORDER BY kullanici_adi')]
+    for ad in adlar:
+        conn.execute('UPDATE panel_kullanicilari SET iki_adim_zorunlu=1,hesap_surumu=hesap_surumu+1 WHERE kullanici_adi=? '
+                     'AND iki_adim_zorunlu IS NULL', (ad,))
+        db.denetim_yaz(conn, 'sunucu-gecis', 'kullanici_guncelle', anahtar=ad, eski={'iki_adim_zorunlu': None},
+                       yeni={'iki_adim_zorunlu': 1}, hedef_turu='hesap', hedef_id=ad,
+                       aciklama='2FA zorunluluğu: politikaya göre → zorunlu (2.5.1 güncellemesi: herkes iki adımlı doğrulama kurar)')
+    db.ayar_yaz(conn, HERKES_BAYRAK, '1')
+    return len(adlar)
+
+
 def acik_mi(kullanici):
     return bool(kullanici and kullanici.get('iki_adim_acik') and kullanici.get('iki_adim_sir'))
 
@@ -299,7 +322,7 @@ def kapat(conn, ad, kim=None, ip=None):
 
 
 def sifirla(conn, ad, kim, ip=None):
-    """Sahip ya da sunucu (CLI) sıfırlaması: anahtar, kurtarma kodları ve güvenilen cihazlar silinir, açık oturumlar kapanır.
+    """Sahip, süperadmin (2.5.1: sahip hesapları dışında) ya da sunucu (CLI) sıfırlaması: anahtar, kurtarma kodları ve güvenilen cihazlar silinir, açık oturumlar kapanır.
     Kullanıcı bir sonraki girişte (hesap ayarı ya da politika zorunlu kılıyorsa) yeniden kurar. Dönüş: (önceden açık mıydı, silinen cihaz)."""
     with db.transaction(conn):
         u = _kullanici(conn, ad)

@@ -186,20 +186,22 @@ async function cikisYap(page) {
     dogrula((await page.getAttribute('#kullanici-testadmin td.iki-adim-hucre', 'data-iki-adim')) === 'acik', 'testadmin: açık');
     dogrula((await page.getAttribute('#kullanici-okur td.iki-adim-hucre', 'data-iki-adim')) === 'zorunlu_bekliyor', 'okur: zorunlu-bekliyor');
     dogrula((await page.getAttribute('#kullanici-okur td.iki-adim-hucre [data-iki-adim-hesap]', 'data-iki-adim-hesap')) === 'politika', 'okur: hesap ayarı politikaya göre (2.4.2)');
-    dogrula((await page.textContent('#iki-adim-bekleyen')).includes('okur'), 'henüz kurmayanlar listesi');
+    // 2.5.1 (I): başlıkta sayı, adlar açılır listede.
+    dogrula((await page.textContent('#iki-adim-bekleyen')).includes('kişi') && (await page.$('[data-bekleyen-listesi] [data-bekleyen-ad="okur"]')) !== null, 'henüz kurmayanlar listesi');
     await ekran(page, '10-kullanicilar-2fa-sutunu');
-    adim('Kullanıcılar sayfası telefonda (390 px): 2FA durumu Durum hücresinde, tablo sığıyor');
+    adim('Kullanıcılar sayfası telefonda (390 px): satırlar kart, 2FA hücresi kendi başlığıyla görünür, tablo sığıyor');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    dogrula(!(await page.isVisible('#kullanici-testadmin td.iki-adim-hucre')), 'telefonda ayrı 2FA sütunu gizli');
-    dogrula((await page.textContent('#kullanici-testadmin [data-iki-adim-telefon]')).includes('açık'), 'telefonda testadmin 2FA: açık');
-    dogrula((await page.textContent('#kullanici-okur [data-iki-adim-telefon]')).includes('zorunlu, bekliyor'), 'telefonda okur 2FA: zorunlu, bekliyor');
+    // 2.5.1 (I): telefondaki ayrı 2FA rozeti kalktı; kart görünümünde 2FA hücresinin kendisi görünür.
+    dogrula(await page.isVisible('#kullanici-testadmin td.iki-adim-hucre'), 'telefonda 2FA hücresi görünür');
+    dogrula((await page.textContent('#kullanici-testadmin td.iki-adim-hucre')).includes('2FA kurulu'), 'telefonda testadmin 2FA: kurulu');
+    dogrula((await page.textContent('#kullanici-okur td.iki-adim-hucre')).includes('Henüz kurmadı'), 'telefonda okur 2FA: henüz kurmadı');
     dogrula(await page.$eval('.kullanici-listesi .tablo-sarici', (e) => e.scrollWidth <= e.clientWidth + 1), 'kullanıcı tablosu 390 px\'te yana taşmıyor');
     const tekSatir = (e) => e.getBoundingClientRect().height < parseFloat(getComputedStyle(e).fontSize) * 2.2;
-    for (const secici of ['#kullanici-testadmin [data-iki-adim-telefon] .durum-etiket', '#kullanici-testadmin td:nth-child(3) .durum-etiket', '#kullanici-testadmin .kullanici-satir-ad b', '#kullanici-testadmin .kullanici-satir-ad small']) {
+    for (const secici of ['#kullanici-testadmin td.iki-adim-hucre .durum-etiket', '#kullanici-testadmin td[data-etiket="Durum"] .durum-etiket', '#kullanici-testadmin .kullanici-satir-ad b', '#kullanici-testadmin .kullanici-satir-ad small']) {
       dogrula(await page.$eval(secici, tekSatir), 'tek satırda (kelime ortasından bölünmüyor): ' + secici);
     }
-    dogrula(await page.$eval('.kullanici-listesi .tablo-sarici', (s) => [...s.querySelectorAll('[data-iki-adim-telefon] .durum-etiket')].every((e) => e.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1)), '2FA etiketleri kesilmeden görünüyor');
+    dogrula(await page.$eval('.kullanici-listesi .tablo-sarici', (s) => [...s.querySelectorAll('td.iki-adim-hucre .durum-etiket')].every((e) => e.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1)), '2FA etiketleri kesilmeden görünüyor');
     dogrula(await telefonSigiyor(page), 'kullanıcılar sayfası 390 px\'te yatay kaymıyor');
     await ekran(page, '10b-kullanicilar-2fa-telefon');
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -228,10 +230,10 @@ async function cikisYap(page) {
     await Promise.all([page.waitForNavigation(), page.click('#ayar-IKI_ADIM_ZORUNLU form.ay-form button')]);
 
     adim('2.4.2: politika kapalı; formdan yeni kullanıcı, 2FA kutusu varsayılan işaretli → zorunlu');
-    await page.goto(PANEL + '/yonetim/kullanicilar#yeni-kullanici');
+    // 2.5.1 (I): Yeni kullanıcı formu ayrı sayfada; kutu ve anlamı aynı, açıklama sadeleşti.
+    await page.goto(PANEL + '/yonetim/kullanicilar/yeni');
     dogrula(await page.isChecked('#yeni-kullanici input[name="iki_adim_zorunlu"]'), 'yeni kullanıcı formunda 2FA kutusu işaretli');
-    dogrula((await page.textContent('#yeni-iki-adim-not')).includes('kaldırmak yalnız süperadmin ve sahibe açıktır'), 'kutunun altındaki açıklama');
-    dogrula((await page.textContent('#kullanici-listesi-baslik + p')).includes('yeni hesaplar varsayılan olarak zorunlu; hesap ayarı politikadan önce gelir'), 'başlıkta 2.4.2 notu');
+    dogrula((await page.textContent('#yeni-iki-adim-not')).includes('Google Authenticator kurar'), 'kutunun altındaki açıklama');
     await page.fill('#yeni-kullanici input[name="ad"]', 'yeni_kisi');
     await page.fill('#yeni-kullanici input[name="gorunen_ad"]', 'Yeni Kişi');
     await page.check('#yeni-kullanici input[name="projeler"][value="OF"]');
@@ -242,14 +244,15 @@ async function cikisYap(page) {
     dogrula(geciciSifre.length >= 12, 'geçici şifre gösterildi');
     dogrula((await page.getAttribute('#kullanici-yeni_kisi td.iki-adim-hucre', 'data-iki-adim')) === 'zorunlu_bekliyor', 'yeni_kisi: zorunlu, bekliyor');
     dogrula((await page.getAttribute('#kullanici-yeni_kisi td.iki-adim-hucre [data-iki-adim-hesap]', 'data-iki-adim-hesap')) === 'zorunlu', 'yeni_kisi: hesap ayarı zorunlu');
-    dogrula((await page.textContent('#kullanici-yeni_kisi td.iki-adim-hucre')).includes('hesap ayarı: zorunlu'), 'hesap ayarı notu');
+    // 2.5.1 (I): "zorunlu" hesap ayarı ayrıca yazılmaz (durum etiketi söyler); işaret kalır.
+    dogrula(!(await page.textContent('#kullanici-yeni_kisi td.iki-adim-hucre')).includes('hesap ayarı'), 'hesap ayarı notu tekrar edilmiyor');
     dogrula((await page.getAttribute('#kullanici-okur td.iki-adim-hucre', 'data-iki-adim')) === 'yok', 'okur (politikaya göre) kapalı politikada: yok');
-    dogrula((await page.textContent('#iki-adim-bekleyen')).includes('yeni_kisi'), 'yeni_kisi "Henüz kurmayan" listesinde');
+    dogrula((await page.$('[data-bekleyen-listesi] [data-bekleyen-ad="yeni_kisi"]')) !== null, 'yeni_kisi "Henüz kurmayan" listesinde');
     await ekran242(page, '02-kullanicilar-hesap-ayari-zorunlu');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    dogrula((await page.textContent('#kullanici-yeni_kisi [data-iki-adim-telefon]')).includes('zorunlu, bekliyor'), 'telefonda: zorunlu, bekliyor');
-    dogrula((await page.textContent('#kullanici-yeni_kisi [data-iki-adim-telefon]')).includes('hesap ayarı: zorunlu'), 'telefonda hesap ayarı notu');
+    dogrula((await page.textContent('#kullanici-yeni_kisi td.iki-adim-hucre')).includes('Henüz kurmadı'), 'telefonda: henüz kurmadı');
+    dogrula(!(await page.textContent('#kullanici-yeni_kisi td.iki-adim-hucre')).includes('hesap ayarı'), 'telefonda hesap ayarı notu tekrar edilmiyor');
     dogrula(await telefonSigiyor(page), 'kullanıcılar sayfası 390 px\'te yatay kaymıyor (2.4.2)');
     await ekran242(page, '03-kullanicilar-hesap-ayari-telefon');
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -286,8 +289,7 @@ async function cikisYap(page) {
     await Promise.all([page.waitForNavigation(), page.click('#duzenle-yeni_kisi form[data-iki-adim-zorunluluk] button')]);
     dogrula((await page.getAttribute('#kullanici-yeni_kisi td.iki-adim-hucre', 'data-iki-adim')) === 'yok', 'yeni_kisi: yok');
     dogrula((await page.getAttribute('#kullanici-yeni_kisi td.iki-adim-hucre [data-iki-adim-hesap]', 'data-iki-adim-hesap')) === 'degil', 'yeni_kisi: hesap ayarı zorunlu değil');
-    const bekleyen = await page.$('#iki-adim-bekleyen');
-    dogrula(!bekleyen || !(await bekleyen.textContent()).includes('yeni_kisi'), 'yeni_kisi "Henüz kurmayan" listesinden çıktı');
+    dogrula((await page.$('[data-bekleyen-ad="yeni_kisi"]')) === null, 'yeni_kisi "Henüz kurmayan" listesinden çıktı');
     await ekran242(page, '06-kullanicilar-zorunlu-degil');
     await yp.goto(PANEL + '/');
     dogrula(new URL(yp.url()).pathname === '/', 'açık oturum bir sonraki istekte ana sayfayı açtı: ' + yp.url());
@@ -296,7 +298,7 @@ async function cikisYap(page) {
     await yeniBaglam.close();
 
     adim('2.4.2: kutu kaldırılarak açılan hesap: yok + hesap ayarı zorunlu değil');
-    await page.goto(PANEL + '/yonetim/kullanicilar#yeni-kullanici');
+    await page.goto(PANEL + '/yonetim/kullanicilar/yeni');
     await page.fill('#yeni-kullanici input[name="ad"]', 'serbest_kisi');
     await page.check('#yeni-kullanici input[name="projeler"][value="OF"]');
     await page.uncheck('#yeni-kullanici input[name="iki_adim_zorunlu"]');

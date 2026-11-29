@@ -223,7 +223,8 @@ def test_user_scope_summary_is_turkish_and_ordered(web):
     c, a = web; login(c)
     kullanicilar.ekle(a, 'ayse', 'HI:oku,sil,kt,duzenle;OF:oku,duzenle,kt;PA:oku,kt;GA:oku', 'Test-Password-123!', 'Ayşe Kaya')
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert 'GA: yalnız okuma · HI: Onay, Düzenleme, Silme · OF: Onay, Düzenleme · PA: Onay' in html
+    # 2.5.1 (I): proje başına çip (hazır seviye adı; hazır seviyeye uymayan izin 'Özel: …'), alfabetik sırada
+    assert re.search(r'GA · Görüntüleyici</span>.*HI · Proje admini</span>.*OF · Özel: Onay, Düzenleme</span>.*PA · Özel: Onay</span>', html, re.S)
     assert 'title="HI: Onay, Düzenleme, Silme"' in html and 'title="GA: yalnız okuma"' in html
     assert 'duzenle' not in html.split('class="kapsam-listesi"', 1)[1].split('</div>', 1)[0]
     assert '<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">firma yöneticisi · tüm projeler</small>' in html

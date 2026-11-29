@@ -1,0 +1,139 @@
+{# 2.5.1 (I) — Kullanıcılar sayfası ve Yeni kullanıcı sayfasının ortak parçaları: rol seçimi, proje/seviye tablosu,
+   geçici şifre (başarı) kartı ve sayfa betiği. Sunucunun okuduğu alan adları değişmedi: rol, projeler, seviye_<KOD>
+   (2.5.1, hazır seviye), eylemler_<KOD> (ayrıntılı yetkiler), aktif, sifredegistir, onay, expected_version,
+   iki_adim_alan / iki_adim_zorunlu. Hazır seviye ayrıntılı kutulardan önce gelir ('Özel' seçiliyse kutular okunur). #}
+
+{% macro rol_secimi(secili, ben_sahip, onek) -%}
+<fieldset class="form-grup rol-secimi-alani"><legend>Rol</legend>
+  <div class="rol-secimi">
+    <label class="satir-label"><input type="radio" name="rol" value="admin"{{ ' checked' if secili not in ('superadmin', 'sahip') }}> <span><b>Proje kullanıcısı</b><small>Firma çalışanı. Yalnız aşağıda seçtiğiniz projelerde, seçtiğiniz seviyede çalışır.</small></span></label>
+    <label class="satir-label"><input type="radio" name="rol" value="superadmin"{{ ' checked' if secili == 'superadmin' }}{{ ' disabled' if not ben_sahip }}> <span><b>Süperadmin — firma yöneticisi</b><small>Bütün projeler ve kayıtlar, proje kullanıcıları, proje ve kategori listesi. Teknik sayfaları görmez.{% if not ben_sahip %} Yalnız sahip atayabilir.{% endif %}</small></span></label>
+    {% if ben_sahip %}<label class="satir-label"><input type="radio" name="rol" value="sahip"{{ ' checked' if secili == 'sahip' }}> <span><b>Sahip</b><small>Sistem sahibi (teknik): her şey, teknik sayfalar dahil. Firmaya verilmez.</small></span></label>{% endif %}
+  </div>
+</fieldset>
+{%- endmacro %}
+
+{% macro proje_tablosu(satirlar, onek) -%}
+<fieldset class="form-grup proje-yetkileri" data-proje-alani><legend>Projeler ve yetki seviyesi</legend>
+  <p class="yardim-metni">Kişinin çalışacağı projeleri işaretleyin, her biri için seviyeyi seçin. <b>Görüntüleyici</b> kayıtları ve görselleri görür; <b>Düzenleyici</b> ayrıca kayıtları düzenler; <b>Proje admini</b> ayrıca onaylar, yorum yazar ve siler.</p>
+  {% if satirlar %}
+  <div class="proje-yetki-listesi" role="list">
+    {% for s in satirlar %}
+    <div role="listitem" data-proje-satiri="{{ s.kod }}" class="proje-yetki-satiri{{ ' secili' if s.secili }}">
+      <div class="proje-hucre"><label class="proje-sec"><input type="checkbox" name="projeler" value="{{ s.kod }}"{{ ' checked' if s.secili }} data-proje-kutu> <span class="proje-cip" style="--renk:{{ renk(s.kod) }}"><i class="proje-nokta" aria-hidden="true"></i>{{ s.kod }}</span>{% if s.ad and s.ad != s.kod %} <small>{{ s.ad }}</small>{% endif %}{% if not s.aktif %} <small>(pasif proje)</small>{% endif %}</label></div>
+      <div class="seviye-hucre"><label class="ekran-okuyucu" for="seviye-{{ onek }}-{{ s.kod }}">{{ s.kod }} yetki seviyesi</label><select name="seviye_{{ s.kod }}" id="seviye-{{ onek }}-{{ s.kod }}" data-seviye>{% for kod, ad in yetki_seviyeleri %}<option value="{{ kod }}"{{ ' selected' if s.seviye == kod }}>{{ ad }}</option>{% endfor %}<option value="ozel"{{ ' selected' if s.seviye == 'ozel' }}>Özel</option></select></div>
+      <div class="ayrinti-hucre"><details class="ayrinti-yetki" data-ayrinti{{ ' open' if s.secili and s.seviye == 'ozel' }}><summary>Ayrıntılı yetkiler</summary>
+        <div class="eylem-secimleri">
+          <label><input type="checkbox" checked disabled> Görüntüleme ve görseller</label>
+          {% for code, label in [('kt', 'Onay / yorum'), ('duzenle', 'Düzenleme'), ('sil', 'Silme')] %}<label><input type="checkbox" name="eylemler_{{ s.kod }}" value="{{ code }}"{{ ' checked' if code in s.eylemler }} data-eylem> {{ label }}</label>{% endfor %}
+        </div>
+        <small>Görüntüleme her seçili projede vardır. Kutuları değiştirmek seviyeyi “Özel” yapar; tarayıcınızda betik kapalıysa seviyeyi elle “Özel” seçin.</small>
+      </details></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="bilgi">Henüz tanımlı proje yok. Önce Proje ve kategori listesinden proje ekleyin.</p>{% endif %}
+</fieldset>
+{%- endmacro %}
+
+{% macro gecici_kart(gs) -%}
+{% if gs %}
+<section class="kart sifre-kutusu{{ ' basari-karti' if gs.yeni }}" id="gecici-sifre"{{ ' data-yeni-hesap' if gs.yeni }} aria-labelledby="gecici-sifre-baslik" tabindex="-1">
+  <div class="kart-baslik"><div><p class="ust-etiket">{{ 'Üretilen geçici şifre' if gs.uretildi else 'İlk giriş şifresi' }}</p><h2 id="gecici-sifre-baslik">{% if gs.yeni %}Hesap açıldı: <b>{{ gs.ad }}</b>{% else %}<b>{{ gs.ad }}</b> için şifre{% endif %}</h2></div><button type="button" class="btn birincil" data-kopyala="{{ gs.sifre }}">Şifreyi kopyala</button></div>
+  <dl class="basari-bilgi">
+    <div><dt>Kullanıcı adı</dt><dd><code>{{ gs.ad }}</code></dd></div>
+    <div><dt>Geçici şifre</dt><dd class="sifre-deger"><code id="gecici-sifre-deger">{{ gs.sifre }}</code></dd></div>
+  </dl>
+  {% if gs.yeni %}<p class="basari-cumle"><b>{{ 'İlk girişte şifresini değiştirir ve Google Authenticator kurar.' if gs.iki_adim else 'İlk girişte şifresini değiştirir.' }}</b></p>{% endif %}
+  <p class="kucukyazi">Bu şifre yalnız bu sayfada, bir kez görünür; sayfa yenilenince kaybolur. Kişiye güvenli bir yoldan iletin; ilk girişte kendi şifresini belirleyecek.</p>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{% macro betik() -%}
+<script nonce="{{ csp_nonce }}">
+/* 2.4.0: tehlikeli değişiklikte onay alanını göster (sunucu da aynı kuralı doğrular; bu yalnız kolaylık).
+   2.5.1 (I): hazır seviye ↔ ayrıntılı yetki kutuları, rol seçimine göre proje tablosu, geçici şifre (Kopyala / Kendim yazayım). */
+(function(){
+  var adlar={admin:'Proje kullanıcısı',superadmin:'Süperadmin',sahip:'Sahip'};
+  var SEVIYE={goruntuleyici:[],duzenleyici:['duzenle'],proje_admini:['kt','duzenle','sil']};
+  function gerekce(f){
+    var secili=f.querySelector('input[name="rol"]:checked');var yeni=secili?secili.value:'admin';var eski=f.getAttribute('data-eski-rol')||'admin';
+    /* 2.5.0: eski rol hesap bazlı etiketle (Görüntüleyici / Düzenleyici / Proje admini) — sunucudaki onay_gerekli metniyle aynı. */
+    var eskiAd=f.getAttribute('data-eski-rol-adi')||adlar[eski];
+    /* 2.5.1 (I): Yeni kullanıcı sayfasında "rol değişikliği" değil, hesap açma. */
+    if(f.hasAttribute('data-yeni-form'))return yeni==='admin'?'':(adlar[yeni]+' hesabı açma');
+    if(yeni!==eski)return 'Rol değişikliği: '+eskiAd+' → '+adlar[yeni];
+    var aktif=f.querySelector('input[name="aktif"]');
+    if(aktif&&!aktif.checked&&f.getAttribute('data-eski-aktif')==='1'&&eski!=='admin')return adlar[eski]+' hesabını pasife alma';
+    return '';
+  }
+  function hedefAd(f){if(f.hasAttribute('data-yeni-form')){var a=f.querySelector('input[name="ad"]');return a?a.value.trim().toLowerCase():'';}return f.getAttribute('data-hedef')||'';}
+  function projeAlani(f){
+    var alan=f.querySelector('[data-proje-alani]');if(!alan)return;var secili=f.querySelector('input[name="rol"]:checked');
+    alan.hidden=!!secili&&secili.value!=='admin';
+  }
+  function guncelle(f){
+    projeAlani(f);
+    var alan=f.querySelector('[data-onay-alani]');if(!alan)return;var g=gerekce(f);var eski=f.getAttribute('data-eski-rol')||'admin';
+    var goster=!!g||(!f.hasAttribute('data-yeni-form')&&eski!=='admin');alan.hidden=!goster;
+    var n=alan.querySelector('[data-onay-neden]');if(n)n.textContent=g?(g+' — onay için "'+hedefAd(f)+'" yazın.'):'';
+    var girdi=alan.querySelector('[data-onay-girdi]');if(girdi){girdi.required=!!g;if(f.hasAttribute('data-yeni-form'))girdi.placeholder=hedefAd(f);}
+  }
+  function satirSeviye(tr){
+    var sec=tr.querySelector('[data-seviye]');var isaretli=[].map.call(tr.querySelectorAll('[data-eylem]:checked'),function(x){return x.value;}).sort().join(',');
+    var bulunan='ozel';Object.keys(SEVIYE).forEach(function(k){if(SEVIYE[k].slice().sort().join(',')===isaretli)bulunan=k;});
+    if(sec)sec.value=bulunan;
+  }
+  function satirIsaret(tr){var k=tr.querySelector('[data-proje-kutu]');tr.classList.toggle('secili',!!(k&&k.checked));}
+  Array.prototype.forEach.call(document.querySelectorAll('[data-proje-satiri]'),function(tr){
+    var sec=tr.querySelector('[data-seviye]');var kutu=tr.querySelector('[data-proje-kutu]');var ayr=tr.querySelector('[data-ayrinti]');
+    if(sec)sec.addEventListener('change',function(){
+      if(sec.value==='ozel'){if(ayr)ayr.open=true;}
+      else{var es=SEVIYE[sec.value]||[];[].forEach.call(tr.querySelectorAll('[data-eylem]'),function(x){x.checked=es.indexOf(x.value)>=0;});}
+      if(kutu&&!kutu.checked){kutu.checked=true;satirIsaret(tr);}
+    });
+    [].forEach.call(tr.querySelectorAll('[data-eylem]'),function(x){x.addEventListener('change',function(){satirSeviye(tr);if(kutu&&!kutu.checked){kutu.checked=true;satirIsaret(tr);}});});
+    if(kutu)kutu.addEventListener('change',function(){satirIsaret(tr);});
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-kullanici-form]'),function(f){
+    f.addEventListener('change',function(){guncelle(f);});f.addEventListener('input',function(e){if(e.target&&e.target.name==='ad')guncelle(f);});guncelle(f);
+    f.addEventListener('submit',function(e){var g=gerekce(f);if(!g)return;var girdi=f.querySelector('[data-onay-girdi]');
+      if(!girdi||girdi.value.trim().toLowerCase()!==hedefAd(f)){e.preventDefault();e.stopImmediatePropagation();guncelle(f);if(girdi){girdi.setCustomValidity('Onay için "'+hedefAd(f)+'" yazın.');girdi.reportValidity();girdi.focus();}}});
+    var gg=f.querySelector('[data-onay-girdi]');if(gg)gg.addEventListener('input',function(){gg.setCustomValidity('');});
+  });
+  /* 2.4.1 / 2.5.1: yazılı onaylı tek düğmeli işlemler (2FA sıfırla, süperadmin/sahip pasife alma, Sahip yap); sunucu da doğrular. */
+  Array.prototype.forEach.call(document.querySelectorAll('form[data-iki-adim-sifirla], form[data-yazili-onay]'),function(f){var gi=f.querySelector('[data-onay-girdi]');if(!gi)return;
+    f.addEventListener('submit',function(e){if(gi.value.trim().toLowerCase()!==gi.getAttribute('data-beklenen')){e.preventDefault();e.stopImmediatePropagation();gi.setCustomValidity('Onay için "'+gi.getAttribute('data-beklenen')+'" yazın.');gi.reportValidity();gi.focus();}});
+    gi.addEventListener('input',function(){gi.setCustomValidity('');});});
+  var sa=document.querySelector('[data-sahip-ata]');
+  if(sa){sa.addEventListener('submit',function(e){var sec=sa.querySelector('[data-onay-kaynak]');var g=sa.querySelector('[data-onay-girdi]');if(sec&&g&&g.value.trim().toLowerCase()!==sec.value){e.preventDefault();g.setCustomValidity('Onay için "'+sec.value+'" yazın.');g.reportValidity();}});
+    var g2=sa.querySelector('[data-onay-girdi]');if(g2)g2.addEventListener('input',function(){g2.setCustomValidity('');});
+    var s2=sa.querySelector('[data-onay-kaynak]');if(s2&&g2)s2.addEventListener('change',function(){g2.placeholder=s2.value;});}
+  /* Geçici şifre: Kopyala ve Kendim yazayım */
+  function kopyalaMetin(m,d){
+    function oldu(){var eski=d.textContent;d.textContent='Kopyalandı';setTimeout(function(){d.textContent=eski;},1500);}
+    if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(m).then(oldu,function(){});return;}
+    var t=document.createElement('textarea');t.value=m;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();
+    try{document.execCommand('copy');oldu();}catch(e){}document.body.removeChild(t);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-kopyala-alan]'),function(d){d.addEventListener('click',function(){var a=document.getElementById(d.getAttribute('data-kopyala-alan'));if(a&&a.value)kopyalaMetin(a.value,d);});});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-kendim]'),function(d){d.addEventListener('click',function(){
+    var f=d.closest('form');var a=f&&f.querySelector('[data-sifre-alani]');var k=f&&f.querySelector('[data-sifre-kaynak]');if(!a)return;
+    var elle=a.hasAttribute('readonly');
+    if(elle){a.removeAttribute('readonly');a.setAttribute('data-uretilen',a.value);a.value='';a.required=true;if(k)k.value='elle';d.textContent='Üretilen şifreyi kullan';d.setAttribute('aria-pressed','true');a.focus();}
+    else{a.value=a.getAttribute('data-uretilen')||a.value;a.setAttribute('readonly','');if(k)k.value='uretildi';d.textContent='Kendim yazayım';d.setAttribute('aria-pressed','false');}
+  });});
+  /* Başarı kartı: yapışkan üst çubuğun altında kalmasın (stil.css'te scroll-margin-top); odak kaydırmadan verilir. */
+  var kart=document.getElementById('gecici-sifre');if(kart&&kart.hasAttribute('data-yeni-hesap')){try{kart.focus({preventScroll:true});}catch(e){}try{kart.scrollIntoView({block:'start'});}catch(e){}}
+  /* Düzenle paneli: açılınca ilk form alanına odak; Kapat / Vazgeç / Escape ile kapanınca odak satırın Düzenle düğmesine döner.
+     (Aç/kapa işini panel.js'deki genel data-ac işleyicisi yapar; bu dinleyici ondan sonra çalışır.) */
+  function satirDugmesi(id){return document.querySelector('[data-ac="'+id+'"][aria-controls]');}
+  document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-ac^="duzenle-"]');if(!t)return;var id=t.getAttribute('data-ac');var p=document.getElementById(id);if(!p)return;
+    if(p.hidden){var d=satirDugmesi(id);if(d)d.focus();}
+    else{var ilk=p.querySelector('form input:not([type=hidden]):not([disabled]),form select,form textarea');if(!ilk)ilk=p.querySelector('[data-islemler] input:not([type=hidden]),[data-islemler] select,[data-islemler] button');if(ilk)ilk.focus();}});
+  document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;var p=e.target.closest&&e.target.closest('tr.duzenle-satiri');if(!p||p.hidden)return;
+    e.preventDefault();p.hidden=true;var d=satirDugmesi(p.id);if(d){d.setAttribute('aria-expanded','false');d.focus();}});
+})();
+</script>
+{%- endmacro %}

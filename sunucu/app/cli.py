@@ -72,7 +72,7 @@ def main():
     dur.add_argument('--json',action='store_true',help='Yalnız sistem durumu satırlarını JSON olarak yaz')
     dur.add_argument('--uyar',action='store_true',help='Kırmızı satırlar için sahip hesaplarına (2.5.0) günde bir "Sistem" bildirimi yaz (panelin 10 dakikalık işi de yapar)')
     _alt(sub,'veritabani-kur','Veritabanı dosyasını ve şemayı oluştur')
-    ia=_alt(sub,'2fa-sifirla','Acil durum (2.4.1): hesabın iki adımlı doğrulamasını sıfırla (anahtar, kurtarma kodları, güvenilen cihazlar silinir; açık oturumlar kapanır). Telefonunu kaybeden sahip için de kullanılır')
+    ia=_alt(sub,'2fa-sifirla','Acil durum (2.4.1): hesabın iki adımlı doğrulamasını sıfırla (anahtar, kurtarma kodları, güvenilen cihazlar silinir; açık oturumlar kapanır). Telefonunu kaybeden sahip için de kullanılır (2.5.1: panelde süperadmin de sahip hesapları dışındakileri sıfırlar)')
     ia.add_argument('ad',help='Kullanıcı adı');ia.add_argument('--kim',default='sunucu-cli',metavar='AD',help="İşlem Geçmişi'ne yazılacak kullanıcı adı (varsayılan sunucu-cli)")
     iad=_alt(sub,'2fa-durum','İki adımlı doğrulama durumu (2.4.1): politika, güven süresi ve her hesabın durumu (açık / yok / zorunlu-bekliyor)')
     iad.add_argument('--json',action='store_true',help='JSON olarak yaz')
