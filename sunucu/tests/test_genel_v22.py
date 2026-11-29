@@ -27,7 +27,7 @@ def test_menu_links_per_role_and_version(web):
     assert client.get('/saglik').headers['X-Kanit-Paneli'] == '2.4.2'
     login(client)
     html = client.get('/').data.decode()
-    for text in ('>Ana sayfa<', 'href="/kayitlar"', 'href="/disa-aktar"', '>Çıktı<', '>Kanıt Kontrolü<', '>Bildirimler<', '>İşlem Geçmişi<',
+    for text in ('>Ana sayfa<', 'href="/kayitlar"', 'href="/disa-aktar"', '>Çıktı<', '>Liste karşılaştırma<', '>Bildirimler<', '>İşlem Geçmişi<',
                  'Yönetim', 'href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"',
                  'data-menu-dugme', 'id="zil"', 'id="bildirim-kutu"', 'Tümünü okundu say', 'Süperadmin', 'stil.css?v=2.4.2', 'panel.js?v=2.4.2'):
         assert text in html, text
@@ -201,12 +201,12 @@ def test_home_kpis_and_recent_activity_are_permission_scoped(web):
     assert '"PA":' not in html and 'value="PA"' not in html and 'PA_PRIVATE_PERSON' not in html and 'tg:9:9:9' not in html
     assert 'OF_VISIBLE_CHANGE' not in html  # ayrıntı değil, yalnız özet satırı
     assert 'Kaydı düzenledi' in html and 'Kaydı onayladı' not in html
-    assert '<b data-kpi="bekleyen">1</b>' in html
+    assert '<b data-bo-toplam>1</b>' in html  # 2.5.0 (D): KPI kutusu yerine "Bekleyen onaylar" kartı
     assert 'Bana yöneltilmiş açık soru' in html and '<b>1</b><span>Bana yöneltilmiş' in html
     assert '<b>0</b><span>Bugün onaylanan' in html and '<b>1</b><span>Bugün eklenen' in html
     client.post('/cikis', data={'csrf': csrf(client)}); login(client)
     html = client.get('/').data.decode()
-    assert '<b data-kpi="bekleyen">2</b>' in html and '<b>1</b><span>Bugün onaylanan' in html and '<b>3</b><span>Bugün eklenen' in html
+    assert '<b data-bo-toplam>2</b>' in html and '<b>1</b><span>Bugün onaylanan' in html and '<b>3</b><span>Bugün eklenen' in html
     assert 'Kaydı onayladı' in html and '<b>0</b><span>Bana yöneltilmiş' in html
     conn = db.baglan(config['DB'])
     with db.transaction(conn):
@@ -222,7 +222,7 @@ def test_other_pages_render_with_new_header_pattern(web):
     conn = db.baglan(config['DB']); conn.execute("UPDATE kayitlar SET ekleyen_id='77'"); conn.execute("INSERT INTO tg_kullanicilar(id,username) VALUES('77','tester')"); conn.close()
     for url, title in [('/bildirimler', 'Bildirimler — Kanıt Paneli'), ('/denetim', 'İşlem Geçmişi — Kanıt Paneli'), ('/arsiv', 'Görsel arşivi — Kanıt Paneli'),
                        ('/bot', 'Bot yönetimi — Kanıt Paneli'), ('/bot/kullanici/77', 'Telegram kullanıcısı 77 — Kanıt Paneli'), ('/telegram/kullanici/77/kanitlar', 'Telegram kayıt profili — Kanıt Paneli'),
-                       ('/excel-kontrol', 'Kanıt Kontrolü — Kanıt Paneli'), ('/disa-aktar', 'Çıktı (Excel) — Kanıt Paneli'), ('/yonetim/katalog', 'Proje ve kategoriler — Kanıt Paneli'),
+                       ('/excel-kontrol', 'Liste karşılaştırma — Kanıt Paneli'), ('/disa-aktar', 'Çıktı (Excel) — Kanıt Paneli'), ('/yonetim/katalog', 'Proje ve kategoriler — Kanıt Paneli'),
                        ('/yonetim/kullanicilar', 'Kullanıcılar — Kanıt Paneli'), ('/sifre', 'Şifre değiştir — Kanıt Paneli')]:
         response = client.get(url)
         html = response.data.decode()

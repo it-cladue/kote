@@ -1,0 +1,30 @@
+{# 2.5.0 (D): kayıt ayrıntı penceresi — Kayıtlar ve Bekleyen onaylar sayfaları aynı pencereyi kullanır (Panel.kayitSayfasi). #}
+<div id="modal" class="modal gizli" aria-hidden="true"><div class="modal-icerik" role="dialog" aria-modal="true" aria-labelledby="modal-baslik" tabindex="-1">
+  <header class="modal-ust">
+    <div class="modal-baslik"><h2 id="modal-baslik" tabindex="-1">Kayıt ayrıntısı</h2><span id="m-proje" class="rozet"></span><span id="m-kategori" class="etiket-ince"></span><span id="m-kt" class="durum-rozet onayli gizli">Onaylı</span><span id="m-bekliyor" class="durum-rozet bekliyor gizli">Bekliyor</span><span id="m-bekleme" class="bekleme-rozet gizli"></span><span id="m-durum"></span></div>
+    <div class="modal-kontrol"><span id="m-konum" class="kucukyazi" title="Bu sayfadaki sırası"></span><span class="klavye-ipucu kucukyazi" id="m-kisayol-ipucu" aria-hidden="true">← → gez · O onayla ve sonraki · U geri al · S soru · D düzenle · Del sil · ? kısayollar · Esc kapat</span><button class="modal-onceki" type="button" aria-label="Önceki kayıt (sol ok)" title="Önceki kayıt (←)">‹</button><button class="modal-sonraki" type="button" aria-label="Sonraki kayıt (sağ ok)" title="Sonraki kayıt (→)">›</button><button class="modal-kapat" type="button" aria-label="Ayrıntıyı kapat (Esc)">Kapat</button></div>
+  </header>
+  <div id="m-kisayollar" class="kisayol-panel gizli" role="note" aria-label="Klavye kısayolları"><b>Klavye kısayolları</b> (yazı alanındayken çalışmaz): <kbd>O</kbd> onayla ve sonraki bekleyene geç · <kbd>U</kbd> son onayı geri al (5 sn içinde) · <kbd>S</kbd> soru sor · <kbd>D</kbd> düzenle · <kbd>Delete</kbd> sil · <kbd>←</kbd> <kbd>→</kbd> önceki / sonraki · <kbd>?</kbd> bu yardımı aç/kapat · <kbd>Esc</kbd> kapat</div>
+  <div id="m-onay-yok" class="onay-yok-serit gizli" role="alert">Bu kaydın proje admini onayı yok; raporlamaya alınamaz.</div>
+  <div class="modal-govde">
+    <div class="modal-gorsel">
+      <div class="gorsel-sahne" id="m-sahne"><img id="m-gorsel" alt="Kayıt kanıt görseli" class="gizli"><div id="m-gorsel-yok" class="gorsel-yok-kutusu gizli"></div><div id="m-gorsel-yukleniyor" class="gorsel-yukleniyor gizli">Görsel yükleniyor…</div></div>
+      <div class="gorsel-arac"><div class="gorsel-kucukler" id="m-kucukler" aria-label="Kayıt görselleri"></div><div class="gorsel-dugmeler" id="m-gorsel-araclar"><button type="button" class="btn" id="m-buyut">Büyüt</button><a class="btn" id="m-yeni-sekme" target="_blank" rel="noopener" href="#">Yeni sekmede aç</a><a class="btn" id="m-indir" href="#">İndir</a></div></div>
+    </div>
+    <div class="modal-bilgi">
+      <section class="bolum"><h3>Bilgi</h3><dl id="m-alanlar" class="alanlar"></dl><div id="m-link" class="kucukyazi"></div></section>
+      <div id="m-uyari" class="kayit-uyari gizli" role="alert"></div>
+      <div id="m-gorsel-kayip" class="kayit-uyari bilgi gizli" role="status"></div>
+      <div id="m-onay-ozet" class="onay-ozet"></div>
+      <div id="m-gyazo" class="gyazo-durum gizli" aria-live="polite"></div>
+      <div id="m-eylem-cubugu" class="eylem-cubugu"><div id="m-butonlar" class="modal-butonlar"></div><p id="m-eylem-notu" class="eylem-notu kucukyazi gizli"></p></div>
+      <form id="m-duzenle" class="duzenle-form gizli" autocomplete="off" novalidate><h3>Kaydı düzenle</h3><p id="m-duzenle-hata" class="form-hata gizli" role="alert"></p><div class="duzenle-izgara"><label>Personel kodu<input name="personel" maxlength="500"></label><label>Üye ID<input name="uye_id" maxlength="500"></label><label>Ana üye ID<input name="ana_uye_id" maxlength="500"></label><label>Lead ID<input name="lead_id" maxlength="500"></label><label>Tür<input name="tip" maxlength="500"></label><label>Kategori<select name="kategori" id="m-kategori-secim"><option value="">— Kategori yok —</option></select><small id="m-kategori-ipucu" class="alan-ipucu">Yalnız bu projeye tanımlı kategoriler seçilebilir.</small></label><label class="genis">Açıklama<input name="aciklama" maxlength="500"></label></div><div class="duzenle-dugmeler"><button class="btn birincil" type="submit">Kaydet</button><button class="btn" type="button" id="m-duzenle-iptal">Vazgeç</button></div></form>
+      <details class="bolum-acilir yorum-genis" id="m-konusma-kutu" open><summary>Konuşma <span class="sayi-rozet" id="m-yorum-sayi">0</span></summary>
+        <p class="kucukyazi">Yazar, zaman, soru alıcısı ve yanıtlar görünür. Taslak, siz gönderene veya silene kadar bu kayıt için korunur.</p>
+        <ul id="m-yorumlar" class="yorum-listesi"></ul>
+        <form id="m-yorum-form" class="yorum-form gizli"><input type="hidden" name="yanit_id"><div class="yorum-ust"><label>Soru yönelt (isteğe bağlı)<select name="alici" id="m-yorum-alici"><option value="">Tüm ilgili proje sorumluları</option></select></label><span id="m-yanit-ozet" class="kucukyazi"></span><button class="btn kucuk gizli" type="button" id="m-yanit-vazgec">Yanıttan vazgeç</button></div><label for="m-yorum">Yorum / soru / yanıt</label><textarea id="m-yorum" name="yorum" required maxlength="5000" rows="7" placeholder="Kontrol notunuzu veya sorunuzu yazın" data-bos="Göndermeden önce bir yorum yazın." data-gecersiz="Yorum en çok 5000 karakter olabilir."></textarea><div class="yorum-form-alt"><button class="btn birincil" type="submit">Gönder ve bildir</button><button class="btn kucuk" type="button" id="m-taslak-sil">Taslağı sil</button></div></form>
+      </details>
+      <details class="bolum-acilir" id="m-gecmis-kutu"><summary>İşlem geçmişi <span class="sayi-rozet" id="m-gecmis-sayi">0</span></summary><ul id="m-gecmis" class="gecmis"></ul></details>
+    </div>
+  </div>
+</div></div>

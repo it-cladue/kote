@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block baslik %}Bekleyen onaylar — Kanıt Paneli{% endblock %}
+{% block icerik %}
+<link rel="stylesheet" href="{{ url_for('static', filename='kayit.css', v=SURUM) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='bekleyen.css', v=SURUM) }}">
+{# 2.5.0 (D): onay işinin tek sayfası. Satırlar projeye göre gruplu, her projede bekleme bantları (7+ gün → Bugün), en eski önce.
+   Kayıt penceresi Kayıtlar sayfasıyla aynıdır (Panel.kayitSayfasi); süzgeçler bu tarayıcıda kişi başına hatırlanır. #}
+<div class="kayit-sayfa bekleyen-sayfa" id="bekleyen-sayfa" data-suzgec-anahtar="kp.bekleyen.{{ k.kullanici_adi }}">
+<section class="sayfa-baslik bo-baslik">
+  <div><p class="ust-etiket">Onay işi</p><h1>Bekleyen onaylar</h1>
+  <p>{% if yonetici %}Bütün projelerin onay bekleyen kayıtları.{% else %}Onay yetkiniz olan projelerin onay bekleyen kayıtları.{% endif %} En eski kayıt en üsttedir. Görseli kontrol etmek için <b>Aç</b>, uygunsa <b>Onayla</b>.</p></div>
+</section>
+{% if not kapsam %}
+<div class="bos-durum"><h2>Onay yetkiniz olan proje yok</h2><p>Bu sayfa onay işi içindir. Bir projede onay yetkisi gerekiyorsa süperadmine başvurun.</p></div>
+{% else %}
+<div class="bo-secimler" aria-label="Proje ve kategori süzgeci">
+  <label class="bo-secim"><span>Proje</span><select id="bo-proje"><option value="">Tüm projeler</option>{% for p in kapsam %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select></label>
+  <label class="bo-secim"><span>Kategori</span><select id="bo-kategori"><option value="">Tüm kategoriler</option>{% for kt in kategoriler %}<option value="{{ kt }}">{{ kt }}</option>{% endfor %}</select></label>
+  <button type="button" class="btn kucuk hayalet gizli" id="bo-temizle">Süzgeci temizle</button>
+</div>
+<section class="bo-suzgec" aria-label="Bekleme süresi süzgeci">
+  <div class="bo-bant-cipleri" role="group" aria-label="Bekleme süresi">
+    <button type="button" class="bo-cip" data-bo-bant-sec="" aria-pressed="true">Tümü <b data-bo-sayi="toplam">{{ ozet.toplam }}</b></button>
+    {% for kod, ad, _, _ in bantlar %}<button type="button" class="bo-cip bant-{{ kod|replace('+', 'arti') }}" data-bo-bant-sec="{{ kod }}" aria-pressed="false">{{ ad }} <b data-bo-sayi="{{ kod }}">{{ ozet.bantlar[kod] }}</b></button>{% endfor %}
+  </div>
+</section>
+
+{% if geciken %}
+<details class="kart bo-geciken" id="bo-geciken" open>
+  <summary><b>Projeye göre geciken</b> <span class="kucukyazi">— 3 günden ve 7 günden eski bekleyenler; proje adminleriyle</span></summary>
+  <div class="tablo-sarmal"><table class="bo-geciken-tablo">
+    <thead><tr><th scope="col">Proje</th><th scope="col" class="sayi">Bekleyen</th><th scope="col" class="sayi">3+ gün</th><th scope="col" class="sayi">7+ gün</th><th scope="col">En eski</th><th scope="col">Proje adminleri</th></tr></thead>
+    <tbody>{% for s in geciken %}<tr data-geciken-proje="{{ s.proje }}"><th scope="row"><span class="rozet" style="background:{{ s.renk }};color:{{ metin_rengi(s.renk) }}">{{ s.proje }}</span>{% if s.etiket != s.proje %} <small>{{ s.etiket }}</small>{% endif %}</th><td class="sayi">{{ s.toplam }}</td><td class="sayi{{ ' uyari' if s.eski }}">{{ s.eski }}</td><td class="sayi{{ ' kritik' if s.yedi }}">{{ s.yedi }}</td><td>{{ sure_metni(s.en_eski_sn) if s.en_eski_sn is not none else '—' }}</td><td>{{ s.adminler|join(', ') or '—' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+
+{# Sayfaya sığmayan bekleyenlerin sayıları sonuç alanının üstünde durur: "Sonuçları yenile" bu alanı değiştirince güncel sayılar da gelir. #}
+<div id="kayit-sonuclari" class="bo-sonuclar" data-damga="{{ damga }}" data-gosterilmeyen='{{ (gosterilmeyen or [])|tojson }}'>
+{% for grp in gruplar %}
+  <section class="bo-proje" data-bo-proje="{{ grp.proje }}" style="--renk:{{ grp.renk }}" aria-labelledby="bo-p-{{ loop.index }}">
+    <header class="bo-proje-baslik">
+      <h2 id="bo-p-{{ loop.index }}"><span class="rozet" style="background:{{ grp.renk }};color:{{ metin_rengi(grp.renk) }}">{{ grp.proje }}</span>{% if grp.etiket != grp.proje %} <span class="bo-proje-ad">{{ grp.etiket }}</span>{% endif %}</h2>
+      <span class="bo-proje-ozet"><b data-bo-proje-sayi>{{ grp.toplam }}</b> bekliyor · en eskisi {{ sure_metni(grp.en_eski_sn) }}</span>
+      <button type="button" class="btn kucuk basari bo-toplu" data-bo-toplu="proje" data-bo-hedef="{{ grp.proje }}"><span>Bu projedekileri onayla (<span data-bo-toplu-sayi>{{ grp.gosterilen }}</span>)</span></button>
+    </header>
+    {% for bant in grp.bant_listesi %}
+    <div class="bo-bant bant-{{ bant.kod|replace('+', 'arti') }}" data-bo-bant="{{ bant.kod }}">
+      <h3 class="bo-bant-baslik"><span class="bo-bant-ad">{{ bant.ad }}</span> <span class="bo-bant-sayi" data-bo-bant-sayi>{{ bant.toplam }}</span>
+        <button type="button" class="btn kucuk hayalet bo-toplu" data-bo-toplu="bant" data-bo-hedef="{{ grp.proje }}|{{ bant.kod }}">Bu gruptakileri onayla</button></h3>
+      <ul class="bo-liste">
+      {% for r in bant.kayitlar %}
+        <li class="kayit bo-satir" data-id="{{ r.id }}" data-kt="0" data-silindi="0" data-izin-kt="{{ 1 if r.izin_kt else 0 }}" data-surum="{{ r.surum }}" data-proje="{{ r.proje }}" data-bant="{{ r.bant }}" data-kategori="{{ r.kategori or '' }}" tabindex="0" aria-label="Kayıt #{{ r.id }} ayrıntısını aç">
+          <span class="bo-gorsel">{% if r.gorsel_var %}<span class="mini-kutu" data-onizleme="{{ url_for('gorsel_goster', kid=r.id) }}"><img class="mini" loading="lazy" decoding="async" src="{{ url_for('kucuk_goster', kid=r.id) }}" alt="" data-mini></span>{% elif r.gorsel_kayip %}<span class="mini-kutu bos kayip" title="Görsel dosyası sunucuda bulunamadı">Dosya yok</span>{% else %}<span class="mini-kutu bos" title="Görsel yok">—</span>{% endif %}</span>
+          <span class="bo-bilgi">
+            <span class="bo-satir1"><b class="bo-no">#{{ r.id }}</b> <span class="bo-kategori">{{ r.kategori or 'Kategori yok' }}</span></span>
+            <span class="bo-satir2"><b>{{ r.personel or '—' }}</b>{% if r.uye_id %} · Üye {{ r.uye_id }}{% endif %}</span>
+            <span class="bo-satir3 kucukyazi">Ekleyen: {{ r.ekleyen_ad or r.ekleyen_id or '—' }}{% if r.kaynak == 'panel' %} (panel){% endif %}</span>
+          </span>
+          <span class="bekleme-rozet {{ r.bekleme.seviye if r.bekleme else '' }}" title="{{ r.bekleme.baslangic if r.bekleme else '' }} tarihinden beri onay bekliyor" aria-label="Bekleme süresi {{ r.bekleme.etiket if r.bekleme else '' }}">{{ r.bekleme.etiket if r.bekleme else '—' }}</span>
+          <span class="bo-eylem"><button type="button" class="btn basari bo-onayla" data-bo-onayla="{{ r.id }}">Onayla</button><button type="button" class="btn detay-dugme" data-kayit-id="{{ r.id }}" aria-label="Kayıt #{{ r.id }} penceresini aç">Aç</button></span>
+        </li>
+      {% endfor %}
+      </ul>
+      {% if bant.eksik %}<p class="kucukyazi bo-bant-eksik" data-bo-bant-eksik>Bu bantta en eski {{ bant.kayitlar|length }} kayıt gösteriliyor; {{ bant.eksik }} kayıt daha var. <a href="{{ url_for('kayitlar', proje=grp.proje, durum='bekleyen', bant=bant.kod) }}">Hepsini Kayıtlar'da aç</a></p>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+{% endfor %}
+  <div class="bos-durum bo-bos{{ '' if not ozet.toplam else ' gizli' }}" id="bo-bos"><h2>Onay bekleyen kayıt yok. Harika!</h2><p>Yeni kanıt gelince burada görünür.</p></div>
+  <div class="bos-durum bo-suzgec-bos gizli" id="bo-suzgec-bos"><h2>Bu süzgeçte bekleyen kayıt yok</h2><p><button type="button" class="btn" data-bo-temizle>Süzgeci temizle</button></p></div>
+  {% if eksik %}<p class="kucukyazi bo-eksik">Kalabalık bantlarda her projenin en eski {{ grup_siniri }} kaydı gösteriliyor ({{ eksik }} kayıt sayfada değil). Sayılar bütün bekleyenleri içerir; toplu onay yalnız sayfada görünen kayıtları onaylar. Onayladıkça sayfayı yenileyin.</p>{% endif %}
+</div>
+
+<div class="bo-onay-cubugu gizli" id="bo-onay-cubugu" role="alertdialog" aria-labelledby="bo-onay-metin" aria-modal="false">
+  <p id="bo-onay-metin"></p>
+  <div class="bo-onay-dugmeler"><button type="button" class="btn basari" id="bo-onay-evet">Evet, onayla</button><button type="button" class="btn" id="bo-onay-vazgec">Vazgeç</button></div>
+</div>
+{% endif %}
+{% include "_kayit_modal.html" %}
+{% include "_kayit_lightbox.html" %}
+</div>
+{% endblock %}
+{% block script %}{% if kapsam %}<script nonce="{{ csp_nonce }}">Panel.kayitSayfasi('bekleyen');</script><script src="{{ url_for('static', filename='bekleyen.js', v=SURUM) }}"></script>{% endif %}{% endblock %}

@@ -42,7 +42,8 @@ def rows(a, sql, *params):
 def uret(a, **kw):
     # 2.3.3 adımları (2 saat, gün sonu) burada kapalı: bu dosya yalnız 3 gün kuralını sınar (test_hatirlatma_233.py ayrı sınar).
     c = db.baglan(a['DB'])
-    try: return hatirlatma.uret(c, dict(a, HATIRLATMA_SAAT=0, GUN_SONU_SAAT='', BEKLEYEN_OZET_SAAT=0), **kw)
+    # 2.5.0 (D): kayıt başına satırlar isteğe bağlı; bu dosya o yolu sınar (HATIRLATMA_KAYIT_BAZLI=1), günlük satır kapalı.
+    try: return hatirlatma.uret(c, dict(a, HATIRLATMA_SAAT=0, GUN_SONU_SAAT='', BEKLEYEN_OZET_SAAT=0, HATIRLATMA_SAATI='', HATIRLATMA_KAYIT_BAZLI='1'), **kw)
     finally: c.close()
 
 
@@ -60,8 +61,9 @@ def test_gunluk_sinir_gun_bazli_ve_sel_benzetimi(web):
     c, a = web; account(a, 'lider', 'OF:oku,kt'); a['HATIRLATMA_GUNLUK_SINIR'] = 2
     ids = [insert(a, ilk_gorulme=gun(5 + i), tarih=gun(5 + i), personel='T%d' % i) for i in range(4)]
     r1 = uret(a)
-    assert r1['hatirlatma'] == 4 and r1['sinira_katlanan'] == 4 and r1['ozet'] == 2  # 2 kayıt × 2 alıcı; kalan 2'şer kayıt proje özetine
-    assert bugunku(a, 'lider') == 2 and bugunku(a, 'testadmin') == 2
+    # 2.5.0 (D): süperadmin kayıt başına satır almaz → yalnız lider: 2 kayıt; kalan 2 kayıt proje özetine
+    assert r1['hatirlatma'] == 2 and r1['sinira_katlanan'] == 2 and r1['ozet'] == 1
+    assert bugunku(a, 'lider') == 2 and bugunku(a, 'testadmin') == 0
     ozet = rows(a, "SELECT metin FROM mesaj_bildirimleri WHERE kullanici_adi='lider' AND olay LIKE 'hatirlatma-ozet:OF:%'")
     assert len(ozet) == 1 and ozet[0]['metin'] == 'OF: 4 kayıt 3 günden uzun süredir onay bekliyor (tek tek bildirilmeyen 2).'
     # Aynı gün ikinci çalıştırma (sınırı aşan kayıt varken de) hiç satır eklemez.
@@ -71,11 +73,11 @@ def test_gunluk_sinir_gun_bazli_ve_sel_benzetimi(web):
     # Sel benzetimi: 48 çağrı (30 dk'lık iş parçacığının bir günü) → kullanıcı başına bugün en çok sınır kadar.
     for _ in range(48):
         uret(a)
-    assert bugunku(a, 'lider') == 2 and bugunku(a, 'testadmin') == 2 and rows(a, 'SELECT COUNT(*) n FROM mesaj_bildirimleri')[0]['n'] == once
+    assert bugunku(a, 'lider') == 2 and rows(a, 'SELECT COUNT(*) n FROM mesaj_bildirimleri')[0]['n'] == once
     # Ertesi gün: henüz hatırlatılmamış 2 kayıt sırada (adil sıra), yine en çok 2; özet o gün yeniden (günde en çok bir).
     yarin = date.today() + timedelta(days=1)
     r3 = uret(a, bugun=yarin)
-    assert r3['hatirlatma'] == 4 and bugunku(a, 'lider', yarin.isoformat()) == 2
+    assert r3['hatirlatma'] == 2 and bugunku(a, 'lider', yarin.isoformat()) == 2
     yarin_kayitlar = {x['kayit_id'] for x in rows(a, "SELECT kayit_id FROM mesaj_bildirimleri WHERE kullanici_adi='lider' AND olay LIKE 'hatirlatma:%:'||?", yarin.isoformat())}
     bugun_kayitlar = {x['kayit_id'] for x in rows(a, "SELECT kayit_id FROM mesaj_bildirimleri WHERE kullanici_adi='lider' AND olay LIKE 'hatirlatma:%:'||?", date.today().isoformat())}
     assert yarin_kayitlar.isdisjoint(bugun_kayitlar) and yarin_kayitlar | bugun_kayitlar == set(ids)
@@ -88,7 +90,7 @@ def test_gunluk_sinir_gun_bazli_ve_sel_benzetimi(web):
 
 
 def test_adil_sira_ve_ozet_sayisi_baglantiyla_ayni(web):
-    c, a = web; a['HATIRLATMA_GUNLUK_SINIR'] = 50
+    c, a = web; a['HATIRLATMA_GUNLUK_SINIR'] = 50; account(a, 'onayci', 'OF:oku,kt')  # 2.5.0 (D): alıcı açık kt hakkı olan kişi
     for i in range(120):
         insert(a, ilk_gorulme=gun(4 + (i % 7)), tarih=gun(4 + (i % 7)), personel='F%03d' % i)
     for i in range(3):
@@ -96,9 +98,9 @@ def test_adil_sira_ve_ozet_sayisi_baglantiyla_ayni(web):
     gunler = [date.today() + timedelta(days=n) for n in range(0, 3)]
     for g in gunler:
         uret(a, bugun=g)
-    hatirlatilan = {x['kayit_id'] for x in rows(a, "SELECT DISTINCT kayit_id FROM mesaj_bildirimleri WHERE kullanici_adi='testadmin' AND olay LIKE 'hatirlatma:%'")}
+    hatirlatilan = {x['kayit_id'] for x in rows(a, "SELECT DISTINCT kayit_id FROM mesaj_bildirimleri WHERE kullanici_adi='onayci' AND olay LIKE 'hatirlatma:%'")}
     assert len(hatirlatilan) == 120  # 3 günde 3×50 kota → her Telegram kaydı en az bir kez tek tek hatırlatıldı
-    ozetler = rows(a, "SELECT olay,metin FROM mesaj_bildirimleri WHERE kullanici_adi='testadmin' AND olay LIKE 'hatirlatma-ozet:OF:%' ORDER BY olay")
+    ozetler = rows(a, "SELECT olay,metin FROM mesaj_bildirimleri WHERE kullanici_adi='onayci' AND olay LIKE 'hatirlatma-ozet:OF:%' ORDER BY olay")
     # 1. ve 2. gün taşma var → günde bir özet; 3. gün kalan 20 kayıt kotaya sığar, eski Excel özeti de tekrar aralığında → özet yok.
     assert len(ozetler) == 2
     assert ozetler[0]['metin'] == 'OF: 123 kayıt 3 günden uzun süredir onay bekliyor (3 eski Excel\'den; tek tek bildirilmeyen 70).'
@@ -147,24 +149,25 @@ def test_gizle_ana_sayfa_ve_zil_sayaclari(web):
     onayli = insert(a, personel='ON', kt=1, ilk_gorulme=gun(9), tarih=gun(9)); insert(a, personel='SIL', silindi=1)
     insert(a, proje='PA', personel='PB', ilk_gorulme=gun(5), tarih=gun(5))
     login(c, 'raporcu'); html = c.get('/').data.decode()
-    assert 'data-sayac="OF:geciken" hidden>0<' in html and 'data-sayac="OF:bekleyen">0<' in html and 'data-sayac="OF:silinen">0<' in html and 'data-sayac="OF:toplam">1<' in html
-    assert 'data-kpi="bekleyen">0<' in html and 'Onay bekleyenleri aç' not in html and 'durum=bekleyen' not in html and 'bekleme=3' not in html
+    # 2.5.0 (D): "N gündür bekleyen" rozeti ve KPI kutusu yok; onay işi olmayan kullanıcıda "Bekleyen onaylar" kartı da yok.
+    assert 'data-sayac="OF:bekleyen">0<' in html and 'data-sayac="OF:silinen">0<' in html and 'data-sayac="OF:toplam">1<' in html
+    assert 'data-bekleyen-kart' not in html and 'Onay bekleyenleri aç' not in html and 'durum=bekleyen' not in html and 'bekleme=3' not in html
     assert 'Onay bekleyen kayıtlar size gösterilmez' in html
     sayac = c.get('/bildirim.json').json['sayac']['OF']
     assert sayac == {'bekleyen': 0, 'onayli': 1, 'silinen': 0, 'toplam': 1, 'geciken': 0}
     # Onaylıya sabitlenen listede bekleme yok sayılır (onaylı kayıt 'bekleyen' diye süzülmez), 'en az N gündür bekleyen' metni yok.
     html = c.get('/kayitlar?proje=OF&durum=bekleyen&bekleme=3').data.decode()
-    assert 'data-id="%d"' % onayli in html and 'en az 3 gündür bekleyen' not in html
+    assert 'data-id="%d"' % onayli in html and 'bekleme süresi' not in html
     logout(c); login(c, 'karma'); html = c.get('/').data.decode()
-    assert 'data-sayac="OF:bekleyen">0<' in html and 'data-sayac="PA:bekleyen">1<' in html and 'data-sayac="PA:geciken">1<' in html and 'data-kpi="bekleyen">1<' in html
-    assert 'proje=PA&amp;durum=bekleyen&amp;bekleme=3' in html and 'proje=OF&amp;durum=bekleyen' not in html and 'Onay bekleyenleri aç' in html
+    assert 'data-sayac="OF:bekleyen">0<' in html and 'data-sayac="PA:bekleyen">1<' in html and '<b data-bo-toplam>1</b>' in html
+    assert 'proje=PA&amp;durum=bekleyen' in html and 'proje=OF&amp;durum=bekleyen' not in html and 'href="/bekleyen"' in html
     logout(c); a['ONAYSIZ_GORUNUM'] = 'uyar'; login(c, 'raporcu'); html = c.get('/').data.decode()
-    assert 'data-sayac="OF:bekleyen">2<' in html and 'data-sayac="OF:geciken">2<' in html  # uyar modunda sayılar görünür
+    assert 'data-sayac="OF:bekleyen">2<' in html and c.get('/bildirim.json').json['sayac']['OF']['geciken'] == 2  # uyar modunda sayılar görünür
 
 
 # ---- 4. [ORTA] onaylanan / silinen kaydın hatırlatması akıştan düşer ve okundu olur
 def test_onaylanan_ve_silinen_kaydin_hatirlatmasi_duser(web):
-    c, a = web; login(c)
+    c, a = web; account(a, 'onayci', 'OF:oku,kt,sil;GA:oku,kt'); login(c, 'onayci')  # 2.5.0 (D): alıcı açık kt hakkı olan kişi
     k1 = insert(a, ilk_gorulme=gun(5), tarih=gun(5), personel='H1'); k2 = insert(a, ilk_gorulme=gun(6), tarih=gun(6), personel='H2'); k3 = insert(a, ilk_gorulme=gun(7), tarih=gun(7), personel='H3')
     insert(a, proje='GA', kaynak='legacy_excel', ilk_gorulme=gun(40), tarih=gun(40))
     uret(a)
@@ -187,7 +190,7 @@ def test_onaylanan_ve_silinen_kaydin_hatirlatmasi_duser(web):
 
 # ---- 5. [ORTA] --tarih ileri tarih reddedilir; ileri tarihli anahtar gerçek günleri susturmaz
 def test_ileri_tarih_reddi_ve_susturmama(web, tmp_path):
-    c, a = web; kid = insert(a, ilk_gorulme=gun(5), tarih=gun(5))
+    c, a = web; kid = insert(a, ilk_gorulme=gun(5), tarih=gun(5)); account(a, 'onayci', 'OF:oku,kt')  # 2.5.0 (D)
     yarin = (date.today() + timedelta(days=1)).isoformat()
     ortam = dict(os.environ, PANEL_VERI=str(tmp_path / 'veri'), GYAZO_WORKER='0')
     r = subprocess.run([sys.executable, '-m', 'app.cli', 'hatirlatma-uret', '--tarih', yarin], cwd=str(ROOT), env=ortam, capture_output=True, text=True, timeout=120)
@@ -196,9 +199,9 @@ def test_ileri_tarih_reddi_ve_susturmama(web, tmp_path):
     # Yanlışlıkla yazılmış ileri tarihli anahtar (ör. eski sürüm) bugünkü üretimi engellemez.
     con = db.baglan(a['DB'])
     with db.transaction(con):
-        con.execute("INSERT INTO mesaj_bildirimleri(kullanici_adi,kayit_id,proje,olay,tur,kim,metin,zaman) VALUES('testadmin',?,'OF',?,'hatirlatma','sistem','x',?)", (kid, 'hatirlatma:%d:%s' % (kid, (date.today() + timedelta(days=10)).isoformat()), db.simdi()))
+        con.execute("INSERT INTO mesaj_bildirimleri(kullanici_adi,kayit_id,proje,olay,tur,kim,metin,zaman) VALUES('onayci',?,'OF',?,'hatirlatma','sistem','x',?)", (kid, 'hatirlatma:%d:%s' % (kid, (date.today() + timedelta(days=10)).isoformat()), db.simdi()))
     con.close()
-    assert uret(a)['hatirlatma'] == 1 and bugunku(a, 'testadmin') == 1
+    assert uret(a)['hatirlatma'] == 1 and bugunku(a, 'onayci') == 1
 
 
 # ---- 6. [ORTA] uyar: 'Onay bekleyen' sekmesindeki arama, onaylı kanıt başka sekmede varken 'onaylı kanıt yok' demez
@@ -240,7 +243,7 @@ def test_surum_ve_statik_surum_parametresi(web):
 # ---- düşük/bilgi: ayar değerleri, boş ilk_gorulme, negatif ac, silinmiş 403 metni, bildirim satırı ayırıcı
 def test_dusuk_bulgular(web):
     from app import panel, settings
-    c, a = web; login(c)
+    c, a = web; login(c); account(a, 'onayci', 'OF:oku,kt')
     ayar_sonuc = hatirlatma.ayarlar({'HATIRLATMA_GUN': 0, 'HATIRLATMA_TEKRAR_GUN': -5, 'HATIRLATMA_GUNLUK_SINIR': 0, 'HATIRLATMA_KONTROL_DK': 10 ** 12})
     assert {k: ayar_sonuc[k] for k in ('gun', 'tekrar', 'sinir', 'kontrol_dk')} == dict(gun=3, tekrar=3, sinir=50, kontrol_dk=7 * 24 * 60)
     kid = insert(a, ilk_gorulme='', tarih=gun(5))  # boş dize NULL sayılır → tarih kullanılır
@@ -251,7 +254,7 @@ def test_dusuk_bulgular(web):
     logout(c); login(c, 'raporcu')
     r = c.get('/kayit/%d' % silinmis, headers=XHR); assert r.status_code == 403 and r.json['neden'] == 'silindi' and 'silinmiş' in r.json['hata'] and 'proje' not in r.json
     r = c.get('/kayit/%d' % kid, headers=XHR); assert r.status_code == 403 and r.json['neden'] == 'onay_yok' and 'proje' not in r.json
-    logout(c); login(c)
+    logout(c); login(c, 'onayci')  # 2.5.0 (D): kayıt başına satırı açık kt hakkı olan alır
     html = c.get('/bildirimler?tur=hatirlatma').data.decode()
     assert '> · Personel' not in html and '<span class="kucukyazi">Personel' in html
     css = (ROOT / 'app' / 'static' / 'stil.css').read_text(encoding='utf-8')

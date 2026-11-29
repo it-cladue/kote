@@ -30,7 +30,8 @@ def ts(dt):
 def uret(a, an, yerel_tz=IST, **kw):
     # 2.3.8: kayıt başına 2 saat bildirimi varsayılan kapalı; bu dosya onu sınar (HATIRLATMA_SAAT=2). Bekleyen özeti
     # test_bekleyen_ozet_238.py'de sınanır, burada kapalı.
-    ayar = dict(a, HATIRLATMA_GUN=36500, HATIRLATMA_SAAT=2, BEKLEYEN_OZET_SAAT=0)
+    # 2.5.0 (D): kayıt başına satırlar isteğe bağlı (HATIRLATMA_KAYIT_BAZLI=1); günlük satır burada kapalı.
+    ayar = dict(a, HATIRLATMA_GUN=36500, HATIRLATMA_SAAT=2, BEKLEYEN_OZET_SAAT=0, HATIRLATMA_KAYIT_BAZLI='1', HATIRLATMA_SAATI='')
     ayar.update(kw.pop('ayar', {}))
     c = db.baglan(a['DB'])
     try:
@@ -61,16 +62,17 @@ def test_iki_saat_esigi_alicilar_idempotent_ve_onayla_kapanir(web):
     assert r['saat']['aday'] == 0 and saat_satirlari(a) == []      # 1 sa 59 dk: henüz yok
     r = uret(a, SIMDI + timedelta(minutes=1))                       # tam 2 saat
     alinan = saat_satirlari(a)
-    assert r['saat']['hatirlatma'] == 2 and {x['kullanici_adi'] for x in alinan} == {'testadmin', 'lider'}
+    # 2.5.0 (D): süperadmin (testadmin) kayıt başına satır almaz; yalnız açık kt hakkı olan lider
+    assert r['saat']['hatirlatma'] == 1 and {x['kullanici_adi'] for x in alinan} == {'lider'}
     for x in alinan:
         assert x['kayit_id'] == kid and x['olay'] == 'hatirlatma-saat:%d' % kid and x['kim'] == 'sistem' and x['okundu'] == 0
         assert x['metin'] == 'Kayıt #%d (Ayşe K.) 2 saattir onay bekliyor.' % kid
         assert x['zaman'] == ts(SIMDI + timedelta(minutes=1))
     assert not {eski1, eski2, silik, onayli} & {x['kayit_id'] for x in saat_satirlari(a)}
-    assert rows(a, "SELECT COUNT(*) n FROM hatirlatma_isaret WHERE tur='saat'")[0]['n'] == 2
+    assert rows(a, "SELECT COUNT(*) n FROM hatirlatma_isaret WHERE tur='saat'")[0]['n'] == 1
     # Yeniden çalıştırma (10 dk sonra, ertesi gün) yeni satır eklemez: kayıt başına kullanıcıya bir kez.
     assert uret(a, SIMDI + timedelta(minutes=11))['saat']['hatirlatma'] == 0
-    assert uret(a, SIMDI + timedelta(days=1))['saat']['hatirlatma'] == 0 and len(saat_satirlari(a)) == 2
+    assert uret(a, SIMDI + timedelta(days=1))['saat']['hatirlatma'] == 0 and len(saat_satirlari(a)) == 1
     # Onaylama: kaydın 2 saat hatırlatmaları okundu olur ve akıştan düşer.
     login(c, 'lider')
     assert c.post('/kayit/%d/kt' % kid, data={'csrf': csrf(c), 'deger': '1'}).json['ok']
@@ -78,13 +80,13 @@ def test_iki_saat_esigi_alicilar_idempotent_ve_onayla_kapanir(web):
 
 
 def test_iki_saat_baslangic_zamani_telegram_ve_guncelleme(web):
-    c, a = web
+    c, a = web; account(a, 'lider', 'OF:oku,kt')  # 2.5.0 (D): alıcı açık kt hakkı olan kişi
     # Telegram kaydı: ilk_gorulme boş, tarih eklenme anı. Sonradan düzenleme (guncelleme) sayacı sıfırlamaz.
     tg = insert(a, ilk_gorulme=None, tarih=ts(SIMDI - timedelta(hours=3)), guncelleme=ts(SIMDI - timedelta(minutes=10)), personel='')
     bos = insert(a, ilk_gorulme='', tarih=None, guncelleme=ts(SIMDI - timedelta(hours=26)), personel='P9')
     taze = insert(a, ilk_gorulme=None, tarih=ts(SIMDI - timedelta(minutes=30)))
     uret(a, SIMDI)
-    metinler = {x['kayit_id']: x['metin'] for x in saat_satirlari(a, 'testadmin')}
+    metinler = {x['kayit_id']: x['metin'] for x in saat_satirlari(a, 'lider')}
     assert set(metinler) == {tg, bos}
     assert metinler[tg] == 'Kayıt #%d 3 saattir onay bekliyor.' % tg               # personel boşsa parantez yok
     assert metinler[bos] == 'Kayıt #%d (P9) 1 gündür onay bekliyor.' % bos           # 24 saati geçen: gün
@@ -104,27 +106,27 @@ def test_iki_saat_toplu_kural_ve_sonraki_kayit(web):
     assert ozet[0]['kayit_id'] == en_eski
     assert ozet[0]['metin'] == 'OF: 6 kayıt en az 2 saattir onay bekliyor (#%d, #%d, #%d, …).' % (of[5], of[4], of[3])
     assert sorted(x['kayit_id'] for x in tekil) == sorted(pa)
-    assert r['saat']['ozet'] == 2 and r['saat']['toplu_kapsanan'] == 12 and r['saat']['hatirlatma'] == 10  # lider + testadmin
+    assert r['saat']['ozet'] == 1 and r['saat']['toplu_kapsanan'] == 6 and r['saat']['hatirlatma'] == 5  # 2.5.0: yalnız lider
     assert rows(a, "SELECT COUNT(*) n FROM hatirlatma_isaret WHERE kullanici_adi='lider'")[0]['n'] == 11
     # Sonraki çalıştırmalar ekleme yapmaz; toplu satırdaki kayıtlar tek tek de bildirilmez.
     assert uret(a, SIMDI + timedelta(minutes=10))['saat'] == dict(r['saat'], aday=11, hatirlatma=0, ozet=0, toplu_kapsanan=0)
-    assert len(saat_satirlari(a)) == len(satir) * 2
+    assert len(saat_satirlari(a)) == len(satir)
     # Yedinci OF kaydı sonra eşiği geçer: tek başına olduğu için kayıt satırı gelir.
     yedi = insert(a, ilk_gorulme=ts(SIMDI - timedelta(hours=1)), personel='Yedi')
     assert uret(a, SIMDI + timedelta(minutes=50))['saat']['hatirlatma'] == 0
     r = uret(a, SIMDI + timedelta(hours=1))
-    assert r['saat']['hatirlatma'] == 2 and r['saat']['ozet'] == 0
+    assert r['saat']['hatirlatma'] == 1 and r['saat']['ozet'] == 0
     assert [x['olay'] for x in saat_satirlari(a, 'lider')][-1] == 'hatirlatma-saat:%d' % yedi
 
 
 def test_iki_saat_ayni_dakikada_ikinci_toplu_satir_kaybolmaz(web):
-    c, a = web
+    c, a = web; account(a, 'lider', 'OF:oku,kt')
     for i in range(6):
         insert(a, ilk_gorulme=ts(SIMDI - timedelta(hours=3)))
     uret(a, SIMDI)
     ikinci = [insert(a, ilk_gorulme=ts(SIMDI - timedelta(hours=3))) for _ in range(6)]
     assert uret(a, SIMDI + timedelta(seconds=30))['saat']['ozet'] == 1
-    olaylar = [x['olay'] for x in saat_satirlari(a, 'testadmin')]
+    olaylar = [x['olay'] for x in saat_satirlari(a, 'lider')]
     assert olaylar == ['hatirlatma-saat-ozet:OF:2026-11-26 15:00', 'hatirlatma-saat-ozet:OF:2026-11-26 15:00:%d' % ikinci[0]]
 
 
@@ -146,33 +148,40 @@ def _gun_sonu_verisi(a, bugun_bas):
 
 
 def test_gun_sonu_saat_sayilar_yinelenmez_ve_ertesi_gun(web):
+    # 2.5.0 (D) yeniden yazıldı: varsayılan alıcı süperadmin/sahip (tercih 'gun_sonu'); proje adminleri (varsayılan 'günde bir')
+    # almaz. Metin tek ölçüyle: toplam, 3 günden eski, en eski; "2 saatten uzun bekleyen" sayısı yok. Ertesi günün satırı öncekinin yerine geçer.
     c, a = web; account(a, 'yonetici2', 'superadmin'); account(a, 'lider', 'OF:oku,kt')
     bas = datetime(2026, 11, 26)
     ids = _gun_sonu_verisi(a, bas)
     r = uret(a, datetime(2026, 11, 26, 17, 59, 59))
     assert r['gun_sonu']['durum'] == 'saati gelmedi' and r['gun_sonu']['istanbul_saati'] == '17:59' and gun_sonu_satirlari(a) == []
     r = uret(a, datetime(2026, 11, 26, 18, 0, 5))
-    # 2.4.0: varsayılan alıcılar yöneticiler + onay yetkisi olanlar; lider yalnız onaylayabildiği OF'u görür.
-    assert r['gun_sonu']['bildirim'] == 3 and r['gun_sonu']['durum'] == 'gönderildi' and r['gun_sonu']['tarih'] == '2026-11-26'
+    assert r['gun_sonu']['bildirim'] == 2 and r['gun_sonu']['durum'] == 'gönderildi' and r['gun_sonu']['tarih'] == '2026-11-26'
     satir = gun_sonu_satirlari(a)
-    assert sorted(x['kullanici_adi'] for x in satir) == ['lider', 'testadmin', 'yonetici2']
-    beklenen = 'Gün sonu 26.11.2026: 6 kayıt onaylanmadı (OF 3, PA 2, GA 1). Bugün eklenen 2, bugün onaylanan 1, 2 saatten uzun bekleyen 5.'
+    assert sorted(x['kullanici_adi'] for x in satir) == ['testadmin', 'yonetici2']
+    beklenen = 'Gün sonu 26.11.2026: onay bekleyen 6 kayıt var; 2 tanesi 3 günden eski (en eskisi 40 gün). Bugün eklenen 2, onaylanan 1.'
     for x in satir:
-        assert x['olay'] == 'gun-sonu:2026-11-26' and x['kim'] == 'sistem'
-        assert x['proje'] == 'OF' and x['kayit_id'] == ids['of_eski']          # en kalabalık proje, en eski bekleyen kaydı
-        assert x['metin'] == (beklenen if x['kullanici_adi'] != 'lider' else
-                              'Gün sonu 26.11.2026: 3 kayıt onaylanmadı (OF 3). Bugün eklenen 2, bugün onaylanan 0, 2 saatten uzun bekleyen 2.')
+        assert x['olay'] == 'gun-sonu:2026-11-26' and x['kim'] == 'sistem' and x['metin'] == beklenen
+        assert x['proje'] == 'PA' and x['kayit_id'] == ids['pa_excel']          # kapsamdaki en eski bekleyen kayıt
     assert uret(a, datetime(2026, 11, 26, 18, 30))['gun_sonu']['bildirim'] == 0
-    assert uret(a, datetime(2026, 11, 26, 23, 59))['gun_sonu']['durum'] == 'bugün zaten gönderildi' and len(gun_sonu_satirlari(a)) == 3
-    # Ertesi gün 18:00'dan önce yok, sonra yeni satır.
+    assert uret(a, datetime(2026, 11, 26, 23, 59))['gun_sonu']['durum'] == 'bugün zaten gönderildi' and len(gun_sonu_satirlari(a)) == 2
+    # Lider gün sonunu seçerse kendi kapsamını (OF) alır.
+    con = db.baglan(a['DB'])
+    from app import bekleyen
+    bekleyen.tercih_yaz(con, 'lider', 'gun_sonu'); con.close()
+    # Ertesi gün 18:00'dan önce yok, sonra yeni satır — öncekinin YERİNE (zilde ve geçmişte birikmez).
     assert uret(a, datetime(2026, 11, 27, 9, 0))['gun_sonu']['bildirim'] == 0
     r = uret(a, datetime(2026, 11, 27, 18, 4))
     assert r['gun_sonu']['bildirim'] == 3
-    yeni = [x for x in gun_sonu_satirlari(a) if x['olay'] == 'gun-sonu:2026-11-27' and x['kullanici_adi'] != 'lider']
-    assert len(yeni) == 2 and yeni[0]['metin'].startswith('Gün sonu 27.11.2026: 6 kayıt onaylanmadı (OF 3, PA 2, GA 1). Bugün eklenen 0, bugün onaylanan 0')
+    satir = gun_sonu_satirlari(a)
+    assert {x['olay'] for x in satir} == {'gun-sonu:2026-11-27'} and len(satir) == 3
+    lider = next(x for x in satir if x['kullanici_adi'] == 'lider')
+    assert lider['metin'] == 'Gün sonu 27.11.2026: onay bekleyen 3 kayıt var; 1 tanesi 3 günden eski (en eskisi 5 gün). Bugün eklenen 0, onaylanan 0.'
+    assert lider['kayit_id'] == ids['of_eski'] and lider['proje'] == 'OF'
 
 
 def test_gun_sonu_alicilar_degistirilir_ve_bilinmeyen_kullanici(web, capsys):
+    # 2.5.0 (D): GUN_SONU_ALICILAR artık EK alıcıdır (tercihi gün sonu olanlara eklenir); bilinmeyen/pasif adlar bir kez günlüğe yazılır.
     c, a = web; account(a, 'lider', 'OF:oku,kt'); account(a, 'pasif', 'OF:oku,kt'); account(a, 'yonetici2', 'admin')
     con = db.baglan(a['DB'])
     with db.transaction(con):
@@ -183,8 +192,8 @@ def test_gun_sonu_alicilar_degistirilir_ve_bilinmeyen_kullanici(web, capsys):
     ayar = {'GUN_SONU_ALICILAR': ' lider, yok_kisi ,pasif,lider'}
     r = uret(a, datetime(2026, 11, 26, 18, 1), ayar=ayar)
     satir = gun_sonu_satirlari(a)
-    assert r['gun_sonu']['bildirim'] == 1 and [x['kullanici_adi'] for x in satir] == ['lider']   # liste yöneticilerin YERİNE geçer
-    assert satir[0]['metin'] == 'Gün sonu 26.11.2026: 3 kayıt onaylanmadı (OF 3). Bugün eklenen 2, bugün onaylanan 0, 2 saatten uzun bekleyen 2.'
+    assert r['gun_sonu']['bildirim'] == 3 and [x['kullanici_adi'] for x in satir] == ['lider', 'testadmin', 'yonetici2']
+    assert satir[0]['metin'] == 'Gün sonu 26.11.2026: onay bekleyen 3 kayıt var; 1 tanesi 3 günden eski (en eskisi 4 gün). Bugün eklenen 2, onaylanan 0.'
     cikti = capsys.readouterr().out
     assert "'yok_kisi' kullanıcısı yok ya da pasif" in cikti and "'pasif' kullanıcısı yok ya da pasif" in cikti
     uret(a, datetime(2026, 11, 27, 18, 1), ayar=ayar)
@@ -192,7 +201,7 @@ def test_gun_sonu_alicilar_degistirilir_ve_bilinmeyen_kullanici(web, capsys):
     # Hiç bekleyen görmeyen alıcıya satır gitmez (satır bir kayda bağlı olmak zorunda).
     account(a, 'bosproje', 'HI:oku,kt')
     r = uret(a, datetime(2026, 11, 28, 18, 1), ayar={'GUN_SONU_ALICILAR': 'bosproje'})
-    assert r['gun_sonu']['bildirim'] == 0 and r['gun_sonu']['bos'] == 1 and r['gun_sonu']['durum'] == 'bekleyen kayıt yok'
+    assert r['gun_sonu']['bildirim'] == 2 and r['gun_sonu']['bos'] == 1
 
 
 def test_gun_sonu_utc_sunucu_istanbul_gun_siniri(web):
@@ -216,35 +225,37 @@ def test_gun_sonu_utc_sunucu_istanbul_gun_siniri(web):
     r = uret(a, datetime(2026, 11, 27, 15, 0), yerel_tz=UTC)
     assert r['gun_sonu']['tarih'] == '2026-11-27' and r['gun_sonu']['bildirim'] == 1
     metin = gun_sonu_satirlari(a)[0]['metin']
-    assert metin.startswith('Gün sonu 27.11.2026: 2 kayıt onaylanmadı (OF 2). Bugün eklenen 1, bugün onaylanan 1')
+    assert metin == 'Gün sonu 27.11.2026: onay bekleyen 2 kayıt var (en eskisi 18 saat). Bugün eklenen 1, onaylanan 1.'
     # Aynı UTC saatlerle İstanbul sunucusu (yerel saat = İstanbul) 15:00'te özet göndermez.
     assert uret(a, datetime(2026, 11, 28, 15, 0), yerel_tz=IST)['gun_sonu']['durum'] == 'saati gelmedi'
 
 
 # =============================================================== Bağlantılar, akış, sayfa
 def test_hedef_baglantilar_bildirim_json_ve_sayfa(web):
-    from app import panel
-    c, a = web
+    # 2.5.0 (D): özet satırları (gün sonu, eski toplu satır) → Bekleyen onaylar; kayıt satırı → kayıt penceresi.
+    from app import panel, bekleyen
+    c, a = web; account(a, 'lider', 'OF:oku,kt;GA:oku,kt')
+    con = db.baglan(a['DB']); bekleyen.tercih_yaz(con, 'lider', 'gun_sonu'); con.close()
     tek = insert(a, ilk_gorulme=ts(SIMDI - timedelta(hours=3)), personel='TEK')
     toplu = [insert(a, proje='GA', ilk_gorulme=ts(SIMDI - timedelta(hours=3, minutes=i))) for i in range(6)]
     uret(a, datetime(2026, 11, 26, 18, 2))
     with panel.app.test_request_context():
-        assert panel._bildirim_hedef({'olay': 'gun-sonu:2026-11-26', 'proje': 'GA', 'kayit_id': 1, 'ozet': True}) == '/kayitlar?durum=bekleyen'
-        assert panel._bildirim_hedef({'olay': 'hatirlatma-saat-ozet:GA:2026-11-26 15:00', 'proje': 'GA', 'kayit_id': 1, 'ozet': True}) == '/kayitlar?proje=GA&durum=bekleyen'
+        assert panel._bildirim_hedef({'olay': 'gun-sonu:2026-11-26', 'proje': 'GA', 'kayit_id': 1, 'ozet': True}) == '/bekleyen?bant=en_eski'
+        assert panel._bildirim_hedef({'olay': 'hatirlatma-saat-ozet:GA:2026-11-26 15:00', 'proje': 'GA', 'kayit_id': 1, 'ozet': True}) == '/bekleyen?proje=GA'
         assert panel._bildirim_hedef({'olay': 'hatirlatma-saat:%d' % tek, 'proje': 'OF', 'kayit_id': tek}) == '/kayitlar?proje=OF&durum=hepsi&ac=%d' % tek
-    login(c)
+    login(c, 'lider')
     d = c.get('/bildirim.json').json
     hat = {x['olay'].split(':')[0]: x for x in d['bildirimler'] if x['tur'] == 'hatirlatma'}
     assert set(hat) == {'hatirlatma-saat', 'hatirlatma-saat-ozet', 'gun-sonu'}
     assert all(x['etiket'] == 'Hatırlatma' for x in hat.values())
     assert hat['hatirlatma-saat']['ozet'] is False and hat['hatirlatma-saat']['url'] == '/kayitlar?proje=OF&durum=hepsi&ac=%d' % tek
     assert hat['hatirlatma-saat']['personel'] == 'TEK' and hat['hatirlatma-saat']['metin'].startswith('Kayıt #%d (TEK) 6 saattir' % tek)
-    assert hat['hatirlatma-saat-ozet']['ozet'] is True and hat['hatirlatma-saat-ozet']['url'] == '/kayitlar?proje=GA&durum=bekleyen'
-    assert hat['gun-sonu']['ozet'] is True and hat['gun-sonu']['url'] == '/kayitlar?durum=bekleyen' and hat['gun-sonu']['proje'] == 'GA'
-    assert hat['gun-sonu']['metin'].startswith('Gün sonu 26.11.2026: 7 kayıt onaylanmadı (GA 6, OF 1).')
+    assert hat['hatirlatma-saat-ozet']['ozet'] is True and hat['hatirlatma-saat-ozet']['url'] == '/bekleyen?proje=GA'
+    assert hat['gun-sonu']['ozet'] is True and hat['gun-sonu']['url'] == '/bekleyen?bant=en_eski' and hat['gun-sonu']['proje'] == 'GA'
+    assert hat['gun-sonu']['metin'].startswith('Gün sonu 26.11.2026: onay bekleyen 7 kayıt var (en eskisi 6 saat).')
     html = c.get('/bildirimler?tur=hatirlatma').data.decode()
-    assert html.count('class="bildirim-satir tiklanir') == 3 and 'data-bildirim-hedef="/kayitlar?durum=bekleyen"' in html
-    assert 'data-bildirim-hedef="/kayitlar?proje=GA&amp;durum=bekleyen"' in html and html.count('Bekleyenleri aç') == 2 and 'Kaydı aç' in html
+    assert html.count('class="bildirim-satir tiklanir') == 3 and 'data-bildirim-hedef="/bekleyen?bant=en_eski"' in html
+    assert 'data-bildirim-hedef="/bekleyen?proje=GA"' in html and html.count('Bekleyenleri aç') == 2 and 'Kaydı aç' in html
     assert 'Gün sonu 26.11.2026' in html
     # Onaylanan kaydın 2 saat satırı akıştan düşer; toplu ve gün sonu satırları kalır.
     assert c.post('/kayit/%d/kt' % tek, data={'csrf': csrf(c), 'deger': '1'}).json['ok']
@@ -278,7 +289,7 @@ def test_ayarlar_dogrulama_ve_kapatma(web, capsys):
     r = uret(a, datetime(2026, 11, 26, 19, 0), ayar={'HATIRLATMA_SAAT': 0, 'GUN_SONU_SAAT': ''})
     assert r['saat']['durum'] == 'kapalı' and r['gun_sonu']['durum'] == 'kapalı' and saat_satirlari(a) == [] and gun_sonu_satirlari(a) == []
     r = uret(a, datetime(2026, 11, 26, 9, 0), ayar={'HATIRLATMA_SAAT': 0, 'GUN_SONU_SAAT': ''}, gun_sonu_zorla=True)
-    assert r['gun_sonu']['bildirim'] == 1 and gun_sonu_satirlari(a)[0]['metin'].endswith('Bugün eklenen 1, bugün onaylanan 0.')  # 2 saat kapalı: o parça yok
+    assert r['gun_sonu']['bildirim'] == 1 and gun_sonu_satirlari(a)[0]['metin'].endswith('Bugün eklenen 1, onaylanan 0.')  # 2.5.0: "N saatten uzun" parçası yok
     assert 'Gün sonu özeti (2026-11-26): 1 alıcıya gönderildi' in hatirlatma.rapor_metni(r) and '2 saat kuralı: kapalı' in hatirlatma.rapor_metni(r)
 
 
@@ -304,10 +315,12 @@ def test_cli_gun_sonu_zorla_ve_turkce_rapor(tmp_path):
     for k in ('HATIRLATMA_SAAT', 'GUN_SONU_SAAT', 'GUN_SONU_ALICILAR', 'HATIRLATMA_GUN', 'BEKLEYEN_OZET_SAAT', 'BEKLEYEN_OZET_PENCERE'):
         ortam.pop(k, None)
     ortam['HATIRLATMA_SAAT'] = '2'  # 2.3.8: varsayılan kapalı; bu test 2 saat bildirimini de sınar
+    ortam['HATIRLATMA_KAYIT_BAZLI'] = '1'  # 2.5.0 (D): kayıt başına satırlar isteğe bağlı
     kur = subprocess.run([sys.executable, '-m', 'app.cli', 'veritabani-kur'], cwd=str(ROOT), env=ortam, capture_output=True, text=True, timeout=120)
     assert kur.returncode == 0, kur.stderr
     ayar = {'DB': str(veri / 'panel.db')}
     kullanicilar.ekle(ayar, 'patron', 'admin', 'Guclu-Parola-77')
+    kullanicilar.ekle(ayar, 'lider', 'OF:oku,kt', 'Guclu-Parola-77')  # 2.5.0 (D): kayıt başına satırı açık kt hakkı olan alır
     c = db.baglan(ayar['DB'])
     with db.transaction(c):
         c.execute("INSERT INTO kayitlar(anahtar,proje,personel,kaynak,tarih) VALUES('x:1','OF','P1','telegram',?)", (ts(datetime.now() - timedelta(hours=3)),))
@@ -320,7 +333,7 @@ def test_cli_gun_sonu_zorla_ve_turkce_rapor(tmp_path):
     assert rapor['gun_sonu']['bildirim'] == 1 and rapor['saat']['hatirlatma'] == 1 and rapor['hatirlatma'] == 0
     assert '2 saat kuralı: eşiği geçen 1 kayıt; 1 yeni kayıt hatırlatması' in r.stderr and '1 alıcıya gönderildi' in r.stderr
     satir = rows(ayar, "SELECT kullanici_adi,olay,metin FROM mesaj_bildirimleri WHERE olay LIKE 'gun-sonu:%'")
-    assert len(satir) == 1 and satir[0]['kullanici_adi'] == 'patron' and 'Gün sonu' in satir[0]['metin'] and '1 kayıt onaylanmadı (OF 1)' in satir[0]['metin']
+    assert len(satir) == 1 and satir[0]['kullanici_adi'] == 'patron' and 'Gün sonu' in satir[0]['metin'] and 'onay bekleyen 1 kayıt var' in satir[0]['metin']
     # Aynı gün yeniden: yeni satır yok. --tarih ile birlikte de çalışır.
     r2 = subprocess.run([sys.executable, '-m', 'app.cli', 'hatirlatma-uret', '--gun-sonu-zorla', '--tarih', datetime.now().date().isoformat()],
                         cwd=str(ROOT), env=ortam, capture_output=True, text=True, timeout=120)
@@ -348,10 +361,11 @@ def test_gun_sonu_gizle_modunda_kt_yetkisiz_alici(web):
     insert(a, proje='PA', ilk_gorulme=ts(SIMDI - timedelta(hours=3)))
     a['ONAYSIZ_GORUNUM'] = 'gizle'
     r = uret(a, datetime(2026, 11, 26, 18, 1), ayar={'GUN_SONU_ALICILAR': 'mudur,sef', 'HATIRLATMA_SAAT': 0})
-    assert r['gun_sonu']['bildirim'] == 1 and r['gun_sonu']['bos'] == 1
-    satir = gun_sonu_satirlari(a)
+    # 2.5.0 (D): süperadmin (varsayılan gün sonu) da alır; ek alıcılardan kapsamı boş olan (mudur: yalnız okuma) almaz.
+    assert r['gun_sonu']['bildirim'] == 2 and r['gun_sonu']['bos'] == 1
+    satir = [x for x in gun_sonu_satirlari(a) if x['kullanici_adi'] != 'testadmin']
     assert [x['kullanici_adi'] for x in satir] == ['sef'] and satir[0]['proje'] == 'PA'
-    assert satir[0]['metin'].startswith('Gün sonu 26.11.2026: 1 kayıt onaylanmadı (PA 1).')
+    assert satir[0]['metin'].startswith('Gün sonu 26.11.2026: onay bekleyen 1 kayıt var (en eskisi 6 saat).')
     login(c, 'sef')
     assert [x['olay'] for x in c.get('/bildirim.json').json['bildirimler'] if x['tur'] == 'hatirlatma'] == ['gun-sonu:2026-11-26']
 

@@ -52,7 +52,7 @@
   <span class="po-cip" role="listitem"><b>{{ po.kisi_sayisi }}</b> kişi</span>
   <span class="po-cip" role="listitem"><b>{{ po.kayit_sayisi }}</b> kanıt</span>
   <span class="po-cip onayli" role="listitem"><b>{{ po.toplam.onayli }}</b> onaylı</span>
-  <span class="po-cip bekleyen" role="listitem"><b>{{ po.toplam.bekleyen }}</b> bekleyen</span>
+  {% if not po.ana_sayfa %}<span class="po-cip bekleyen" role="listitem"><b>{{ po.toplam.bekleyen }}</b> bekleyen</span>{% endif %}{# 2.5.0 (D): ana sayfada bekleyen sayısı yalnız "Bekleyen onaylar" kartında #}
   {% if po.kategori_adi %}<span class="po-cip po-cip-kategori" role="listitem" title="Kategori süzgeci"><i style="background:{{ (po.sutun_bilgi[0].renk if po.f.sutun == 'kategori' and po.sutun_bilgi else '#94a3b8') }}" aria-hidden="true"></i>Kategori: <b>{{ po.kategori_adi }}</b></span>{% endif %}
   <span class="po-donem kucukyazi">{{ po.donem.etiket }}{% if po.f.proje %} · {{ po.f.proje }}{% endif %}{% if po.kategori_adi %} · {{ po.kategori_adi }}{% endif %}{% if po.f.durum != 'hepsi' %} · {{ 'Onaylı' if po.f.durum == 'onayli' else 'Bekleyen' }}{% endif %}</span>
 </div>

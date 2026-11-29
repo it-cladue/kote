@@ -40,10 +40,12 @@ def test_base_sablonu_kapsayicilar_ve_ses_anahtari(web):
     c, a = web
     login(c)
     html = c.get('/').get_data(as_text=True)
-    for parca in ('id="bildirim-popuplar"', 'aria-live="polite"', 'id="hatirlatma-popup"', 'role="dialog" aria-modal="true" aria-labelledby="hp-baslik"',
-                  'Bekleyen kontroller hatırlatması', 'data-hp-sonra', 'Daha sonra', 'data-hp-okundu', 'data-hp-kapat', 'id="bildirim-ses"',
-                  'role="switch"', '> Ses</label>', 'id="bildirim-hp-ac"', 'id="bildirim-izin-btn"', 'Masaüstü bildirimlerini aç', 'okundu=0&amp;tur=hatirlatma'):
+    for parca in ('id="bildirim-popuplar"', 'aria-live="polite"', 'id="bildirim-ses"', 'role="switch"', '> Ses</label>', 'id="bildirim-izin-btn"',
+                  'Masaüstü bildirimlerini aç', 'id="bildirim-bekleyen"'):
         assert parca in html, parca
+    # 2.5.0 (D): kendiliğinden açılan hatırlatma penceresi ve zildeki "Hatırlatmalar (N)" düğmesi kaldırıldı.
+    for parca in ('id="hatirlatma-popup"', 'aria-labelledby="hp-baslik"', 'Bekleyen kontroller hatırlatması', 'data-hp-sonra', 'id="bildirim-hp-ac"'):
+        assert parca not in html, parca
     # Pop-up kapsayıcısı açılır listeden sonra gelir (CSS kardeş seçicisi buna dayanır); liste artık ayrıca canlı bölge değil.
     assert html.index('id="bildirim-kutu"') < html.index('id="bildirim-popuplar"')
     assert '<ul id="bildirim-liste">' in html
@@ -61,13 +63,12 @@ def test_panel_js_sozdizimi_ve_tost_kullanmaz():
     bildirim = js.split('  function bildirimler(){', 1)[1].split('  function menu(){', 1)[0]
     # Yeni bildirimler artık alttaki tostla gösterilmez (tost yalnız işlem geri bildirimi için kalır).
     assert "toast((n.tur==='hatirlatma'?'Hatırlatma: ':'Yeni bildirim: ')" not in js and 'toast(ozetMetin)' not in js
-    assert 'popup.yoklama(items,yeniler,initial)' in bildirim
+    assert 'popup.yoklama(tumu,yeniler,initial)' in bildirim  # 2.5.0: kartlar hatırlatma satırlarını da görür, zil listesi görmez
     blok = _blok()
-    assert 'toast(' not in blok.replace("toast(ids.length+' hatırlatma okundu sayıldı.')", '').replace('toast(err.message,true)', '')
+    assert 'toast(' not in blok
     for parca in ('AudioContext', 'webkitAudioContext', "state!=='running'", '.resume()', "'pointerdown','keydown','touchstart'",
-                  "localStorage.getItem(SES_ANAHTAR)!=='0'", 'EN_COK=4', 'SURE=15000', 'kanit-hatirlatma-sonra:', 'kp.hpGosterildi.', 'hpAc(false,true)', 'bugunTarih()',
-                  'acikPencereVar()', 'yaziyor(document.activeElement)', 'bn.onclick', 'window.focus()', 'MutationObserver',
-                  "' yeni bildirim'", "' hatırlatma'", 'Bildirimleri aç', 'Tümünü gör', '/bildirimler?okundu=0', 'data-bp-ac', 'data-bp-okundu'):
+                  "localStorage.getItem(SES_ANAHTAR)!=='0'", 'EN_COK=4', 'SURE=15000', 'bugunTarih()', 'bn.onclick', 'window.focus()',
+                  "' yeni bildirim'", "' hatırlatma)'", 'Bildirimleri aç', 'Tümünü gör', '/bildirimler?okundu=0', 'data-bp-ac', 'data-bp-okundu'):
         assert parca in blok, parca
     # Kazanç ≤ 0,15; normal iki ton, hatırlatma üç ton.
     assert 'exponentialRampToValueAtTime(.12' in blok

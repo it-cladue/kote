@@ -113,90 +113,44 @@ async function bekle(ms) { await new Promise((r) => setTimeout(r, ms)); }
     dogrula(!(await page.locator('#bildirim-kutu').getAttribute('class')).includes('gizli'), 'Bildirimleri aç açılır listeyi açmalı');
     await page.keyboard.press('Escape');
 
-    adim('hatırlatma penceresi');
+    /* 2.5.0 (D): hatırlatma penceresi (#hatirlatma-popup), "Daha sonra" ve zildeki "Hatırlatmalar (N)" düğmesi kaldırıldı.
+       Hatırlatma kart + üç tonlu ses olarak gelir; pencere hiç açılmaz; zilde tek sabit satır durur. */
+    adim('hatırlatma: kart + ses, pencere yok');
+    dogrula(!(await page.$('#hatirlatma-popup')) && !(await page.$('#bildirim-hp-ac')), 'hatırlatma penceresi ve düğmesi olmamalı');
     let tonOnce = (await sesDurumu(page)).tonlar.length;
-    const hat = await islem('hatirlatma', { adet: 2, ozet: true });
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
-    const hpMetin = await page.locator('#hatirlatma-popup .hp-pencere').innerText();
-    dogrula(hpMetin.includes('Bekleyen kontroller hatırlatması') && hpMetin.includes('Kayıt #' + hat.kayit_idler[0]) && hpMetin.includes('Proje özeti'), 'pencere içeriği: ' + hpMetin);
-    await bekle(50);
-    dogrula(await page.evaluate(() => document.activeElement && !!document.activeElement.closest('#hatirlatma-popup')), 'odak pencereye taşınmalı: ' + await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 120)));
-    for (let i = 0; i < 12; i++) await page.keyboard.press('Tab');
-    dogrula(await page.evaluate(() => !!document.activeElement.closest('#hatirlatma-popup')), 'odak pencerede kalmalı (tuzak)');
+    const hat = await islem('hatirlatma', { adet: 1 });
+    const hatKart = page.locator('.bp-kart.hatirlatma[data-bp-key="mesaj:' + hat.idler[0] + '"]');
+    await hatKart.waitFor({ timeout: 2500 });
+    await bekle(1200);
     ses = await sesDurumu(page);
     dogrula(ses.tonlar.slice(tonOnce).length === 3 && ses.tonlar[tonOnce] === 659.25, 'hatırlatma üç tonlu olmalı: ' + JSON.stringify(ses.tonlar.slice(tonOnce)));
-    await ekran(page, 'hatirlatma_popup_acik');
-
-    adim('Kapat → sayfa değiştirince pencere yeniden açılmaz (2.3.4)');
-    await page.click('#hatirlatma-popup [data-hp-kapat]');
-    dogrula(!(await popupAcik(page)), 'Kapat pencereyi kapatmalı');
-    await page.goto(PANEL + '/kayitlar'); await bekle(1200);
-    dogrula(!(await popupAcik(page)), 'Kapat sonrası /kayitlar sayfasında pencere açılmamalı');
-    await page.goto(PANEL + '/'); await bekle(1200);
-    dogrula(!(await popupAcik(page)), 'Kapat sonrası ana sayfaya dönünce pencere açılmamalı');
-    await page.reload(); await bekle(1000);
-    dogrula(!(await popupAcik(page)), 'Kapat sonrası sayfa yenilenince pencere açılmamalı');
-
-    adim('ertesi gün gösterildi kaydı sıfırlanır (koyu tema)');
-    await page.evaluate(() => { Object.keys(localStorage).filter((k) => k.indexOf('kp.hpGosterildi.') === 0).forEach((k) => { const d = JSON.parse(localStorage.getItem(k)); d.gun = '2000-01-01'; localStorage.setItem(k, JSON.stringify(d)); }); localStorage.setItem('kanit-panel-tema', 'dark'); });
-    await page.reload();
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
-    await ekran(page, 'hatirlatma_popup_koyu');
-    await page.evaluate(() => localStorage.setItem('kanit-panel-tema', 'light'));
-    await page.keyboard.press('Escape');
-    dogrula(!(await popupAcik(page)), 'Esc pencereyi kapatmalı');
+    dogrula(await hatKart.isVisible(), 'hatırlatma kartı kendiliğinden kapanmamalı');
+    await ekran(page, 'hatirlatma_kart');
     await page.reload(); await bekle(1200);
-    dogrula(!(await popupAcik(page)), 'Esc sonrası sayfa yenilenince pencere açılmamalı');
+    dogrula(!(await page.$('.hp-perde')), 'sayfa yenilenince de pencere yok');
 
-    adim('zil başlığındaki Hatırlatmalar düğmesi pencereyi açar');
-    await page.click('#zil');
-    const hpDugme = page.locator('#bildirim-hp-ac');
-    dogrula(await hpDugme.isVisible(), 'okunmamış hatırlatma varken zil başlığında düğme görünmeli');
-    dogrula((await hpDugme.innerText()).includes('Hatırlatmalar (3)'), 'düğme metni: ' + await hpDugme.innerText());
-    await hpDugme.click();
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
-    dogrula((await page.getAttribute('#bildirim-kutu', 'class')).includes('gizli'), 'düğme zil listesini kapatmalı');
-
-    adim('Daha sonra');
-    await page.click('#hatirlatma-popup [data-hp-sonra]');
-    dogrula(!(await popupAcik(page)), 'Daha sonra pencereyi kapatmalı');
-    await bekle(1600);
-    dogrula(!(await popupAcik(page)), 'sonraki yoklamada yeniden açılmamalı');
-    await page.reload(); await bekle(1500);
-    dogrula(!(await popupAcik(page)), 'aynı gün sayfa yenilenince açılmamalı');
-
-    adim('Daha sonra sonrası yeni hatırlatma pencere açmaz, kart + ses + zil gelir');
-    await hareket(page);
-    tonOnce = (await sesDurumu(page)).tonlar.length;
-    const hat2 = await islem('hatirlatma', { adet: 1 });
-    await page.locator('.bp-kart.hatirlatma[data-bp-key="mesaj:' + hat2.idler[0] + '"]').waitFor({ timeout: 2500 });
-    await bekle(1200);
-    dogrula(!(await popupAcik(page)), 'Daha sonra denmişken yeni hatırlatma pencereyi açmamalı');
-    dogrula((await sesDurumu(page)).tonlar.slice(tonOnce).length === 3, 'yeni hatırlatmada zil sesi çalmalı');
-    await page.click('#zil');
-    dogrula((await page.locator('#bildirim-hp-ac').innerText()).includes('Hatırlatmalar (4)'), 'düğme yeni sayıyı göstermeli');
-    await page.click('#bildirim-hp-ac');
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
-    dogrula((await page.locator('#hp-liste li').count()) === 4, 'pencere tüm okunmamış hatırlatmaları listelemeli');
-    await page.keyboard.press('Escape');
-    dogrula(!(await popupAcik(page)), 'Esc pencereyi kapatmalı');
-    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.indexOf('kanit-hatirlatma-sonra:') === 0).forEach((k) => localStorage.removeItem(k)));
-    await page.reload(); await bekle(1200);
-    dogrula(!(await popupAcik(page)), 'gösterilmiş hatırlatmalar için pencere yeniden açılmamalı');
-
-    adim('Tümünü okundu say (özet hatırlatma kartı da kalkar)');
+    adim('zil: tek sabit satır; Tümünü okundu say');
     await hareket(page);
     await islem('hatirlatma', { adet: 3 });
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
     await page.locator('.bp-kart.ozet.hatirlatma').waitFor({ timeout: 2500 });
-    dogrula((await page.locator('#hp-liste li').count()) === 7, 'pencere yeni gelen hatırlatmaları da listelemeli');
-    await page.click('#hatirlatma-popup [data-hp-okundu]');
-    await page.waitForSelector('#hatirlatma-popup.gizli', { state: 'attached', timeout: 2500 });
-    await bekle(300);
+    await page.click('#zil');
+    await page.waitForSelector('#bildirim-bekleyen:not(.gizli)', { timeout: 2500 });
+    dogrula((await page.locator('#bildirim-bekleyen').innerText()).startsWith('Onayınızı bekleyen'), 'zilde sabit satır olmalı');
+    dogrula(!(await page.locator('#bildirim-liste').innerText()).includes('gündür onay bekliyor'), 'hatırlatma satırları listede ayrıca görünmemeli');
+    await page.click('#bildirim-temizle');
+    await bekle(400);
     dogrula((await islem('okunmamis', { tur: 'hatirlatma' })).okunmamis === 0, 'tüm hatırlatmalar okundu olmalı');
-    dogrula((await page.locator('.bp-kart.ozet.hatirlatma:not(.cikiyor)').count()) === 0, 'okunan hatırlatmaların özet kartı kalkmalı');
     await bekle(1200);
-    dogrula((await page.locator('.bp-kart').count()) === 0, 'okunmuş bildirimlerin kartı ekranda kalmamalı');
+    dogrula((await page.locator('.bp-kart.ozet.hatirlatma:not(.cikiyor)').count()) === 0, 'okunan hatırlatmaların özet kartı kalkmalı');
+
+    adim('hatırlatma kartı derin bağlantıya gider');
+    const hat3 = await islem('hatirlatma', { adet: 1 });
+    const k3 = page.locator('.bp-kart.hatirlatma[data-bp-key="mesaj:' + hat3.idler[0] + '"]');
+    await k3.waitFor({ timeout: 2500 });
+    await Promise.all([page.waitForURL(/ac=/), k3.locator('[data-bp-ac]').click()]);
+    dogrula(page.url().includes('ac=' + hat3.kayit_idler[0]), 'hatırlatma kartı kayda gitmeli: ' + page.url());
+    await page.waitForSelector('#modal:not(.gizli)');
+    await page.goto(PANEL + '/'); await bekle(800);
 
     adim('Ses anahtarı');
     await page.click('#zil');
@@ -212,26 +166,6 @@ async function bekle(ms) { await new Promise((r) => setTimeout(r, ms)); }
     await page.locator('.bp-kart[data-bp-key="kayit:' + sessiz.bildirim_id + '"]').waitFor({ timeout: 2500 });
     dogrula((await sesDurumu(page)).tonlar.length === tonOnce, 'ses kapalıyken ton istenmemeli');
     await page.evaluate(() => localStorage.setItem('kanit-bildirim-ses', '1'));
-
-    adim('kayıt penceresi açıkken hatırlatma ertelenir');
-    await page.goto(PANEL + '/kayitlar?durum=hepsi&ac=' + bir.kayit_id);
-    await page.waitForSelector('#modal:not(.gizli)');
-    await bekle(800);
-    const ert = await islem('hatirlatma', { adet: 1 });
-    await bekle(1800);
-    dogrula(!(await popupAcik(page)), 'kayıt penceresi açıkken hatırlatma penceresi açılmamalı');
-    dogrula(await page.evaluate((k) => !Object.keys(localStorage).some((a) => a.indexOf('kp.hpGosterildi.') === 0 && (JSON.parse(localStorage.getItem(a)).anahtarlar || []).includes(k)), 'mesaj:' + ert.idler[0]), 'ertelenen pencere gösterildi sayılmamalı');
-    await page.click('#modal .modal-kapat');
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
-    await page.click('#hatirlatma-popup [data-hp-okundu]');
-    await page.waitForSelector('#hatirlatma-popup.gizli', { state: 'attached', timeout: 2500 });
-
-    adim('hatırlatma satırı derin bağlantıya gider');
-    const hat3 = await islem('hatirlatma', { adet: 1 });
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
-    await Promise.all([page.waitForURL(/ac=/), page.click('#hp-liste [data-hp-ac="mesaj:' + hat3.idler[0] + '"]')]);
-    dogrula(page.url().includes('ac=' + hat3.kayit_idler[0]), 'hatırlatma satırı kayda gitmeli: ' + page.url());
-    await page.waitForSelector('#modal:not(.gizli)');
 
     adim('koyu tema ekran görüntüleri');
     await page.evaluate(() => localStorage.setItem('kanit-panel-tema', 'dark'));

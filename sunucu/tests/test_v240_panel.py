@@ -127,27 +127,39 @@ def test_a2_gun_sonu_varsayilan_alicilar_kendi_onay_projeleri(web):
         insert(a, ilk_gorulme=ts(bas - timedelta(days=1)), tarih=ts(bas - timedelta(days=1)))
     for _ in range(2):
         insert(a, proje='PA', ilk_gorulme=ts(bas - timedelta(days=1)), tarih=ts(bas - timedelta(days=1)))
+    # 2.5.0 (D): varsayılan alıcı yalnız süperadmin/sahip; proje admini gün sonunu kendi tercihiyle seçer ve kendi onay projelerini görür.
     r = gs_uret(a, datetime(2026, 11, 26, 18, 1))
-    assert r['gun_sonu']['bildirim'] == 3
+    assert r['gun_sonu']['bildirim'] == 1 and [x['kullanici_adi'] for x in gun_sonu_satirlari(a)] == ['testadmin']
+    from app import bekleyen
+    con = db.baglan(a['DB'])
+    for ad in ('oflider', 'palider', 'okucu'):
+        bekleyen.tercih_yaz(con, ad, 'gun_sonu')
+    con.close()
+    r = gs_uret(a, datetime(2026, 11, 26, 18, 30))
+    assert r['gun_sonu']['bildirim'] == 2
     satir = {x['kullanici_adi']: x for x in gun_sonu_satirlari(a)}
-    assert sorted(satir) == ['oflider', 'palider', 'testadmin']                        # okuyucu almaz
-    assert '5 kayıt onaylanmadı (OF 3, PA 2)' in satir['testadmin']['metin']           # yönetici: tüm projeler
-    assert '3 kayıt onaylanmadı (OF 3)' in satir['oflider']['metin'] and satir['oflider']['proje'] == 'OF'
-    assert '2 kayıt onaylanmadı (PA 2)' in satir['palider']['metin'] and satir['palider']['proje'] == 'PA'
+    assert sorted(satir) == ['oflider', 'palider', 'testadmin']                        # okuyucu almaz (onay kapsamı yok)
+    assert 'onay bekleyen 5 kayıt var' in satir['testadmin']['metin']                   # süperadmin: tüm projeler
+    assert 'onay bekleyen 3 kayıt var' in satir['oflider']['metin'] and satir['oflider']['proje'] == 'OF'
+    assert 'onay bekleyen 2 kayıt var' in satir['palider']['metin'] and satir['palider']['proje'] == 'PA'
     # Günde bir satır: ikinci çalıştırma yeni satır üretmez.
     assert gs_uret(a, datetime(2026, 11, 26, 19, 0))['gun_sonu']['bildirim'] == 0 and len(gun_sonu_satirlari(a)) == 3
 
 
-def test_a2_gun_sonu_alicilar_ayari_yine_onceliklidir(web):
+def test_a2_gun_sonu_alicilar_ek_alicidir(web):
+    # 2.5.0 (D): GUN_SONU_ALICILAR ek alıcıdır; listedeki adlar 2.4.2'deki gibi GÖREBİLDİKLERİ projelerin özetini alır
+    # (yalnız okuyan da alır; onay yetkisi gerekmez).
     c, a = web
     account(a, 'oflider', 'OF:oku,kt'); account(a, 'okucu', 'OF:oku;PA:oku')
     bas = datetime(2026, 11, 26)
     insert(a, ilk_gorulme=ts(bas - timedelta(days=1)), tarih=ts(bas - timedelta(days=1)))
     insert(a, proje='PA', ilk_gorulme=ts(bas - timedelta(days=1)), tarih=ts(bas - timedelta(days=1)))
-    r = gs_uret(a, datetime(2026, 11, 26, 18, 1), ayar={'GUN_SONU_ALICILAR': 'okucu'})
+    r = gs_uret(a, datetime(2026, 11, 26, 18, 1), ayar={'GUN_SONU_ALICILAR': 'okucu,oflider'})
     satir = gun_sonu_satirlari(a)
-    assert r['gun_sonu']['bildirim'] == 1 and [x['kullanici_adi'] for x in satir] == ['okucu']
-    assert '2 kayıt onaylanmadı' in satir[0]['metin']                                    # listedeki ad görebildiği projeleri alır
+    assert r['gun_sonu']['bildirim'] == 3 and r['gun_sonu']['bos'] == 0
+    assert [x['kullanici_adi'] for x in satir] == ['oflider', 'okucu', 'testadmin']
+    assert 'onay bekleyen 1 kayıt var' in satir[0]['metin']                              # oflider yalnız OF'yi görür
+    assert 'onay bekleyen 2 kayıt var' in satir[1]['metin']                              # okucu OF + PA'yı görür
 
 
 # =============================================================== A3 — onay bekleyen görünümü
@@ -167,7 +179,8 @@ def _sayac(html, ad):
 
 def test_a3_sayilar_admin_kt_karma_ve_yalniz_okuyan(web):
     c, a = web; of, pa = _karma_ortam(a)
-    beklenen = {'testadmin': (5, None, 5), 'ofci': (3, None, 3), 'karma': (3, 2, 3), 'okucu': (5, None, 5)}
+    # 2.5.0 (D): ana sayfada KPI kutusu yerine "Bekleyen onaylar" kartı: yalnız onay kapsamı (karma: OF), görüntüleyicide kart yok.
+    beklenen = {'testadmin': (5, None, 5), 'ofci': (3, None, 3), 'karma': (3, 2, 3), 'okucu': (5, None, None)}
     for ad, (sekme, not_, kpi) in beklenen.items():
         login(c, ad)
         html = c.get('/kayitlar?durum=bekleyen').get_data(as_text=True)
@@ -178,8 +191,8 @@ def test_a3_sayilar_admin_kt_karma_ve_yalniz_okuyan(web):
         else:
             assert 'id="bekleyen-disi-not"' not in html, ad
         ana = c.get('/').get_data(as_text=True)
-        assert 'data-kpi="bekleyen">%d<' % kpi in ana, ad
-        assert ('+%d görüntüleyebildiğiniz projelerde' % not_ in ana) if not_ else ('id="kpi-bekleyen-oku"' not in ana), ad
+        assert ('<b data-bo-toplam>%d</b>' % kpi in ana) if kpi is not None else ('data-bekleyen-kart' not in ana), ad
+        assert 'data-kpi="bekleyen"' not in ana and 'id="kpi-bekleyen-oku"' not in ana, ad
         logout(c)
     # Karma kullanıcı PA'yı açıkça seçerse PA bekleyenleri listelenir (not yok).
     login(c, 'karma')
@@ -212,7 +225,7 @@ def test_a3_sira_varsayilan_eski_ve_parametre(web):
     assert 'href="/kayitlar?durum=onayli' in html and 'sirala=yeni' not in html.split('class="sekmeler"')[1].split('</div>')[0]  # sekme değişince varsayılana döner
     # Bildirim / özet bağlantıları bekleyen listesini açar; varsayılan sıra en eski önce.
     with panel.app.test_request_context():
-        assert panel._bildirim_hedef({'olay': 'gun-sonu:2026-11-26'}) == '/kayitlar?durum=bekleyen'
+        assert panel._bildirim_hedef({'olay': 'gun-sonu:2026-11-26'}) == '/bekleyen?bant=en_eski'  # 2.5.0 (D)
         assert panel._siralama({}, 'bekleyen') == 'eski' and panel._siralama({}, 'hepsi') == 'yeni'
 
 

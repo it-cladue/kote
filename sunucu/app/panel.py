@@ -658,32 +658,34 @@ def _denetim_ayrinti(item):
 @app.route('/')
 @giris_gerekli
 def ana():
-    cards=[];allowed=_allowed();kpi=dict(bekleyen=0,bugun=0,bugun_onay=0,toplam=0,onayli=0,geciken=0);gun=_hatirlatma_gun()
+    # 2.5.0 (D): proje kartları tek GROUP BY ile; "Onay bekleyen kayıt" kutusu ve "N gündür bekleyen" rozetleri yerine tek
+    # "Bekleyen onaylar" kartı (bekleyen.ozet: aynı ölçü, /bekleyen sayfasıyla aynı sayılar).
+    from . import bekleyen as _bekleyen
+    cards=[];allowed=_allowed();kpi=dict(bugun=0,bugun_onay=0,toplam=0,onayli=0)
     gizli_sql,gizli_par=_gizli_kayit_sql('',allowed);gizli_projeler=set(gizli_par)  # gizle: kt'siz projelerde yalnız onaylılar sayılır
-    kt_var=bool(_kt_projeleri(allowed))
-    for p in allowed:
-        row=baglanti().execute('''SELECT SUM(kt=0 AND silindi=0) bekleyen,
+    satirlar={}
+    if allowed:
+        for row in baglanti().execute('''SELECT proje,SUM(kt=0 AND silindi=0) bekleyen,
             SUM(kt=1 AND silindi=0) onayli,SUM(silindi=1) silinen,
             SUM(date(tarih)=date('now','localtime') AND silindi=0) bugun,
-            SUM(kt=1 AND silindi=0 AND date(kt_zaman)=date('now','localtime')) bugun_onay,COUNT(*) toplam,
-            SUM(kt=0 AND silindi=0 AND '''+_GECIKEN_SQL+''') geciken
-            FROM kayitlar WHERE proje=?'''+(' AND '+gizli_sql if gizli_sql else ''),(gun,p,*gizli_par)).fetchone()
-        card={'proje':p,**{k:row[k] or 0 for k in row.keys()}}
-        card['etiket']=next((x['label'] for x in _all_project_info() if x['code']==p),p)
+            SUM(kt=1 AND silindi=0 AND date(kt_zaman)=date('now','localtime')) bugun_onay,COUNT(*) toplam
+            FROM kayitlar WHERE proje IN (%s)''' % ','.join('?'*len(allowed))+(' AND '+gizli_sql if gizli_sql else '')+' GROUP BY proje',(*allowed,*gizli_par)):
+            satirlar[row['proje']]={k:row[k] or 0 for k in row.keys() if k!='proje'}
+    etiketler={x['code']:x['label'] for x in _all_project_info()}
+    for p in allowed:
+        card={'proje':p,**satirlar.get(p,dict(bekleyen=0,onayli=0,silinen=0,bugun=0,bugun_onay=0,toplam=0))}
+        card['etiket']=etiketler.get(p,p)
         card['gizli']=p in gizli_projeler  # onay bekleyen/silinen bağlantıları üretilmez, sayaçlar 0
-        cards.append(card)
         card['kt']=yetki.izin(g.yk,p,'kt')
-        for key in list(kpi):
-            # 2.4.0: "Onay bekleyen" (ve gecikenler) yalnız onay yetkisi olan projeleri sayar; diğerleri ayrı notta.
-            # Hiçbir projede onay yetkisi olmayan kullanıcıda eskisi gibi tüm görebildiği bekleyenler sayılır (Kayıtlar sekmesiyle aynı).
-            if key.endswith('_oku'): continue
-            if key in ('bekleyen','geciken') and not card['kt'] and kt_var: kpi[key+'_oku']=kpi.get(key+'_oku',0)+card[key]; continue
-            kpi[key]+=card[key]
-    kpi.setdefault('bekleyen_oku',0); kpi.setdefault('geciken_oku',0)
+        cards.append(card)
+        for key in kpi: kpi[key]+=card[key]
     kpi['acik_soru']=_acik_sorular(allowed)
-    bekleyen_baglanti=any(p not in gizli_projeler for p in allowed)
+    kapsam=_bekleyen.kapsam(g.yk,allowed)
+    bo=dict(_bekleyen.ozet(baglanti(),kapsam,_su_an()),bantlar_sirali=[(k,ad) for k,ad,_,_ in _bekleyen.BANTLAR]) if kapsam else None
+    if bo: bo['en_eski_metni']=_bekleyen.sure_metni(bo['en_eski_sn']) if bo['en_eski_sn'] is not None else None
     po=_personel_ozet_hazirla(allowed,ana_sayfa=True) if allowed else None
-    return render_template('ana.html',kartlar=cards,durum=durum_bilgisi(),kpi=kpi,son_islemler=_son_islemler(allowed),islem_adlari=ISLEM_ADLARI,hatirlatma_gun=gun,bekleyen_baglanti=bekleyen_baglanti,gizli_proje_var=bool(gizli_projeler),po=po)
+    return render_template('ana.html',kartlar=cards,durum=durum_bilgisi(),kpi=kpi,son_islemler=_son_islemler(allowed),islem_adlari=ISLEM_ADLARI,bo=bo,
+                           bekleyen_baglanti=any(p not in gizli_projeler for p in allowed),gizli_proje_var=bool(gizli_projeler),po=po)
 
 # ---------- 2.3.4: personel bazında kanıt özeti (ana sayfa kartı + /rapor/personel + Excel/CSV) ----------
 ANA_OZET_SATIR=10
@@ -905,8 +907,9 @@ def _kategori_kanonik(cat,codes):
         return next((k for k in kapsam if _tr_kucuk(k)==_tr_kucuk(cat)),cat)
     except Exception: return cat
 
-# 2.3.1 — Onaysız kayıt görünürlüğü ve bekleme süresi. Yaş = bugün − date(COALESCE(ilk_gorulme,tarih)); ? = gün eşiği.
-_GECIKEN_SQL="julianday(date('now','localtime')) - julianday(date(COALESCE(NULLIF(ilk_gorulme,''),tarih))) >= ?"
+# 2.3.1 — Onaysız kayıt görünürlüğü ve bekleme süresi; ? = gün eşiği.
+# 2.5.0 (D): takvim günü yerine GEÇEN SÜRE (hatirlatma.BASLANGIC_SQL'den bu yana tam saniye; rozet ve /bekleyen ile aynı ölçü).
+_GECIKEN_SQL="(CAST(strftime('%s','now','localtime') AS INTEGER)-CAST(strftime('%s',"+hatirlatma.BASLANGIC_SQL+") AS INTEGER)) >= ?*86400"
 
 def _hatirlatma_gun():
     # 2.4.0: panelden değiştirilen değer (veritabanı) önce; yoksa açılıştaki .env değeri (AYAR). Ayrıntı: app/ayarlar.py
@@ -945,7 +948,7 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     yalnız kullanıcının onay yetkisi olan projeleri kapsar (en az bir onay projesi varsa); diğerleri f['bekleyen_disi']'na yazılır."""
     explicit=_explicit_projects(args,izinli)
     selected=explicit or list(izinli)
-    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[])
+    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,bant='',kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[])
     where=['proje IN (%s)' % ','.join('?'*len(selected))]; par=list(selected)
     gizle=_onaysiz_modu()=='gizle'; kt_yok=_kt_yok(selected); yalniz_onayli=gizle and len(kt_yok)==len(selected)
     state=args.get('durum','bekleyen')
@@ -963,7 +966,14 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     if gizle and kt_yok and not yalniz_onayli:
         gizli_sql,gizli_par=_gizli_kayit_sql('',selected); where.append(gizli_sql); par.extend(gizli_par)
     bekleme=0 if yalniz_onayli else _bekleme_gun(args)  # onaylıya sabitlenen listede 'gündür bekleyen' süzgeci anlamsız: yok sayılır
-    if bekleme: where.append(_GECIKEN_SQL); par.append(bekleme)
+    # 2.5.0 (D): "Bekleme süresi" bantları (bugun | 1-2 | 3-6 | 7+ | 3+); eski 'bekleme=N' bağlantıları da geçen süreyle çalışır.
+    from . import bekleyen as _bekleyen
+    an_s=_bekleyen.an_metni(_su_an())
+    if bekleme: where.append(_bekleyen.yas_sql()+'>=?'); par.extend([an_s,bekleme*86400])
+    bant=str(args.get('bant','') or '').strip()
+    bant_kosul=None if yalniz_onayli else _bekleyen.bant_sql(bant,an_s)
+    if bant_kosul: where.append(bant_kosul[0]); par.extend(bant_kosul[1])
+    else: bant=''
     # 2.3.5: personel raporuyla aynı kırpma (boşluk, sekme, satır sonu, bölünmez boşluk; iç boşluklar korunur).
     cat=_kategori_kanonik(personel_ozeti.kirp(args.get('kategori',''))[:120],selected)
     if cat==personel_ozeti.BOS_DEGER: where.append(personel_ozeti.kirp_sql('kategori')+"=''")  # 2.3.5: rapordaki "(boş)" kategori kutusu/hücresi
@@ -998,7 +1008,7 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
         dates[name]=v
     if kolon=='kt_zaman' and (dates.get('tarih1') or dates.get('tarih2')): where.append('kt=1')
     if dates.get('tarih1') and dates.get('tarih2') and dates['tarih1']>dates['tarih2']:abort(400)
-    return ' AND '.join(where),par,dict(proje=explicit,proje_etkin=selected,durum=state,kategori=cat,q=q,ekleyen=by,tarihsiz=undated,bekleme=bekleme,
+    return ' AND '.join(where),par,dict(proje=explicit,proje_etkin=selected,durum=state,kategori=cat,q=q,ekleyen=by,tarihsiz=undated,bekleme=bekleme,bant=bant,
                                       kt_yok=kt_yok,gizli_onaysiz=gizle and bool(kt_yok),yalniz_onayli=yalniz_onayli,silinmemis=silinmemis,
                                       tarih_alani=tarih_alani,bekleyen_disi=bekleyen_disi,**tam,**dates)
 
@@ -1123,7 +1133,7 @@ def _siralama(args,durum):
 
 def _etkin_suzgec_sayisi(f):
     """Telefonda kapalı süzgeç düğmesindeki "N etkin" sayısı (proje seçimi, kategori, arama, tarih aralığı vb. birer sayılır)."""
-    adlar=('proje','kategori','q','ekleyen','tarihsiz','bekleme','personel','ekleyen_ad','tip','silinmemis')
+    adlar=('proje','kategori','q','ekleyen','tarihsiz','bekleme','bant','personel','ekleyen_ad','tip','silinmemis')
     n=sum(1 for ad in adlar if f.get(ad))
     if f.get('tarih1') or f.get('tarih2'): n+=1
     return n
@@ -1177,7 +1187,7 @@ def kayitlar():
     ekle=_ekleme_baglami() if _ekleme_projeleri() else None  # 2.3.6: 'Kanıt ekle' düğmesi ve penceresi (jeton pencere açılınca alınır)
     etkin=_etkin_suzgec_sayisi(f)
     return render_template('kayitlar.html',bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
-                           gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(f.get('q') or f.get('kategori') or f.get('ekleyen') or f.get('tarih1') or f.get('tarih2') or f.get('tarihsiz') or f.get('proje') or f.get('bekleme') or f.get('personel') or f.get('ekleyen_ad') or f.get('tip') or f.get('silinmemis')),bos_deger=personel_ozeti.BOS_DEGER)
+                           gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(f.get('q') or f.get('kategori') or f.get('ekleyen') or f.get('tarih1') or f.get('tarih2') or f.get('tarihsiz') or f.get('proje') or f.get('bekleme') or f.get('bant') or f.get('personel') or f.get('ekleyen_ad') or f.get('tip') or f.get('silinmemis')),bos_deger=personel_ozeti.BOS_DEGER)
 
 @app.route('/kayit/<int:kid>')
 @giris_gerekli
@@ -1284,22 +1294,32 @@ def kayitlar_toplu_kt():
     if len(ids)>300: _json_hata(400,'Tek seferde en çok 300 kayıt işlenebilir.')
     deger=(payload or {}).get('deger') if payload else request.form.get('deger','1')
     v=1 if str(deger if deger is not None else '1')=='1' else 0
-    c=baglanti(); result=dict(ok=True,kt=v,degisen=0,atlanan=0,yetkisiz=0,silinen=0,bulunamadi=0,zaten=0,ids=[])
+    # 2.5.0 (D): isteğe bağlı sürüm denetimi (Bekleyen onaylar toplu onayı): JSON {"surumler":{"12":3}} ya da form surumler=12:3.
+    # Sürümü değişmiş kayıt atlanır ('degismis'); sürüm verilmeyen kayıt eskisi gibi işlenir.
+    surumler={}
+    ham_surum=(payload or {}).get('surumler') if payload else request.form.getlist('surumler')
+    try:
+        if isinstance(ham_surum,dict): surumler={int(k):int(x) for k,x in ham_surum.items()}
+        elif isinstance(ham_surum,list): surumler={int(x.split(':')[0]):int(x.split(':')[1]) for x in ham_surum if str(x).strip()}
+    except (TypeError,ValueError,IndexError,AttributeError): _json_hata(400,'Geçersiz sürüm listesi.')
+    c=baglanti(); result=dict(ok=True,kt=v,degisen=0,atlanan=0,yetkisiz=0,silinen=0,bulunamadi=0,zaten=0,degismis=0,ids=[])
     with db.transaction(c):
         for kid in ids:
             r=c.execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
             if not r: result['bulunamadi']+=1; continue
             if not kayit_izin(r,'kt'): result['yetkisiz']+=1; continue
             if r['silindi']: result['silinen']+=1; continue
+            if kid in surumler and surumler[kid]!=r['surum']: result['degismis']+=1; continue
             if (1 if r['kt'] else 0)==v: result['zaten']+=1; continue
             _kt_uygula(c,r,v); result['degisen']+=1; result['ids'].append(kid)
         if result['degisen']: db.degisti(c)
-    result['atlanan']=result['yetkisiz']+result['silinen']+result['bulunamadi']+result['zaten']
+    result['atlanan']=result['yetkisiz']+result['silinen']+result['bulunamadi']+result['zaten']+result['degismis']
     parts=[('%d kayıt onaylandı' if v else '%d kaydın onayı kaldırıldı') % result['degisen']]
     if result['zaten']: parts.append('%d kayıt zaten bu durumdaydı' % result['zaten'])
     if result['silinen']: parts.append('%d silinmiş kayıt atlandı' % result['silinen'])
     if result['yetkisiz']: parts.append('%d kayıt için yetki yok' % result['yetkisiz'])
     if result['bulunamadi']: parts.append('%d kayıt bulunamadı' % result['bulunamadi'])
+    if result['degismis']: parts.append('%d kayıt bu arada başka biri tarafından değiştirildi, atlandı' % result['degismis'])
     result['mesaj']='; '.join(parts)+'.'
     result['damga']=_degisiklik_damgasi()
     return jsonify(result)
@@ -2143,15 +2163,11 @@ def _bildirim_hedef(row):
     olay=str(row.get('olay') or '')
     if olay.startswith('talep:'):  # 2.5.0 (B): düzeltme talebi → /talepler (yöneticiye Açık, açana Benim sekmesi)
         from . import talep_web; return talep_web.bildirim_hedefi(olay)
-    if olay.startswith('bekleyen-ozet:'):
-        yk=g.get('yk') or yetki.coz('')
-        izinli=yetki.izinli_projeler(yk,projeler()) if g.get('yk') else []
-        kt=[p for p in izinli if yetki.izin(yk,p,'kt')]
-        if yk.get('admin') or not kt or len(kt)==len(izinli):
-            return url_for('kayitlar',durum='bekleyen')
-        return url_for('kayitlar',proje=kt,durum='bekleyen')
-    if olay.startswith('gun-sonu:'):
-        return url_for('kayitlar',durum='bekleyen')
+    # 2.5.0 (D): özet satırları (günlük, 2 saatlik, gün sonu) → Bekleyen onaylar, en eski bant seçili; eski proje özetleri → o proje.
+    if olay.startswith(('bekleyen-ozet:','gun-sonu:','gunluk:')):
+        return url_for('bekleyen.sayfa',bant='en_eski')
+    if olay.startswith(('hatirlatma-ozet:','hatirlatma-saat-ozet:')):
+        return url_for('bekleyen.sayfa',proje=row.get('proje'))
     if olay.startswith('sistem:'):  # 2.4.0: Sistem durumu uyarısı → ana sayfadaki kart
         return url_for('ana',_anchor='sistem-durumu')
     if olay.startswith('hatirlatma-saat-ozet:'):
@@ -2166,6 +2182,9 @@ def _bildirim_hedef(row):
 @giris_gerekli
 def bildirim_json():
     from . import bildirim_gecmisi
+    from . import bekleyen as _bekleyen  # 2.5.0 (D): zildeki tek sabit satır (onaylandıkça yenilenir)
+    # Önce hesaplanır: bekleyen kalmadıysa eskiyen günlük / 2 saatlik özet satırı okundu sayılır, liste ve rozet ondan sonra okunur.
+    bk=_bekleyen.zil_satiri(baglanti(),g.yk,_allowed(),_su_an(),ad=g.k['kullanici_adi'])
     data=bildirim_gecmisi.liste(baglanti(),g.k['kullanici_adi'],_allowed(),{'durum':'okunmamis'},20,gizli=_gizli_kayit_sql('k'),sistem=yetki.teknik_mi(g.yk))
     counts,stamp=_scoped_counts()
     alerts=[]
@@ -2174,8 +2193,9 @@ def bildirim_json():
         item['kayit_id']=row['kayit_id'];item['personel']=row.get('personel') or '';item['kategori']=row.get('kategori') or ''
         item['url']=_bildirim_hedef(row);item['etiket']=BILDIRIM_TUR_ADLARI.get(row.get('tur'),row.get('tur') or 'Bildirim');item['ozet']=bool(row.get('ozet'))
         alerts.append(item)
-    from . import talep_web  # 2.5.0 (B): başlıktaki "Talepler (n)" rozeti (süperadmin / sahip)
-    return jsonify(bildirimler=alerts,okunmamis=data['counts']['okunmamis'],sayac=counts,degisiklik=stamp,kuyruk_bekleyen=0,talep_acik=talep_web.json_sayaci())
+    from . import talep_web  # 2.5.0 (B): başlıktaki talep rozeti (süperadmin / sahip)
+    return jsonify(bildirimler=alerts,okunmamis=data['counts']['okunmamis'],sayac=counts,degisiklik=stamp,kuyruk_bekleyen=0,
+                   bekleyen=bk,talep_acik=talep_web.json_sayaci())
 
 @app.route('/bildirimler')
 @giris_gerekli
@@ -2395,7 +2415,10 @@ def _cikti_bilgi_satirlari(f,adet,olusturma):
               ('Kategori',('(boş)' if f.get('kategori')==personel_ozeti.BOS_DEGER else f.get('kategori')) or 'Tüm kategoriler')]
     for ad,etiket in (('q','Arama'),('ekleyen','Ekleyen'),('personel','Personel'),('ekleyen_ad','Ekleyen (rapordan)'),('tip','Tip')):
         if f.get(ad): satirlar.append((etiket,'(boş)' if f[ad]==personel_ozeti.BOS_DEGER else f[ad]))
-    if f.get('bekleme'): satirlar.append(('Bekleme','En az %d gündür bekleyen' % f['bekleme']))
+    if f.get('bekleme'): satirlar.append(('Bekleme süresi','En az %d gün' % f['bekleme']))
+    if f.get('bant'):
+        from . import bekleyen as _bekleyen
+        satirlar.append(('Bekleme süresi',dict(_bekleyen.SUZGEC_BANTLARI).get(f['bant'],f['bant'])))
     if f.get('silinmemis'): satirlar.append(('Silinenler','Hariç'))
     notlar=[]
     if f.get('bekleyen_disi'): notlar.append('Onay bekleyenler yalnız onay yetkiniz olan projelerden alındı (%s hariç).' % ', '.join(f['bekleyen_disi']))
@@ -2954,6 +2977,10 @@ _talep_web.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'
 # 2.5.0 (E): Veri aktarımı (/yonetim/veri-aktarimi, yalnız sahip); ayrıntı app/veri_aktarimi.py
 from . import veri_aktarimi as _veri_aktarimi
 _veri_aktarimi.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
+
+# 2.5.0 (D): Bekleyen onaylar (/bekleyen), zil satırı ve hatırlatma tercihi; ayrıntı app/bekleyen.py
+from . import bekleyen as _bekleyen_modulu
+_bekleyen_modulu.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
 
 if __name__=='__main__':
     calistir()

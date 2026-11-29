@@ -217,6 +217,7 @@ window.Panel = (function () {
     function damgaOku(){var r=resultRoot();return (r&&r.getAttribute('data-damga'))||null;}
     var beklenenDamga=damgaOku(),sessizYoklama=false;
     function kendiIslem(r){if(r&&r.damga)beklenenDamga=r.damga;else sessizYoklama=true;}
+    document.addEventListener('kp:kendi-islem',function(e){kendiIslem(e&&e.detail);});  /* 2.5.0 (D): Bekleyen onaylar satır/toplu onayı */
     var toplu=topluKur(function(id,kt){var card=cardOf(id);if(card){sayacGuncelle(card,'kt',{kt:kt?1:0});applyCard(card,'kt',{kt:kt?1:0});}if(acikId===id)openRecord(id,acan);},kendiIslem);
 
     /* Satır / kart / düğme tıklamaları (yenileme sonrası da çalışır). */
@@ -590,10 +591,6 @@ window.Panel = (function () {
     }catch(_){return false;}
   }
   function hatirlatmaMi(n){return !!n&&n.tur==='hatirlatma';}
-  /* 2.3.8: "Bekleyen özeti" (2 saatte bir) kart, ses ve zil olarak gelir ama hatırlatma penceresini kendiliğinden açmaz;
-     pencere başka bir nedenle açıksa ya da zilden elle açılırsa listede görünür. */
-  function bekleyenOzetMi(n){return !!n&&String(n.olay||'').indexOf('bekleyen-ozet:')===0;}
-  function pencereAcarMi(n){return hatirlatmaMi(n)&&!bekleyenOzetMi(n);}
   function bildirimAnahtari(n){return n.key||n.bildirim_id||'';}
   /* 2.3.3: bugünün bildiriminde yalnız saat (10:14), eski günlerde tarih + saat. */
   function kisaZaman(z){z=String(z||'');if(z.length<16)return z;return z.slice(0,10)===bugunTarih()?z.slice(11,16):z.slice(0,16);}
@@ -603,12 +600,11 @@ window.Panel = (function () {
   function acikPencereVar(){var m=document.getElementById('modal'),l=document.getElementById('lightbox'),e=document.getElementById('ekle-modal');return !!((m&&!m.classList.contains('gizli'))||(l&&!l.classList.contains('gizli'))||(e&&!e.classList.contains('gizli')));}
 
   function bildirimPopup(api){
-    var kutu=document.getElementById('bildirim-popuplar'),hp=document.getElementById('hatirlatma-popup');
-    var EN_COK=4,SURE=15000,sonListe=[],bekleyenKartlar=[],hpBekliyor=null,hpOnceki=null,izinGosterildi=false;
-    var ertKey='kanit-hatirlatma-sonra:'+(window.PANEL_KULLANICI||''),gosKey='kp.hpGosterildi.'+(window.PANEL_KULLANICI||'');
+    var kutu=document.getElementById('bildirim-popuplar');
+    var EN_COK=4,SURE=15000,sonListe=[],bekleyenKartlar=[],izinGosterildi=false;
     var TUR=api.turAdlari;
     function renk(n){return (window.PROJE_RENKLERI||{})[n.proje]||'#64748b';}
-    function rozet(n){var c=renk(n);return '<span class="rozet" style="background:'+esc(c)+';color:'+yaziRengi(c)+'">'+esc(n.proje||'—')+'</span>';}
+    function rozet(n){if(n.ozet)return '';var c=renk(n);  /* 2.5.0: özet satırı birden çok projeyi kapsar; tek proje rozeti yanıltır */return '<span class="rozet" style="background:'+esc(c)+';color:'+yaziRengi(c)+'">'+esc(n.proje||'—')+'</span>';}
     function hedef(n){return n.url||api.recordURL(n);}
     function kayitSatiri(n){if(n.ozet||n.tur==='talep')return '';var kid=n.kayit_id||n.id,p=[];if(kid)p.push('#'+esc(kid));if(n.personel)p.push(esc(n.personel));if(n.kategori)p.push(esc(n.kategori));return p.length?'<div class="bp-kayit"><b>'+p.join(' · ')+'</b></div>':'';}
 
@@ -661,72 +657,8 @@ window.Panel = (function () {
     function kartAnahtarlari(k){var a=k.getAttribute('data-bp-key');if(a)return [a];return (k.getAttribute('data-bp-keys')||'').split(' ').filter(Boolean);}
     function kartTemizle(items){var var_={};items.forEach(function(n){if(!n.okundu)var_[bildirimAnahtari(n)]=1;});kartlar().forEach(function(k){var a=kartAnahtarlari(k);if(a.length&&!a.some(function(x){return var_[x];}))kartKaldir(k);});}
 
-    /* ---- hatırlatma penceresi ---- */
-    var hpListe=hp&&hp.querySelector('#hp-liste'),hpPencere=hp&&hp.querySelector('.hp-pencere');
-    function hpAcik(){return !!hp&&!hp.classList.contains('gizli');}
-    function hatirlatmalar(){return sonListe.filter(function(n){return hatirlatmaMi(n)&&!n.okundu;});}
-    function gunlukOku(k){try{var d=JSON.parse(localStorage.getItem(k)||'null');return d&&d.gun===bugunTarih()?d:null;}catch(_){return null;}}
-    /* 2.3.4: "Daha sonra" = bugün pencere bir daha kendiliğinden açılmaz (yeni hatırlatmalar kart, ses ve zil olarak gelir). */
-    function ertelenmis(){return !!gunlukOku(ertKey);}
-    /* 2.3.4: pencere her hatırlatma için günde en çok bir kez kendiliğinden açılır. Gösterilen anahtarlar kullanıcı ve gün
-       başına localStorage'da tutulur; Kapat/Esc/Aç/okundu sonrası başka sayfaya geçince pencere yeniden açılmaz. Ertesi gün sıfırlanır. */
-    function gosterilenler(){var d=gunlukOku(gosKey),b={};((d&&d.anahtarlar)||[]).forEach(function(x){b[x]=1;});return b;}
-    function yeniHatirlatmaVar(){var b=gosterilenler();return hatirlatmalar().some(function(n){return pencereAcarMi(n)&&!b[bildirimAnahtari(n)];});}
-    function gosterildiIsaretle(liste){var b=gosterilenler(),a=Object.keys(b);liste.forEach(function(n){var k=bildirimAnahtari(n);if(k&&!b[k]){b[k]=1;a.push(k);}});try{localStorage.setItem(gosKey,JSON.stringify({gun:bugunTarih(),anahtarlar:a.slice(-500)}));}catch(_){}}
-    /* 2.3.4: zil listesinin başlığındaki "Hatırlatmalar (N)" düğmesi pencereyi her zaman elle açar. */
-    var hpDugme=document.getElementById('bildirim-hp-ac');
-    function hpDugmeGuncelle(){if(!hpDugme)return;var n=hatirlatmalar().length;hpDugme.classList.toggle('gizli',!n||!hp);hpDugme.textContent='Hatırlatmalar ('+n+')';}
-    var hpImza=null;
-    function hpCiz(){
-      var liste=hatirlatmalar(),imza=liste.map(bildirimAnahtari).join(',');
-      /* Liste değişmediyse yeniden çizilmez (odaktaki düğme kaybolmasın); değiştiyse odak aynı satıra geri konur. */
-      if(imza===hpImza&&hpListe.firstChild)return liste;hpImza=imza;
-      var odak=document.activeElement,odakKey=odak&&hpListe.contains(odak)?odak.getAttribute('data-hp-ac'):null;
-      hpListe.innerHTML=liste.map(function(n){var id=bildirimAnahtari(n),kid=n.kayit_id||n.id,bas=n.ozet?(String(n.olay||'').indexOf('gun-sonu:')===0?'Gün sonu özeti':bekleyenOzetMi(n)?'Bekleyen özeti':esc(n.proje||'')+' · Proje özeti'):'Kayıt #'+esc(kid)+(n.personel?' · '+esc(n.personel):'');
-        return '<li class="'+(n.ozet?'ozet':'')+'">'+rozet(n)+'<span class="hp-metin"><b>'+bas+'</b> <span>'+esc(n.metin||'')+'</span></span><a class="btn kucuk ikincil" href="'+esc(hedef(n))+'" data-hp-ac="'+esc(id)+'">'+(n.ozet?'Bekleyenleri aç':'Aç')+'</a></li>';}).join('')||'<li class="bos">Bekleyen hatırlatma kalmadı.</li>';
-      var s=document.getElementById('hp-sayi');if(s)s.textContent=liste.length?liste.length+' hatırlatma':'';
-      if(odakKey!==null){var geri=hpListe.querySelector('[data-hp-ac="'+odakKey+'"]')||hpListe.querySelector('[data-hp-ac]')||hp.querySelector('[data-hp-sonra]');if(geri)geri.focus();}
-      return liste;
-    }
-    function hpKapat(ertele){
-      if(!hpAcik())return;
-      if(ertele){try{localStorage.setItem(ertKey,JSON.stringify({gun:bugunTarih(),hepsi:true}));}catch(_){}}
-      hp.classList.add('gizli');hp.setAttribute('aria-hidden','true');document.body.classList.remove('hatirlatma-acik');
-      var geri=hpOnceki;hpOnceki=null;if(geri&&geri.focus&&geri!==document.body&&document.contains(geri))geri.focus();
-    }
-    /* elle=true: kullanıcı zil başlığındaki düğmeyle açtı; "Daha sonra" ve "gösterildi" kaydı yok sayılır, erteleme yapılmaz. */
-    function hpAc(sesli,elle){
-      if(!hp)return;
-      if(!hatirlatmalar().length){hpBekliyor=null;return;}
-      if(!elle&&!hpAcik()&&(ertelenmis()||!yeniHatirlatmaVar())){hpBekliyor=null;return;}
-      /* Kayıt penceresi/görsel büyütme açıkken, kullanıcı bir alana yazarken ya da sekme arka plandayken ertelenir
-         (ertelenen ve henüz gösterilmeyen pencere "gösterildi" sayılmaz). */
-      if(!elle&&(acikPencereVar()||yaziyor(document.activeElement)||document.hidden)){hpBekliyor={sesli:(hpBekliyor&&hpBekliyor.sesli)||!!sesli};return;}
-      hpBekliyor=null;var liste=hpCiz();gosterildiIsaretle(liste);
-      if(!hpAcik()){hpOnceki=document.activeElement;hp.classList.remove('gizli');hp.setAttribute('aria-hidden','false');document.body.classList.add('hatirlatma-acik');var ilk=hp.querySelector('[data-hp-ac]')||hp.querySelector('button');if(ilk)ilk.focus();}
-      if(sesli&&sesTuruAcik('hatirlatma'))sesCal(true);
-    }
-    function bekleyeniDene(){if(hpBekliyor)hpAc(hpBekliyor.sesli);}
-    if(hp){
-      hp.addEventListener('click',function(e){
-        var t=e.target;if(!t.closest)return;
-        var a=t.closest('[data-hp-ac]');if(a){e.preventDefault();hpKapat(false);api.markRead(a.getAttribute('data-hp-ac'),a.href);return;}
-        if(t.closest('[data-hp-sonra]')){hpKapat(true);return;}
-        if(t.closest('[data-hp-kapat]')){hpKapat(false);return;}
-        var o=t.closest('[data-hp-okundu]');if(o){var ids=hatirlatmalar().map(bildirimAnahtari);if(!ids.length){hpKapat(false);return;}o.disabled=true;
-          postBildirim({ids:ids},{id:ids[0]}).then(function(){var b={};ids.forEach(function(x){b[x]=1;});sonListe=sonListe.filter(function(n){return !b[bildirimAnahtari(n)];});kartTemizle(sonListe);hpDugmeGuncelle();hpKapat(false);toast(ids.length+' hatırlatma okundu sayıldı.');api.poll(true);}).catch(function(err){toast(err.message,true);}).then(function(){o.disabled=false;});return;}
-        if(t===hp)hpKapat(false);
-      });
-      /* Odak tuzağı: Tab pencere içinde döner, Esc kapatır; tuşlar alttaki sayfa kısayollarına ulaşmaz. */
-      hp.addEventListener('keydown',function(e){
-        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hpKapat(false);return;}
-        if(e.key==='Tab'){var f=focusables(hpPencere),ilk=f[0],son=f[f.length-1];if(!f.length){e.preventDefault();return;}if(e.shiftKey&&(document.activeElement===ilk||!hpPencere.contains(document.activeElement))){e.preventDefault();son.focus();}else if(!e.shiftKey&&document.activeElement===son){e.preventDefault();ilk.focus();}}
-        e.stopPropagation();
-      });
-      /* Kayıt penceresi ya da görsel büyütme kapanınca bekleyen hatırlatma penceresi açılır. */
-      if(hpDugme)hpDugme.addEventListener('click',function(){api.openBox(false);var z=document.getElementById('zil');if(z)z.focus();hpAc(false,true);});
-      if(window.MutationObserver)['modal','lightbox'].forEach(function(id){var el=document.getElementById(id);if(el)new MutationObserver(function(){if(hpBekliyor&&!acikPencereVar())setTimeout(bekleyeniDene,150);}).observe(el,{attributes:true,attributeFilter:['class']});});
-    }
+    /* 2.5.0 (D): kendiliğinden açılan "hatırlatma penceresi" ve zildeki hatırlatma penceresi düğmesi kaldırıldı. Hatırlatma artık
+       kişi başına tek satırdır (günde bir / 2 saatte bir / gün sonunda); kart olarak gelir, zilde tek sabit satır olarak durur. */
 
     /* ---- masaüstü bildirimi (izin verilmişse); tıklanınca sekmeye dönüp bağlantıyı açar ---- */
     function masaustu(baslik,govde,etiket,id,url){
@@ -746,16 +678,10 @@ window.Panel = (function () {
         /* Arka plan sekmesinde de ses ve masaüstü bildirimi hemen; kartlar sekme öne gelince. */
         var sesliler=yeniler.filter(sesliMi);if(sesliler.length)sesCal(sesliler.some(hatirlatmaMi));masaustuBildir(yeniler);
         if(document.hidden)bekleyenKartlar=bekleyenKartlar.concat(yeniler);else kartGoster(yeniler);
-        if(yeniler.some(pencereAcarMi))hpAc(false);
       }
-      /* Sayfa ilk yüklenişte: yalnız bugün henüz gösterilmemiş bir hatırlatma varsa (ve "Daha sonra" denmediyse) açılır. */
-      if(ilk)hpAc(true);
-      else if(hpAcik()){var acik=hpCiz();if(!acik.length)hpKapat(false);else gosterildiIsaretle(acik);}
-      else bekleyeniDene();
-      hpDugmeGuncelle();
     }
     /* Arka planda biriken kartlar sekme öne gelince gösterilir (düşürülmez; bu arada okunanlar atlanır). */
-    function gorunur(){if(bekleyenKartlar.length){var b={};sonListe.forEach(function(n){b[bildirimAnahtari(n)]=1;});var liste=bekleyenKartlar.filter(function(n){return b[bildirimAnahtari(n)];});bekleyenKartlar=[];kartGoster(liste);}bekleyeniDene();}
+    function gorunur(){if(bekleyenKartlar.length){var b={};sonListe.forEach(function(n){b[bildirimAnahtari(n)]=1;});var liste=bekleyenKartlar.filter(function(n){return b[bildirimAnahtari(n)];});bekleyenKartlar=[];kartGoster(liste);}}
     return {yoklama:yoklama,gorunur:gorunur};
   }
   /* ===== 2.3.3: bildirim pop-up bloğu (son) ===== */
@@ -792,20 +718,31 @@ window.Panel = (function () {
     var TUR_ADLARI={soru:'Soru',yanit:'Yanıt',yorum:'Yorum',onay:'Onay',onay_kaldir:'Onay kaldırıldı',kanit:'Yeni kanıt',hatirlatma:'Hatırlatma',talep:'Düzeltme talebi'};
     function recordURL(k){var id=k.kayit_id||k.id;return '/kayitlar?proje='+encodeURIComponent(k.proje||'')+'&durum=hepsi&ac='+encodeURIComponent(id||'');}
     function markRead(id,target){postBildirim({ids:[id]},{id:id}).then(function(){if(target)window.location.href=target;else poll(true);}).catch(function(e){if(target)window.location.href=target;else toast(e.message,true);});}
+    /* 2.5.0 (D): zilde en fazla TEK sabit satır ("Onayınızı bekleyen N kayıt var…"); hatırlatma satırları listede ayrıca görünmez,
+       rozet sayısında da tek satır sayılır. Satıra basınca okunmamış hatırlatmalar okundu olur ve Bekleyen onaylar açılır.
+       Sabit satır yoksa (bekleyen kalmadı ya da kişinin onay kapsamı yok, ör. GUN_SONU_ALICILAR'daki görüntüleyici) okunmamış
+       hatırlatma satırları listede normal satır olarak görünür: rozetteki sayının hep tıklanacak bir karşılığı olur. */
+    var sabit=document.getElementById('bildirim-bekleyen'),hatOkunmamis=[],sonBekleyen=null;
+    if(sabit)sabit.addEventListener('click',function(e){e.preventDefault();var hedef=sabit.getAttribute('href');if(!hatOkunmamis.length){window.location.href=hedef;return;}postBildirim({ids:hatOkunmamis},{id:hatOkunmamis[0]}).then(function(){window.location.href=hedef;}).catch(function(){window.location.href=hedef;});});
     function render(data){
-      var unread=data.okunmamis||0;count.textContent=unread>99?'99+':unread;count.classList.toggle('gizli',!unread);zil.setAttribute('aria-label',unread?unread+' okunmamış bildirim':'Bildirimleri aç');if(boxCount)boxCount.textContent=unread?'· '+unread+' okunmamış':'';
-      var items=data.bildirimler||[];var sig=JSON.stringify(items.map(function(n){return n.key||n.bildirim_id;}))+':'+unread;
-      var LIMIT=15, shown=items.slice(0,LIMIT), kalan=Math.max(items.length,unread)-shown.length;
-      if(sig!==last){last=sig;list.innerHTML=shown.map(function(n){var id=n.key||n.bildirim_id||'', label=TUR_ADLARI[n.tur]||n.etiket||'Yeni kayıt', color=(window.PROJE_RENKLERI||{})[n.proje]||'#64748b', kid=n.kayit_id||n.id, hedef=n.url||recordURL(n), talepMi=n.tur==='talep', kayit=(n.ozet||talepMi)?'':(kid?'#'+esc(kid):'')+(n.personel?(kid?' · ':'')+esc(n.personel):''), kim=(n.kim&&n.kim!=='sistem')?' · '+esc(n.kim):'';return '<li class="tiklanir '+(n.okundu?'':'okunmamis')+(n.tur==='hatirlatma'?' hatirlatma':'')+'" data-notify-hedef="'+esc(hedef)+'" data-notify-id="'+esc(id)+'" tabindex="0" role="link" aria-label="'+esc(label)+(kid&&!n.ozet&&!talepMi?' · Kayıt #'+esc(kid):'')+' — aç">'+(n.tur==='sistem'?'':'<span class="rozet" style="background:'+esc(color)+';color:'+yaziRengi(color)+'">'+esc(n.proje||'—')+'</span> ')+'<b>'+esc(label)+kim+'</b>'+(kayit?'<span class="bildirim-kayit"><b>'+kayit+'</b>'+(n.kategori?' <small>'+esc(n.kategori)+'</small>':'')+'</span>':'')+'<p>'+esc(n.metin||'Kayıt hareketi')+'</p><div class="bildirim-eylem"><small>'+esc(n.zaman||n.tarih||'')+'</small><span><a class="btn kucuk ikincil" href="'+esc(hedef)+'" data-notify="'+esc(id)+'">'+(n.tur==='sistem'?'Sistem durumunu aç':talepMi?'Talebi aç':n.ozet?'Bekleyenleri aç':(n.yorum_id?'Yorumu aç':'Kaydı aç'))+'</a> <button type="button" class="btn kucuk hayalet" data-notify-okundu="'+esc(id)+'" aria-label="Okundu işaretle">Okundu</button></span></div></li>';}).join('')||'<li class="bos">Okunmamış bildirim yok.</li>';if(kalan>0)list.innerHTML+='<li class="tumu"><a class="btn kucuk hayalet" href="/bildirimler?okundu=0">'+kalan+' bildirim daha · Tümünü gör</a></li>';}
+      var tumu=data.bildirimler||[];
+      if('bekleyen' in data)sonBekleyen=data.bekleyen;
+      var katla=!!sonBekleyen;hatOkunmamis=katla?tumu.filter(function(n){return n.tur==='hatirlatma'&&!n.okundu;}).map(function(n){return n.key||n.bildirim_id;}):[];
+      if(sabit){var bk=sonBekleyen;sabit.classList.toggle('gizli',!bk);sabit.textContent=bk?bk.metin:'';if(bk&&bk.url)sabit.setAttribute('href',bk.url);}
+      var unread=Math.max(0,(data.okunmamis||0)-hatOkunmamis.length)+(hatOkunmamis.length?1:0);count.textContent=unread>99?'99+':unread;count.classList.toggle('gizli',!unread);zil.setAttribute('aria-label',unread?unread+' okunmamış bildirim':'Bildirimleri aç');if(boxCount)boxCount.textContent=unread?'· '+unread+' okunmamış':'';
+      var items=katla?tumu.filter(function(n){return n.tur!=='hatirlatma';}):tumu;var sig=JSON.stringify(items.map(function(n){return n.key||n.bildirim_id;}))+':'+unread;
+      var LIMIT=15, shown=items.slice(0,LIMIT), kalan=Math.max(items.length,unread-(hatOkunmamis.length?1:0))-shown.length;
+      if(sig!==last){last=sig;list.innerHTML=shown.map(function(n){var id=n.key||n.bildirim_id||'', label=TUR_ADLARI[n.tur]||n.etiket||'Yeni kayıt', color=(window.PROJE_RENKLERI||{})[n.proje]||'#64748b', kid=n.kayit_id||n.id, hedef=n.url||recordURL(n), kayit=n.ozet?'':(kid?'#'+esc(kid):'')+(n.personel?(kid?' · ':'')+esc(n.personel):''), kim=(n.kim&&n.kim!=='sistem')?' · '+esc(n.kim):'';return '<li class="tiklanir '+(n.okundu?'':'okunmamis')+(n.tur==='hatirlatma'?' hatirlatma':'')+'" data-notify-hedef="'+esc(hedef)+'" data-notify-id="'+esc(id)+'" tabindex="0" role="link" aria-label="'+esc(label)+(kid&&!n.ozet?' · Kayıt #'+esc(kid):'')+' — aç">'+(n.tur==='sistem'?'':'<span class="rozet" style="background:'+esc(color)+';color:'+yaziRengi(color)+'">'+esc(n.proje||'—')+'</span> ')+'<b>'+esc(label)+kim+'</b>'+(kayit?'<span class="bildirim-kayit"><b>'+kayit+'</b>'+(n.kategori?' <small>'+esc(n.kategori)+'</small>':'')+'</span>':'')+'<p>'+esc(n.metin||'Kayıt hareketi')+'</p><div class="bildirim-eylem"><small>'+esc(n.zaman||n.tarih||'')+'</small><span><a class="btn kucuk ikincil" href="'+esc(hedef)+'" data-notify="'+esc(id)+'">'+(n.tur==='sistem'?'Sistem durumunu aç':n.ozet?'Bekleyenleri aç':(n.yorum_id?'Yorumu aç':'Kaydı aç'))+'</a> <button type="button" class="btn kucuk hayalet" data-notify-okundu="'+esc(id)+'" aria-label="Okundu işaretle">Okundu</button></span></div></li>';}).join('')||'<li class="bos">Okunmamış bildirim yok.</li>';if(kalan>0)list.innerHTML+='<li class="tumu"><a class="btn kucuk hayalet" href="/bildirimler?okundu=0">'+kalan+' bildirim daha · Tümünü gör</a></li>';}
       /* 2.3.3: yeni satırlar artık alttaki tost yerine sağ üstte pop-up kart + ses (+ izin varsa masaüstü bildirimi) olarak gösterilir. */
-      var yeniler=items.filter(function(n){var id=n.key||n.bildirim_id;if(seen[id])return false;seen[id]=true;return !initial;});
+      var yeniler=tumu.filter(function(n){var id=n.key||n.bildirim_id;if(seen[id])return false;seen[id]=true;return !initial;});
       if(yeniler.length)setChangeStrip(true);
-      if(popup)popup.yoklama(items,yeniler,initial);
+      if(popup)popup.yoklama(tumu,yeniler,initial);
       try{sessionStorage.setItem(key,JSON.stringify(seen));}catch(_){}
       if(data.degisiklik&&stamp&&stamp!==data.degisiklik)document.dispatchEvent(new CustomEvent('kp:degisti',{detail:data}));
       if(data.degisiklik)stamp=data.degisiklik;initial=false;
       /* 2.5.0 (B): başlıktaki "Talepler (n)" rozeti (yalnız süperadmin / sahip için sayı gelir). */
       if(data.talep_acik!==undefined)Array.prototype.forEach.call(document.querySelectorAll('[data-talep-sayi]'),function(el){var n=+data.talep_acik||0;el.textContent=n;var a=el.closest('[data-talep-rozet]');if(a)a.classList.toggle('gizli',!n);});
+      if('bekleyen' in data)bekleyenKartiniYenile(data.bekleyen);
       Array.prototype.forEach.call(document.querySelectorAll('[data-sayac]'),function(el){var p=el.getAttribute('data-sayac').split(':'),v=data.sayac&&data.sayac[p[0]]&&data.sayac[p[0]][p[1]];if(v!==undefined&&String(v)!==el.textContent){el.textContent=v;el.classList.add('sayac-degisti');setTimeout(function(){el.classList.remove('sayac-degisti');},1500);}});
     }
     list.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-notify]');if(a){e.preventDefault();markRead(a.getAttribute('data-notify'),a.href);return;}var b=e.target.closest&&e.target.closest('[data-notify-okundu]');if(b){e.preventDefault();b.disabled=true;markRead(b.getAttribute('data-notify-okundu'),null);return;}
@@ -818,7 +755,19 @@ window.Panel = (function () {
     function poll(force){if(running)return;running=true;fetch('/bildirim.json',{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}}).then(function(r){if(r.status===401){return r.json().catch(function(){return {};}).then(function(d){oturumDustu(d&&d.hata,d&&d.giris);return null;});}return r.ok?r.json():null;}).then(function(d){if(d)render(d);}).catch(function(){}).then(function(){running=false;schedule();});}
     var popup=bildirimPopup({turAdlari:TUR_ADLARI,recordURL:recordURL,markRead:markRead,openBox:openBox,poll:poll,izinIste:izinIste});
     document.addEventListener('visibilitychange',function(){if(!document.hidden){clearTimeout(timer);if(popup)popup.gorunur();poll();}});poll();
+    zilYenileFn=function(){poll(true);};
   }
+  /* 2.5.0 (D): ana sayfadaki "Bekleyen onaylar" kartı zil yoklamasıyla birlikte canlı kalır (aynı sayılar: bekleyen.zil_satiri). */
+  function bekleyenKartiniYenile(bk){
+    var kart=document.getElementById('bekleyen-kart');if(!kart)return;
+    var t=kart.querySelector('[data-bo-toplam]'),toplam=bk?bk.toplam:0;if(t&&t.textContent!==String(toplam))t.textContent=toplam;
+    kart.classList.toggle('bos',!toplam);
+    Array.prototype.forEach.call(kart.querySelectorAll('[data-bo-bant]'),function(a){var v=(bk&&bk.bantlar&&bk.bantlar[a.getAttribute('data-bo-bant')])||0,b=a.querySelector('b');if(b&&b.textContent!==String(v))b.textContent=v;a.classList.toggle('bos',!v);});
+    var e=kart.querySelector('[data-bo-en-eski]');if(e){var m=toplam&&bk.en_eski_metni?'en eskisi '+bk.en_eski_metni:'Onay bekleyen kayıt yok.';if(e.textContent!==m)e.textContent=m;}
+  }
+  /* 2.5.0 (D): onaydan sonra zildeki sabit satır hemen yenilensin (Bekleyen onaylar sayfası çağırır). */
+  var zilYenileFn=null;
+  function zilYenile(){if(zilYenileFn)zilYenileFn();}
   function menu(){
     var header=document.getElementById('ust-menu');if(!header)return;
     var burger=header.querySelector('[data-menu-dugme]'), nav=document.getElementById('ana-menu'), aktifAcilirlar=[];
@@ -844,5 +793,5 @@ window.Panel = (function () {
   document.addEventListener('change',function(e){var t=e.target;if(t&&t.setCustomValidity&&t.getAttribute&&(t.getAttribute('data-gecersiz')||t.getAttribute('data-bos')))t.setCustomValidity('');},true);
   document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-onay')&&!confirm(f.getAttribute('data-onay')))e.preventDefault();});document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-kopyala]');if(b){e.preventDefault();kopyala(b.getAttribute('data-kopyala'));return;}var t=e.target.closest&&e.target.closest('[data-ac]');if(t){var target=document.getElementById(t.getAttribute('data-ac'));if(target){e.preventDefault();var open=target.hidden;target.hidden=!open;Array.prototype.forEach.call(document.querySelectorAll('[data-ac="'+t.getAttribute('data-ac')+'"][aria-controls]'),function(x){x.setAttribute('aria-expanded',String(open));});if(open){var f=target.querySelector('input:not([type=hidden]),select,textarea,button');if(f)f.focus();}}return;}var g=e.target.closest&&e.target.closest('[data-geri]');if(g){if(window.history.length>1&&document.referrer&&document.referrer.indexOf(window.location.origin)===0){e.preventDefault();window.history.back();}}});
   hizliDonemKur();
-  return {donemAraligi:donemAraligi,istanbulBugun:istanbulBugun,kayitSayfasi:kayitSayfasi,kanitEkle:kanitEkle,bildirimler:bildirimler,menu:menu,bildirimSayfasi:bildirimSayfasi,botsayfasi:botSayfasi,botSayfasi:botSayfasi,profilFiltresi:profilFiltresi,toast:toast,kopyala:kopyala};
+  return {donemAraligi:donemAraligi,istanbulBugun:istanbulBugun,kayitSayfasi:kayitSayfasi,kanitEkle:kanitEkle,bildirimler:bildirimler,menu:menu,bildirimSayfasi:bildirimSayfasi,botsayfasi:botSayfasi,botSayfasi:botSayfasi,profilFiltresi:profilFiltresi,toast:toast,kopyala:kopyala,kayitPost:kayitPost,toastGeriAl:toastGeriAl,zilYenile:zilYenile,oturumKontrol:oturumKontrol};
 })();

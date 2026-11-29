@@ -605,11 +605,14 @@ def test_panel_main_olarak_calisinca_isletim_kaydi_calisir(monkeypatch):
     """Servis 'python -m app.panel' ile başlar: modül __main__ adıyla çalışır, sys.modules'ta 'app.panel' yoktur.
     2.4.0 provasında bu yüzden KeyError('app.panel') ile web servisi açılamamıştı; kaydet(app, modül) bunu önler."""
     import runpy, sys
-    from app import isletim
-    eski = sys.modules.pop('app.panel', None); eski_panel = isletim._PANEL
+    from app import bekleyen, isletim
+    # 2.5.0: bekleyen.kaydet de modülü saklar; geri yüklenmezse sonraki testlerde /bekleyen ve Şifre sayfası bu provadaki
+    # modülün AYAR/COZUCU değerlerini kullanır (fixture'ın ayarları görünmez: küçük görseller "Dosya yok" olur).
+    eski = sys.modules.pop('app.panel', None); eski_panel = isletim._PANEL; eski_bekleyen = bekleyen._PANEL
     try:
         ad = runpy.run_module('app.panel', run_name='kanit_prova_main', alter_sys=True)  # 'python -m' gibi: sys.modules[run_name] kurulur; calistir() çağrılmaz
         assert 'app' in ad and isletim._PANEL is not None and isletim._PANEL.ISLEM_ADLARI['ayar_degistir']
     finally:
         if eski is not None: sys.modules['app.panel'] = eski
         isletim._PANEL = eski_panel
+        bekleyen._PANEL = eski_bekleyen

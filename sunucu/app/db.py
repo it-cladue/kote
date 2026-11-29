@@ -191,7 +191,8 @@ def _ready(conn):
                 and ayar_al(conn, 'core_schema_242_iki_adim_hesap') == '1'
                 and ayar_al(conn, 'core_schema_250_talep') == '1'
                 and ayar_al(conn, 'core_schema_250_kisi') == '1'
-                and ayar_al(conn, 'core_schema_250_aktarim') == '1')
+                and ayar_al(conn, 'core_schema_250_aktarim') == '1'
+                and ayar_al(conn, 'core_schema_250_bekleyen') == '1')  # 2.5.0 (D): bekleyen_tercih + eski hatırlatmalar okundu
     except sqlite3.OperationalError:
         return False
 
@@ -251,6 +252,8 @@ def baglan(yol):
             ayar_yaz(conn, 'core_schema_250_kisi', '1')
             from . import veri_aktarimi  # 2.5.0 (E): kendi bayrağını (core_schema_250_aktarim) yazar
             veri_aktarimi.ensure_schema(conn)
+            from . import bekleyen
+            bekleyen.ensure_schema(conn)  # 2.5.0 (D): bayrağı (core_schema_250_bekleyen) kendisi yazar
         return conn
     except BaseException:
         conn.close()

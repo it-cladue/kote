@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block baslik %}Kanıt Kontrolü — Kanıt Paneli{% endblock %}
+{% block baslik %}Liste karşılaştırma — Kanıt Paneli{% endblock %}
 {% block icerik %}
 {% set secenekler = options|default({}, true) %}
 {% set secili_sayfa = secenekler.get('sheet', '') %}
@@ -17,7 +17,7 @@
 } %}
 
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Karşılaştırma aracı</p><h1 id="kanit-kontrol-baslik">Kanıt Kontrolü</h1><p>Elinizdeki listeyi (XLSX, ODS, CSV, TSV, TXT) yetkili olduğunuz mevcut kayıtlarla karşılaştırır. Bu araç <strong>kanıt eklemez</strong>, kayıt oluşturmaz veya değiştirmez.</p></div>
+  <div><p class="ust-etiket">Karşılaştırma aracı</p><h1 id="kanit-kontrol-baslik">Liste karşılaştırma</h1><p>Elinizdeki listeyi (XLSX, ODS, CSV, TSV, TXT) yetkili olduğunuz mevcut kayıtlarla karşılaştırır. Bu araç <strong>kanıt eklemez</strong>, kayıt oluşturmaz veya değiştirmez.</p></div>
   <div class="baslik-eylemler"><a class="btn" href="{{ url_for('disa_aktar_sayfasi') }}">Excel çıktısı al</a></div>
 </section>
 <section class="kart" aria-labelledby="yukleme-baslik">

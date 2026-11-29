@@ -52,7 +52,8 @@ def rows(a, sql, *params):
 def conn_uret(a, **kw):
     # 2.3.3 adımları (2 saat, gün sonu) burada kapalı: bu dosya yalnız 3 gün kuralını sınar (test_hatirlatma_233.py ayrı sınar).
     c = db.baglan(a['DB'])
-    try: return hatirlatma.uret(c, dict(a, HATIRLATMA_SAAT=0, GUN_SONU_SAAT='', BEKLEYEN_OZET_SAAT=0), **kw)
+    # 2.5.0 (D): kayıt başına satırlar artık varsayılan kapalı; bu dosya o (eski, isteğe bağlı) yolu sınar: HATIRLATMA_KAYIT_BAZLI=1.
+    try: return hatirlatma.uret(c, dict(a, HATIRLATMA_SAAT=0, GUN_SONU_SAAT='', BEKLEYEN_OZET_SAAT=0, HATIRLATMA_SAATI='', HATIRLATMA_KAYIT_BAZLI='1'), **kw)
     finally: c.close()
 
 
@@ -70,24 +71,25 @@ def test_hatirlatma_yas_esigi_gunde_bir_ve_tekrar_araligi(web):
     silinmis = insert(a, ilk_gorulme=gun_once(9), tarih=gun_once(9), silindi=1)
     tarihsiz = insert(a, ilk_gorulme=None, tarih=None)
     r = conn_uret(a)
-    assert r['esik_gun'] == 3 and r['bekleyen'] == 2 and r['hatirlatma'] == 4 and r['ozet'] == 0  # 2 kayıt × (testadmin + lider)
+    # 2.5.0 (D): süperadmin kayıt başına satır almaz (açık kt hakkı gerekir): 2 kayıt × lider
+    assert r['esik_gun'] == 3 and r['bekleyen'] == 2 and r['hatirlatma'] == 2 and r['ozet'] == 0
     alinan = rows(a, "SELECT kullanici_adi,kayit_id,olay,tur,kim,metin FROM mesaj_bildirimleri WHERE tur='hatirlatma' ORDER BY kullanici_adi,kayit_id")
-    assert {x['kayit_id'] for x in alinan} == {eski, tarihli} and {x['kullanici_adi'] for x in alinan} == {'lider', 'testadmin'}
+    assert {x['kayit_id'] for x in alinan} == {eski, tarihli} and {x['kullanici_adi'] for x in alinan} == {'lider'}
     assert all(x['kim'] == 'sistem' and x['olay'] == 'hatirlatma:%d:%s' % (x['kayit_id'], date.today().isoformat()) for x in alinan)
-    assert next(x for x in alinan if x['kayit_id'] == eski)['metin'] == "Bu ID'nin kontrolü 3 gündür bekliyor."
-    assert next(x for x in alinan if x['kayit_id'] == tarihli)['metin'] == "Bu ID'nin kontrolü 5 gündür bekliyor."
+    assert next(x for x in alinan if x['kayit_id'] == eski)['metin'] == 'Bu kayıt 3 gündür onay bekliyor.'
+    assert next(x for x in alinan if x['kayit_id'] == tarihli)['metin'] == 'Bu kayıt 5 gündür onay bekliyor.'
     for kid in (taze, onayli, silinmis, tarihsiz):
         assert not any(x['kayit_id'] == kid for x in alinan), kid
     # Aynı gün ikinci çalıştırma yeni satır eklemez (idempotent); rapor 0 der.
     r2 = conn_uret(a); assert r2['hatirlatma'] == 0 and r2['ozet'] == 0 and r2['bekleyen'] == 2
-    assert len(rows(a, "SELECT 1 FROM mesaj_bildirimleri WHERE tur='hatirlatma'")) == 4
+    assert len(rows(a, "SELECT 1 FROM mesaj_bildirimleri WHERE tur='hatirlatma'")) == 2
     # Ertesi gün: 3 günlük tekrar aralığı dolmadı → yok; 3 gün sonra → yeniden (yaş 6 / 8).
     yarin = date.today() + timedelta(days=1)
     assert conn_uret(a, bugun=yarin)['hatirlatma'] == 0
     r3 = conn_uret(a, bugun=date.today() + timedelta(days=3))
-    assert r3['hatirlatma'] == 6  # eski/tarihli yeniden (yaş 6 / 8) + o gün eşiği aşan 'taze' (yaş 4) ilk kez; × 2 alıcı
+    assert r3['hatirlatma'] == 3  # eski/tarihli yeniden (yaş 6 / 8) + o gün eşiği aşan 'taze' (yaş 4) ilk kez; lider
     metinler = [x['metin'] for x in rows(a, "SELECT metin FROM mesaj_bildirimleri WHERE tur='hatirlatma' AND kayit_id=? AND kullanici_adi='lider' ORDER BY id", eski)]
-    assert metinler == ["Bu ID'nin kontrolü 3 gündür bekliyor.", "Bu ID'nin kontrolü 6 gündür bekliyor."]
+    assert metinler == ['Bu kayıt 3 gündür onay bekliyor.', 'Bu kayıt 6 gündür onay bekliyor.']
     # Denetim izi sistem adına yazılır ve Türkçe adı vardır.
     from app import panel
     assert rows(a, "SELECT COUNT(*) n FROM denetim WHERE islem='hatirlatma_uret' AND kullanici='sistem'")[0]['n'] == 2
@@ -101,12 +103,13 @@ def test_hatirlatma_alici_kumesi_kt_yetkisine_gore(web):
     kid = insert(a, ilk_gorulme=gun_once(4), tarih=gun_once(4))
     r = conn_uret(a)
     alicilar = {x['kullanici_adi'] for x in rows(a, "SELECT kullanici_adi FROM mesaj_bildirimleri WHERE tur='hatirlatma' AND kayit_id=?", kid)}
-    assert alicilar == {'testadmin', 'lider_of'} and r['alici'] == 2
+    assert alicilar == {'lider_of'} and r['alici'] == 1  # 2.5.0 (D): süperadmin kayıt başına satır almaz
     assert 'raporcu_of' not in r['kullanicilar'] and 'lider_pa' not in r['kullanicilar'] and 'pasif' not in r['kullanicilar']
 
 
 def test_hatirlatma_eski_excel_ozeti_ve_gunluk_sinir(web):
     c, a = web
+    account(a, 'onayci', 'GA:oku,kt;OF:oku,kt')  # 2.5.0 (D): alıcı açık kt hakkı olan kişi (süperadmin değil)
     for i in range(6):
         insert(a, proje='GA', kaynak='legacy_excel', ilk_gorulme=gun_once(10 + i), tarih=gun_once(10 + i), personel='L%d' % i)
     en_eski_ga = insert(a, proje='GA', kaynak='legacy_excel', ilk_gorulme=gun_once(40), tarih=gun_once(40), personel='LX')
@@ -116,14 +119,14 @@ def test_hatirlatma_eski_excel_ozeti_ve_gunluk_sinir(web):
     a['HATIRLATMA_GUNLUK_SINIR'] = 2
     r = conn_uret(a)
     # Eski Excel kayıtları için kayıt başına değil, proje başına tek özet (kayit_id = en eski bekleyen); 7 kayıt sayılır.
-    ozet = rows(a, "SELECT * FROM mesaj_bildirimleri WHERE olay LIKE 'hatirlatma-ozet:GA:%' AND kullanici_adi='testadmin'")
+    ozet = rows(a, "SELECT * FROM mesaj_bildirimleri WHERE olay LIKE 'hatirlatma-ozet:GA:%' AND kullanici_adi='onayci'")
     assert len(ozet) == 1 and ozet[0]['kayit_id'] == en_eski_ga and ozet[0]['tur'] == 'hatirlatma' and ozet[0]['proje'] == 'GA'
     assert ozet[0]['metin'] == "GA: 7 kayıt 3 günden uzun süredir onay bekliyor (eski Excel'den)."
     assert not rows(a, "SELECT 1 FROM mesaj_bildirimleri WHERE olay LIKE 'hatirlatma:%' AND proje='GA'")
     # Telegram kayıtları: kullanıcı başına en çok 2 kayıt hatırlatması (en eskiler), kalan 2 OF özetine katlanır.
-    tekil = rows(a, "SELECT kayit_id FROM mesaj_bildirimleri WHERE olay LIKE 'hatirlatma:%' AND kullanici_adi='testadmin' ORDER BY kayit_id")
+    tekil = rows(a, "SELECT kayit_id FROM mesaj_bildirimleri WHERE olay LIKE 'hatirlatma:%' AND kullanici_adi='onayci' ORDER BY kayit_id")
     assert [x['kayit_id'] for x in tekil] == sorted(tg[2:])  # en eski ikisi (yaş 8 ve 7)
-    of_ozet = rows(a, "SELECT metin FROM mesaj_bildirimleri WHERE olay LIKE 'hatirlatma-ozet:OF:%' AND kullanici_adi='testadmin'")
+    of_ozet = rows(a, "SELECT metin FROM mesaj_bildirimleri WHERE olay LIKE 'hatirlatma-ozet:OF:%' AND kullanici_adi='onayci'")
     assert len(of_ozet) == 1 and of_ozet[0]['metin'] == 'OF: 4 kayıt 3 günden uzun süredir onay bekliyor (tek tek bildirilmeyen 2).'  # sayı = bağlantının listelediği küme
     assert r['hatirlatma'] == 2 and r['ozet'] == 2 and r['sinira_katlanan'] == 2 and r['eski_excel'] == 7
     # Aynı gün tekrar → hiçbir şey eklenmez (günlük sınır gün bazlı); özet tekrar aralığına uyar (ertesi gün taşma olmadığı için yok, 3 gün sonra var).
@@ -135,30 +138,34 @@ def test_hatirlatma_eski_excel_ozeti_ve_gunluk_sinir(web):
 
 
 def test_hatirlatma_akista_etiket_baglanti_ve_okundu(web):
-    c, a = web; login(c)
+    # 2.5.0 (D) yeniden yazıldı: alıcı açık kt hakkı olan kişi; proje özeti → /bekleyen?proje=GA; ana sayfada "N gündür bekleyen"
+    # rozeti yerine tek "Bekleyen onaylar" kartı; Kayıtlar'daki eski 'bekleme=N' bağlantısı geçen süreyle çalışmaya devam eder.
+    c, a = web; account(a, 'lider', 'OF:oku,kt;GA:oku,kt'); login(c, 'lider')
     kid = insert(a, ilk_gorulme=gun_once(4), tarih=gun_once(4), personel='HAT-1')
     insert(a, proje='GA', kaynak='legacy_excel', ilk_gorulme=gun_once(30), tarih=gun_once(30))
     conn_uret(a)
     d = c.get('/bildirim.json').json
     hat = [x for x in d['bildirimler'] if x['tur'] == 'hatirlatma' and not x['ozet']]
     assert len(hat) == 1 and hat[0]['kayit_id'] == kid and hat[0]['etiket'] == 'Hatırlatma' and hat[0]['personel'] == 'HAT-1'
-    assert hat[0]['url'] == '/kayitlar?proje=OF&durum=hepsi&ac=%d' % kid and hat[0]['metin'].startswith("Bu ID'nin kontrolü 4 gündür")
+    assert hat[0]['url'] == '/kayitlar?proje=OF&durum=hepsi&ac=%d' % kid and hat[0]['metin'].startswith('Bu kayıt 4 gündür')
     ozet = [x for x in d['bildirimler'] if x['tur'] == 'hatirlatma' and x['ozet']]
-    assert len(ozet) == 1 and ozet[0]['url'] == '/kayitlar?proje=GA&durum=bekleyen&bekleme=3' and ozet[0]['metin'].startswith('GA: 1 kayıt')
+    assert len(ozet) == 1 and ozet[0]['url'] == '/bekleyen?proje=GA' and ozet[0]['metin'].startswith('GA: 1 kayıt')
     assert 'geciken' in d['sayac']['OF'] and d['sayac']['OF']['geciken'] == 1 and d['sayac']['GA']['geciken'] == 1
+    assert d['bekleyen']['toplam'] == 2  # zildeki tek sabit satır
     # Bildirimler sayfası: etiket, tür süzgeci, tıklanabilir satır ve hedef
     html = c.get('/bildirimler?tur=hatirlatma').data.decode()
     assert '<option value="hatirlatma" selected>Hatırlatma</option>' in html and html.count('class="bildirim-satir tiklanir') == 2
     assert 'data-bildirim-hedef="/kayitlar?proje=OF&amp;durum=hepsi&amp;ac=%d"' % kid in html and 'Bekleyenleri aç' in html and 'Kaydı aç' in html
-    assert 'data-bildirim-hedef="/kayitlar?proje=GA&amp;durum=bekleyen&amp;bekleme=3"' in html
+    assert 'data-bildirim-hedef="/bekleyen?proje=GA"' in html
     # Okundu işaretleme korunur (m: öneki)
     assert c.post('/bildirimler/okundu', data={'csrf': csrf(c), 'id': hat[0]['bildirim_id']}).json['degisen'] == 1
     assert not [x for x in c.get('/bildirim.json').json['bildirimler'] if x['tur'] == 'hatirlatma' and not x['ozet']]
-    # Ana sayfa kartı: "3 gündür bekleyen: 1" ve bağlantı; Kayıtlar bekleme filtresi aynı kaydı listeler.
+    # Ana sayfa: tek "Bekleyen onaylar" kartı (3–6 gün: 1, 7+ gün: 1); eski rozet yok.
     ana = c.get('/').data.decode()
-    assert '3 gündür bekleyen: <b data-sayac="OF:geciken">1</b>' in ana and '/kayitlar?proje=OF&amp;durum=bekleyen&amp;bekleme=3' in ana
+    assert 'gündür bekleyen' not in ana and '<b data-bo-toplam>2</b>' in ana
+    assert 'data-bo-bant="3-6"><span>3–6 gün</span><b>1</b>' in ana and 'data-bo-bant="7+"><span>7+ gün</span><b>1</b>' in ana
     liste = c.get('/kayitlar?proje=OF&durum=bekleyen&bekleme=3').data.decode()
-    assert 'data-id="%d"' % kid in liste and 'en az 3 gündür bekleyen' in liste and 'name="bekleme"' in liste
+    assert 'data-id="%d"' % kid in liste and 'bekleme süresi: en az 3 gün' in liste and 'name="bekleme"' in liste
     taze = insert(a, ilk_gorulme=gun_once(0), tarih=gun_once(0))
     assert 'data-id="%d"' % taze not in c.get('/kayitlar?proje=OF&durum=bekleyen&bekleme=3').data.decode()
     assert c.get('/kayitlar?durum=bekleyen&bekleme=abc').status_code == 200 and c.get('/kayitlar?durum=bekleyen&bekleme=99999').status_code == 200
@@ -166,7 +173,8 @@ def test_hatirlatma_akista_etiket_baglanti_ve_okundu(web):
 
 def test_hatirlatma_cli_raporu_ve_kapali_arka_plan(tmp_path):
     veri = tmp_path / 'veri'
-    ortam = dict(os.environ, PANEL_VERI=str(veri), GYAZO_WORKER='0', HATIRLATMA_GUN='2', HATIRLATMA_SAAT='0', GUN_SONU_SAAT='', BEKLEYEN_OZET_SAAT='0')
+    ortam = dict(os.environ, PANEL_VERI=str(veri), GYAZO_WORKER='0', HATIRLATMA_GUN='2', HATIRLATMA_SAAT='0', GUN_SONU_SAAT='', BEKLEYEN_OZET_SAAT='0',
+                 HATIRLATMA_KAYIT_BAZLI='1', HATIRLATMA_SAATI='')  # 2.5.0 (D): eski kayıt başına yol isteğe bağlı
     kur = subprocess.run([sys.executable, '-m', 'app.cli', 'veritabani-kur'], cwd=str(ROOT), env=ortam, capture_output=True, text=True, timeout=120)
     assert kur.returncode == 0, kur.stderr
     ayar = {'DB': str(veri / 'panel.db')}
@@ -368,7 +376,8 @@ def test_bildirim_gecmisi_filtre_sql_ve_onay_bildirimi_hedefi(web):
         a['ONAYSIZ_GORUNUM'] = 'gizle'
         w, p, f = panel._filtre_sql(MultiDict([('durum', 'hepsi'), ('bekleme', '5')]), ['OF', 'PA'])
         assert p[:2] == ['OF', 'PA'] and f['bekleme'] == 5 and f['kt_yok'] == ['OF'] and f['gizli_onaysiz'] and not f['yalniz_onayli']
-        assert 'NOT (proje IN (?) AND (kt=0 OR silindi=1))' in w and 'julianday' in w and p[2] == 'OF' and p[3] == 5
+        # 2.5.0 (D): bekleme geçen süreyle (strftime('%s')); parametreler: şimdi metni, eşik saniye
+        assert 'NOT (proje IN (?) AND (kt=0 OR silindi=1))' in w and "strftime('%s'" in w and p[2] == 'OF' and p[4] == 5 * 86400
         w, p, f = panel._filtre_sql(MultiDict([('proje', 'OF'), ('durum', 'bekleyen')]), ['OF', 'PA'])
         assert f['yalniz_onayli'] and f['durum'] == 'onayli' and 'kt=1 AND silindi=0' in w
         a['ONAYSIZ_GORUNUM'] = 'uyar'

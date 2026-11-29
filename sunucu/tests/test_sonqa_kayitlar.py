@@ -41,7 +41,10 @@ def static(name):
 
 
 def template(name):
-    return (ROOT / 'app' / 'templates' / name).read_text(encoding='utf-8')
+    metin = (ROOT / 'app' / 'templates' / name).read_text(encoding='utf-8')
+    if name == 'kayitlar.html':  # 2.5.0 (D): kayıt penceresi ve görsel büyütme ortak parçalara taşındı (Bekleyen onaylar da kullanır)
+        metin += ''.join((ROOT / 'app' / 'templates' / p).read_text(encoding='utf-8') for p in ('_kayit_modal.html', '_kayit_lightbox.html'))
+    return metin
 
 
 def js_kayit_bolumu():

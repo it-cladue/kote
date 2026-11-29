@@ -393,16 +393,17 @@ def test_liste_ayrinti_excel_api_rapor_ve_hatirlatma(web):
     # Personel raporu: diğer kayıtlar gibi sayılır (SMS sütunu).
     rapor = k.get('/rapor/personel?donem=hepsi&durum=hepsi').get_data(as_text=True)
     assert 'SMS.PERSONEL' in rapor and '>SMS<' in rapor
-    # 2 saat hatırlatması: onaysız panel kaydı Telegram kaydı gibi aday; ekleyen dahil kt yetkili herkese gider.
+    # 2 saat hatırlatması: onaysız panel kaydı Telegram kaydı gibi aday; ekleyen dahil açık kt hakkı olan herkese gider.
+    # 2.5.0 (D): kayıt başına satırlar isteğe bağlı (HATIRLATMA_KAYIT_BAZLI=1) ve süperadmin (testadmin) almaz.
     an = datetime.strptime(kayit(a, kid)['tarih'], '%Y-%m-%d %H:%M:%S') + timedelta(hours=2, minutes=1)
     con = db.baglan(a['DB'])
     try:
-        rapor = hatirlatma.uret(con, dict(a, HATIRLATMA_GUN=36500, HATIRLATMA_SAAT=2, BEKLEYEN_OZET_SAAT=0), simdi=lambda: an)
+        rapor = hatirlatma.uret(con, dict(a, HATIRLATMA_GUN=36500, HATIRLATMA_SAAT=2, BEKLEYEN_OZET_SAAT=0, HATIRLATMA_KAYIT_BAZLI='1'), simdi=lambda: an)
     finally:
         con.close()
     assert rapor['saat']['aday'] == 1 and rapor['saat']['hatirlatma'] >= 1
     olaylar = satirlar(a, "SELECT kullanici_adi,olay FROM mesaj_bildirimleri WHERE tur='hatirlatma' AND olay=?", 'hatirlatma-saat:%d' % kid)
-    assert sorted(x['kullanici_adi'] for x in olaylar) == ['lider', 'testadmin']
+    assert sorted(x['kullanici_adi'] for x in olaylar) == ['lider']
 
 
 def test_bot_sayfasi_kayit_raporu_pasif_kategori_ve_anlik(web):

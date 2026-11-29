@@ -1,0 +1,8 @@
+{# 2.5.0 (D): hızlı önizleme ve görsel büyütme — Kayıtlar ve Bekleyen onaylar sayfaları. #}
+<div id="onizleme" class="hizli-onizleme gizli" aria-hidden="true"><img alt="Kayıt görselinin büyük önizlemesi"></div>
+<div id="lightbox" class="lightbox gizli" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Görsel büyütme">
+  <div class="lb-ust"><span id="lb-baslik" class="lb-baslik"></span><div class="lb-araclar"><button type="button" class="lb-btn" data-lb="kucult" aria-label="Uzaklaştır" title="Uzaklaştır (−)">−</button><span id="lb-oran" class="lb-oran" aria-live="polite">100%</span><button type="button" class="lb-btn" data-lb="buyut" aria-label="Yakınlaştır" title="Yakınlaştır (+)">+</button><button type="button" class="lb-btn" data-lb="sigdir" title="Ekrana sığdır (0)">Sığdır</button><a class="lb-btn lb-yeni-sekme" id="lb-yeni-sekme" target="_blank" rel="noopener" href="#">Yeni sekmede aç</a><a class="lb-btn" id="lb-indir" href="#">İndir</a><button type="button" class="lb-btn lb-kapat" data-lb="kapat" aria-label="Büyütmeyi kapat (Esc)">Kapat</button></div></div>
+  <div class="lb-sahne" id="lb-sahne"><img id="lb-gorsel" alt="Büyütülmüş kanıt görseli" draggable="false"><div id="lb-mesaj" class="lb-mesaj gizli"></div></div>
+  <button type="button" class="lb-yan lb-onceki" data-lb="onceki" aria-label="Önceki kayıt (sol ok)">‹</button><button type="button" class="lb-yan lb-sonraki" data-lb="sonraki" aria-label="Sonraki kayıt (sağ ok)">›</button>
+  <div class="lb-alt"><div id="lb-kucukler" class="lb-kucukler"></div><span class="lb-ipucu">Tekerlek: yakınlaştır · Sürükle: kaydır · ← → : kayıtlar arasında geç · Esc: kapat</span></div>
+</div>

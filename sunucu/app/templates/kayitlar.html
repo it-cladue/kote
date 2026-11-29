@@ -29,9 +29,9 @@
       <button class="btn" type="button" id="sonuclari-yenile" title="Sonuçları sayfayı yenilemeden tazeler">Yenile</button>
       {% if filtre_aktif %}<a class="btn" href="{{ url_for('kayitlar', gorunum=gorunum, durum=f.durum, boy=sayfa_boyu) }}">Temizle</a>{% endif %}
     </div>
-    <details class="gelismis-filtre" {% if f.ekleyen or f.tarih1 or f.tarih2 or f.tarihsiz or f.bekleme or uyari or f.tarih_alani == 'onay' %}open{% endif %}><summary>Gelişmiş filtreler{% if f.ekleyen or f.tarih1 or f.tarih2 or f.tarihsiz or f.bekleme or f.tarih_alani == 'onay' %} <span class="sayi-rozet">açık</span>{% endif %}</summary><div class="filtre-ileri">
+    <details class="gelismis-filtre" {% if f.ekleyen or f.tarih1 or f.tarih2 or f.tarihsiz or f.bekleme or f.bant or uyari or f.tarih_alani == 'onay' %}open{% endif %}><summary>Gelişmiş filtreler{% if f.ekleyen or f.tarih1 or f.tarih2 or f.tarihsiz or f.bekleme or f.bant or f.tarih_alani == 'onay' %} <span class="sayi-rozet">açık</span>{% endif %}</summary><div class="filtre-ileri">
       <label class="filtre-alan"><span>Ekleyen</span><input id="filtre-ekleyen" name="ekleyen" value="{{ f.ekleyen }}" placeholder="Telegram adı veya ID"></label>
-      <label class="filtre-alan bekleme-alan"><span>En az … gündür bekleyen</span><input id="filtre-bekleme" type="number" name="bekleme" min="1" max="3650" inputmode="numeric" value="{{ f.bekleme or '' }}" placeholder="gün (ör. {{ hatirlatma_gun }})" title="Kaydın ilk görülme tarihinden bu yana geçen gün sayısı"></label>
+      <label class="filtre-alan bekleme-alan"><span>Bekleme süresi</span><select id="filtre-bant" name="bant" title="Kaydın gelişinden bu yana geçen süre (Bekleyen onaylar sayfasıyla aynı ölçü)"><option value="">Hepsi</option>{% for kod, ad in BEKLEYEN_BANTLARI %}<option value="{{ kod }}"{% if f.bant == kod %} selected{% endif %}>{{ ad }}</option>{% endfor %}</select>{% if f.bekleme %}<input type="hidden" name="bekleme" value="{{ f.bekleme }}">{% endif %}</label>
       <label class="filtre-alan"><span>Tarih ölçütü</span><select id="filtre-tarih-alani" name="tarih_alani" title="Tarih aralığı kaydın eklenme tarihine mi, onaylandığı zamana mı uygulansın"><option value="">Eklenme</option><option value="onay" {{ 'selected' if f.tarih_alani == 'onay' }}>Onay zamanı</option></select></label>
       <label class="filtre-alan"><span>Başlangıç</span><input id="filtre-tarih1" type="date" name="tarih1" value="{{ f.tarih1 }}"></label>
       <label class="filtre-alan"><span>Bitiş</span><input id="filtre-tarih2" type="date" name="tarih2" value="{{ f.tarih2 }}"></label>
@@ -58,7 +58,7 @@
   {% if onayli_notu %}<div class="bilgi onaysiz-uyari" role="status" id="onayli-notu">Bu sekmede onaylı kanıt yok; <a href="{{ url_degistir(durum='onayli', s=1, ac='') }}">Onaylı sekmesinde {{ onayli_notu }} onaylı kayıt var</a>.</div>{% endif %}
   <div class="sonuc-satir">
     {% if f.personel or f.ekleyen_ad or f.tip or f.silinmemis %}<p class="rapor-suzgec-notu kucukyazi" id="rapor-suzgec-notu">Rapordan gelen süzgeç:{% for ad, etiket in [('personel','Personel'),('ekleyen_ad','Ekleyen'),('tip','Tip')] %}{% if f[ad] %} <span class="etiket-ince">{{ etiket }}: {{ '(boş)' if f[ad] == bos_deger else f[ad] }}</span>{% endif %}{% endfor %}{% if f.silinmemis %} <span class="etiket-ince">Silinenler hariç</span>{% endif %} <a href="{{ url_degistir(personel='', ekleyen_ad='', tip='', silinmemis='', ac='') }}" class="arama-temizle">kaldır</a></p>{% endif %}
-    <p class="sonuc-ozeti"><b>{{ toplam }}</b> kayıt{% if f.bekleme %} · {% if f.durum == 'bekleyen' %}en az {{ f.bekleme }} gündür bekleyen{% else %}ilk görülmeden bu yana en az {{ f.bekleme }} gün{% endif %} <a href="{{ url_degistir(bekleme='', s=1, ac='') }}" class="arama-temizle" title="Bekleme süresi filtresini kaldır">kaldır</a>{% endif %}{% if sayfa_sayisi > 1 %} · sayfa {{ sayfa }} / {{ sayfa_sayisi }}{% endif %}{% if f.durum == 'bekleyen' and toplam %} · inceleme bekliyor{% endif %}
+    <p class="sonuc-ozeti"><b>{{ toplam }}</b> kayıt{% if f.bekleme or f.bant %} · bekleme süresi: {% if f.bant %}{{ dict(BEKLEYEN_BANTLARI).get(f.bant, f.bant) }}{% else %}en az {{ f.bekleme }} gün{% endif %} <a href="{{ url_degistir(bekleme='', bant='', s=1, ac='') }}" class="arama-temizle" title="Bekleme süresi süzgecini kaldır">kaldır</a>{% endif %}{% if sayfa_sayisi > 1 %} · sayfa {{ sayfa }} / {{ sayfa_sayisi }}{% endif %}{% if f.durum == 'bekleyen' and toplam %} · inceleme bekliyor{% endif %}
       {% if f.q %}<span class="arama-rozet" id="arama-rozet">Arama: <b>{{ f.q }}</b> <a href="{{ url_degistir(q='', s=1, ac='') }}" class="arama-temizle" title="Arama sözcüğünü kaldır, diğer filtreler kalsın">Aramayı temizle</a></span>{% endif %}
       {% if toplu_kt and gorunum == 'kart' and kayitlar %}<label class="sec-hepsi-alan"><input type="checkbox" id="sec-hepsi" aria-label="Sayfadaki tüm kayıtları seç"> Sayfadakileri seç</label>{% endif %}</p>
     {% if toplu_kt %}<div class="toplu-arac gizli" id="toplu-arac" role="toolbar" aria-label="Toplu işlem"><span id="toplu-sayi">0 seçili</span><button type="button" class="btn basari kucuk" data-toplu="1">Seçilenleri onayla (<span data-toplu-sayi>0</span>)</button><button type="button" class="btn kucuk" data-toplu="0">Onayı kaldır (<span data-toplu-sayi>0</span>)</button><button type="button" class="btn kucuk" data-toplu-temizle>Seçimi bırak</button></div>{% endif %}
@@ -78,46 +78,12 @@
   {% endif %}
   {% if sayfa_sayisi > 1 %}<nav class="sayfalama" aria-label="Kayıt sayfaları">{% if sayfa > 1 %}<a class="btn" href="{{ url_degistir(s=sayfa - 1, ac='') }}">‹ Önceki</a>{% endif %}<span>{{ sayfa }} / {{ sayfa_sayisi }}</span>{% if sayfa < sayfa_sayisi %}<a class="btn" href="{{ url_degistir(s=sayfa + 1, ac='') }}">Sonraki ›</a>{% endif %}</nav>{% endif %}
 </section>
-<div id="modal" class="modal gizli" aria-hidden="true"><div class="modal-icerik" role="dialog" aria-modal="true" aria-labelledby="modal-baslik" tabindex="-1">
-  <header class="modal-ust">
-    <div class="modal-baslik"><h2 id="modal-baslik" tabindex="-1">Kayıt ayrıntısı</h2><span id="m-proje" class="rozet"></span><span id="m-kategori" class="etiket-ince"></span><span id="m-kt" class="durum-rozet onayli gizli">Onaylı</span><span id="m-bekliyor" class="durum-rozet bekliyor gizli">Bekliyor</span><span id="m-bekleme" class="bekleme-rozet gizli"></span><span id="m-durum"></span></div>
-    <div class="modal-kontrol"><span id="m-konum" class="kucukyazi" title="Bu sayfadaki sırası"></span><span class="klavye-ipucu kucukyazi" id="m-kisayol-ipucu" aria-hidden="true">← → gez · O onayla ve sonraki · U geri al · S soru · D düzenle · Del sil · ? kısayollar · Esc kapat</span><button class="modal-onceki" type="button" aria-label="Önceki kayıt (sol ok)" title="Önceki kayıt (←)">‹</button><button class="modal-sonraki" type="button" aria-label="Sonraki kayıt (sağ ok)" title="Sonraki kayıt (→)">›</button><button class="modal-kapat" type="button" aria-label="Ayrıntıyı kapat (Esc)">Kapat</button></div>
-  </header>
-  <div id="m-kisayollar" class="kisayol-panel gizli" role="note" aria-label="Klavye kısayolları"><b>Klavye kısayolları</b> (yazı alanındayken çalışmaz): <kbd>O</kbd> onayla ve sonraki bekleyene geç · <kbd>U</kbd> son onayı geri al (5 sn içinde) · <kbd>S</kbd> soru sor · <kbd>D</kbd> düzenle · <kbd>Delete</kbd> sil · <kbd>←</kbd> <kbd>→</kbd> önceki / sonraki · <kbd>?</kbd> bu yardımı aç/kapat · <kbd>Esc</kbd> kapat</div>
-  <div id="m-onay-yok" class="onay-yok-serit gizli" role="alert">Bu kaydın proje admini onayı yok; raporlamaya alınamaz.</div>
-  <div class="modal-govde">
-    <div class="modal-gorsel">
-      <div class="gorsel-sahne" id="m-sahne"><img id="m-gorsel" alt="Kayıt kanıt görseli" class="gizli"><div id="m-gorsel-yok" class="gorsel-yok-kutusu gizli"></div><div id="m-gorsel-yukleniyor" class="gorsel-yukleniyor gizli">Görsel yükleniyor…</div></div>
-      <div class="gorsel-arac"><div class="gorsel-kucukler" id="m-kucukler" aria-label="Kayıt görselleri"></div><div class="gorsel-dugmeler" id="m-gorsel-araclar"><button type="button" class="btn" id="m-buyut">Büyüt</button><a class="btn" id="m-yeni-sekme" target="_blank" rel="noopener" href="#">Yeni sekmede aç</a><a class="btn" id="m-indir" href="#">İndir</a></div></div>
-    </div>
-    <div class="modal-bilgi">
-      <section class="bolum"><h3>Bilgi</h3><dl id="m-alanlar" class="alanlar"></dl><div id="m-link" class="kucukyazi"></div></section>
-      <div id="m-uyari" class="kayit-uyari gizli" role="alert"></div>
-      <div id="m-gorsel-kayip" class="kayit-uyari bilgi gizli" role="status"></div>
-      <div id="m-onay-ozet" class="onay-ozet"></div>
-      <div id="m-gyazo" class="gyazo-durum gizli" aria-live="polite"></div>
-      <div id="m-eylem-cubugu" class="eylem-cubugu"><div id="m-butonlar" class="modal-butonlar"></div><p id="m-eylem-notu" class="eylem-notu kucukyazi gizli"></p></div>
-      <form id="m-duzenle" class="duzenle-form gizli" autocomplete="off" novalidate><h3>Kaydı düzenle</h3><p id="m-duzenle-hata" class="form-hata gizli" role="alert"></p><div class="duzenle-izgara"><label>Personel kodu<input name="personel" maxlength="500"></label><label>Üye ID<input name="uye_id" maxlength="500"></label><label>Ana üye ID<input name="ana_uye_id" maxlength="500"></label><label>Lead ID<input name="lead_id" maxlength="500"></label><label>Tür<input name="tip" maxlength="500"></label><label>Kategori<select name="kategori" id="m-kategori-secim"><option value="">— Kategori yok —</option></select><small id="m-kategori-ipucu" class="alan-ipucu">Yalnız bu projeye tanımlı kategoriler seçilebilir.</small></label><label class="genis">Açıklama<input name="aciklama" maxlength="500"></label></div><div class="duzenle-dugmeler"><button class="btn birincil" type="submit">Kaydet</button><button class="btn" type="button" id="m-duzenle-iptal">Vazgeç</button></div></form>
-      <details class="bolum-acilir yorum-genis" id="m-konusma-kutu" open><summary>Konuşma <span class="sayi-rozet" id="m-yorum-sayi">0</span></summary>
-        <p class="kucukyazi">Yazar, zaman, soru alıcısı ve yanıtlar görünür. Taslak, siz gönderene veya silene kadar bu kayıt için korunur.</p>
-        <ul id="m-yorumlar" class="yorum-listesi"></ul>
-        <form id="m-yorum-form" class="yorum-form gizli"><input type="hidden" name="yanit_id"><div class="yorum-ust"><label>Soru yönelt (isteğe bağlı)<select name="alici" id="m-yorum-alici"><option value="">Tüm ilgili proje sorumluları</option></select></label><span id="m-yanit-ozet" class="kucukyazi"></span><button class="btn kucuk gizli" type="button" id="m-yanit-vazgec">Yanıttan vazgeç</button></div><label for="m-yorum">Yorum / soru / yanıt</label><textarea id="m-yorum" name="yorum" required maxlength="5000" rows="7" placeholder="Kontrol notunuzu veya sorunuzu yazın" data-bos="Göndermeden önce bir yorum yazın." data-gecersiz="Yorum en çok 5000 karakter olabilir."></textarea><div class="yorum-form-alt"><button class="btn birincil" type="submit">Gönder ve bildir</button><button class="btn kucuk" type="button" id="m-taslak-sil">Taslağı sil</button></div></form>
-      </details>
-      <details class="bolum-acilir" id="m-gecmis-kutu"><summary>İşlem geçmişi <span class="sayi-rozet" id="m-gecmis-sayi">0</span></summary><ul id="m-gecmis" class="gecmis"></ul></details>
-    </div>
-  </div>
-</div></div>
+{% include "_kayit_modal.html" %}
 {% if ekle %}<div id="ekle-modal" class="modal ekle-modal gizli" aria-hidden="true"><div class="modal-icerik ekle-icerik" role="dialog" aria-modal="true" aria-labelledby="ekle-baslik" tabindex="-1">
   <header class="modal-ust"><div class="modal-baslik"><h2 id="ekle-baslik">Kanıt ekle</h2><span class="kategori-rozet">{{ ekle.ekleme_kategori }}</span></div><div class="modal-kontrol"><span class="klavye-ipucu kucukyazi" aria-hidden="true">Esc kapat</span><button class="modal-kapat" type="button" data-ekle-kapat aria-label="Kanıt ekleme penceresini kapat (Esc)">Kapat</button></div></header>
   <div class="ekle-govde">{{ ekle_formu.form(ekle, csrf) }}</div>
 </div></div>{% endif %}
-<div id="onizleme" class="hizli-onizleme gizli" aria-hidden="true"><img alt="Kayıt görselinin büyük önizlemesi"></div>
-<div id="lightbox" class="lightbox gizli" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Görsel büyütme">
-  <div class="lb-ust"><span id="lb-baslik" class="lb-baslik"></span><div class="lb-araclar"><button type="button" class="lb-btn" data-lb="kucult" aria-label="Uzaklaştır" title="Uzaklaştır (−)">−</button><span id="lb-oran" class="lb-oran" aria-live="polite">100%</span><button type="button" class="lb-btn" data-lb="buyut" aria-label="Yakınlaştır" title="Yakınlaştır (+)">+</button><button type="button" class="lb-btn" data-lb="sigdir" title="Ekrana sığdır (0)">Sığdır</button><a class="lb-btn lb-yeni-sekme" id="lb-yeni-sekme" target="_blank" rel="noopener" href="#">Yeni sekmede aç</a><a class="lb-btn" id="lb-indir" href="#">İndir</a><button type="button" class="lb-btn lb-kapat" data-lb="kapat" aria-label="Büyütmeyi kapat (Esc)">Kapat</button></div></div>
-  <div class="lb-sahne" id="lb-sahne"><img id="lb-gorsel" alt="Büyütülmüş kanıt görseli" draggable="false"><div id="lb-mesaj" class="lb-mesaj gizli"></div></div>
-  <button type="button" class="lb-yan lb-onceki" data-lb="onceki" aria-label="Önceki kayıt (sol ok)">‹</button><button type="button" class="lb-yan lb-sonraki" data-lb="sonraki" aria-label="Sonraki kayıt (sağ ok)">›</button>
-  <div class="lb-alt"><div id="lb-kucukler" class="lb-kucukler"></div><span class="lb-ipucu">Tekerlek: yakınlaştır · Sürükle: kaydır · ← → : kayıtlar arasında geç · Esc: kapat</span></div>
-</div>
+{% include "_kayit_lightbox.html" %}
 </div>
 {% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='talep.css', v=SURUM) }}">{% endblock %}

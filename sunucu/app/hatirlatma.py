@@ -28,6 +28,18 @@ Kurallar (ayarlar .env'den, settings.AYAR):
   Yeni özet yazılınca kullanıcının önceki okunmamış özetleri okundu sayılır (zilde yalnız en sonuncusu kalır).
   Yalnız içinde bulunulan dilim gönderilir; panel kapalıyken kaçan dilimler sonradan gönderilmez.
 - Bu özet kayıt başına 2 saat bildiriminin yerini alır: HATIRLATMA_SAAT varsayılanı 2.3.8'de 0 (kapalı).
+
+2.5.0 (Takım D) — sakin hatırlatma politikası (ayrıntı: app/bekleyen.py):
+- Kayıt başına satırlar (3 gün kuralı ve kayıt başına saat bildirimi) varsayılan KAPALI: HATIRLATMA_KAYIT_BAZLI=0. Açılırsa
+  eski kurallar aynen çalışır; yalnız alıcı artık projede AÇIK onay hakkı olan kişidir (süperadmin/sahip kayıt başına satır almaz).
+- Her onaycı kendi seçimine göre (profil sayfası, bekleyen_tercih) EN ÇOK bir tür hatırlatma alır:
+  'gunluk'  : İstanbul HATIRLATMA_SAATI (09:30) geçince günde bir satır, yalnız 1 günden eski bekleyen varsa ('gunluk:<gün>');
+  '2saat'   : 2.3.8 bekleyen özeti (BEKLEYEN_OZET_SAAT aralığı, pencere içinde; 'bekleyen-ozet:<dilim>');
+  'gun_sonu': GUN_SONU_SAAT (18:00) gün sonu özeti ('gun-sonu:<gün>'); GUN_SONU_ALICILAR'daki adlar da ayrıca alır;
+  'hic'     : hiçbiri. Varsayılan: süperadmin/sahip 'gun_sonu', proje adminleri HATIRLATMA_VARSAYILAN ('gunluk').
+- Özet satırları birikmez: kişiye aynı türden yeni satır yazılınca önceki satır(lar) silinir (zilde ve geçmişte tek satır).
+- Bütün metinler tek ölçüyü (geçen süre) ve tek cümleyi kullanır: "Onayınızı bekleyen N kayıt var; M tanesi 3 günden eski
+  (en eskisi X gün)."
 """
 import re
 from datetime import date, datetime, time as dtime, timedelta
@@ -47,6 +59,10 @@ VARSAYILAN_OZET_PENCERE = '08:00-20:00'
 EN_COK_OZET_SAAT = 24
 OZET_GEC_KALMA_DK = 60
 OZET_ONEK = 'bekleyen-ozet:'
+GUNLUK_ONEK = 'gunluk:'
+GUN_SONU_ONEK = 'gun-sonu:'
+VARSAYILAN_GUNLUK = '09:30'
+GUNLUK_GEC_KALMA_DK = 180  # 09:30 kaçırılırsa (sunucu kapalıydı) en geç 12:30'a kadar gönderilir
 # 2.3.3: kaydın başlangıç zamanı. Telegram kaydında ilk_gorulme boştur; tarih eklenme anıdır (tam zaman damgası).
 # guncelleme en sona konur: düzenleme/onay kaldırma her seferinde guncelleme'yi yeniler, 2 saat sayacını sıfırlamasın.
 BASLANGIC_SQL = "datetime(COALESCE(NULLIF(ilk_gorulme,''),NULLIF(tarih,''),NULLIF(guncelleme,'')))"
@@ -72,22 +88,23 @@ def istanbul_tz():
         return None
 
 
-def _gun_sonu_saati(ham):
-    """'HH:MM' (ya da 'HH.MM') → datetime.time; boş ya da '0' → None (gün sonu kapalı); geçersiz → 18:00 (bir kez günlüğe yazılır)."""
+def _gun_sonu_saati(ham, varsayilan=VARSAYILAN_GUN_SONU, ad='GUN_SONU_SAAT'):
+    """'HH:MM' (ya da 'HH.MM') → datetime.time; boş ya da '0' → None (kapalı); geçersiz → varsayılan (bir kez günlüğe yazılır)."""
     if ham is None:
-        ham = VARSAYILAN_GUN_SONU
+        ham = varsayilan
     metin = str(ham).strip()
     if metin in ('', '0'):
         return None
     m = re.fullmatch(r'(\d{1,2})[:.](\d{2})', metin)  # 17:30 ya da Türkçe yazımla 17.30
     if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
         return dtime(int(m.group(1)), int(m.group(2)))
-    _log_bir_kez('GUN_SONU_SAAT geçersiz (%r); %s kullanılıyor.' % (metin[:20], VARSAYILAN_GUN_SONU))
-    return dtime(18, 0)
+    _log_bir_kez('%s geçersiz (%r); %s kullanılıyor.' % (ad, metin[:20], varsayilan))
+    sa, dk = varsayilan.split(':')
+    return dtime(int(sa), int(dk))
 
 
 def _alici_listesi(ham):
-    """GUN_SONU_ALICILAR: virgülle ayrılmış kullanıcı adları; boş = None (tüm aktif yöneticiler)."""
+    """GUN_SONU_ALICILAR: virgülle ayrılmış kullanıcı adları (ek alıcılar); boş = None (ek alıcı yok)."""
     if ham is None:
         return None
     parcalar = ham if isinstance(ham, (list, tuple)) else str(ham).split(',')
@@ -163,7 +180,17 @@ def ayarlar(ayar=None, conn=None):
                 ozet_yonetici=_evet(ayar.get('BEKLEYEN_OZET_YONETICI', '1')),
                 # 2.4.0: Kayıtlar "Bekleme" rozeti turuncu eşiği (saat) ve onay bildirimleri (BILDIRIM_ONAY=1 iken diğer sorumlulara).
                 bekleme_uyari_saat=oku('BEKLEME_UYARI_SAAT', 2, en_cok=EN_COK_SAAT),
-                bildirim_onay=_evet(ayar.get('BILDIRIM_ONAY', '0'), varsayilan=False))
+                bildirim_onay=_evet(ayar.get('BILDIRIM_ONAY', '0'), varsayilan=False),
+                # 2.5.0: kayıt başına satırlar (eski) varsayılan kapalı; günlük satır saati; proje adminlerinin varsayılan tercihi.
+                kayit_bazli=_evet(ayar.get('HATIRLATMA_KAYIT_BAZLI', '0'), varsayilan=False),
+                gunluk_saat=_gun_sonu_saati(ayar.get('HATIRLATMA_SAATI', VARSAYILAN_GUNLUK), VARSAYILAN_GUNLUK, 'HATIRLATMA_SAATI'),
+                varsayilan=_varsayilan_tercih(ayar.get('HATIRLATMA_VARSAYILAN', 'gunluk')))
+
+
+def _varsayilan_tercih(ham):
+    from .bekleyen import TERCIH_ADLARI
+    metin = str(ham or '').strip().lower()
+    return metin if metin in TERCIH_ADLARI else 'gunluk'
 
 
 def _ekle(conn, alici, kayit_id, proje, olay, metin, en_cok=300, zaman=None):
@@ -171,8 +198,13 @@ def _ekle(conn, alici, kayit_id, proje, olay, metin, en_cok=300, zaman=None):
                         (alici, kayit_id, proje, olay, 'hatirlatma', KIM, db.metin_temizle(metin, en_cok), zaman or db.simdi())).rowcount
 
 
+def _acik_kt(yk, proje):
+    from .bekleyen import acik_kt
+    return acik_kt(yk, proje)
+
+
 def kayit_metni(yas):
-    return "Bu ID'nin kontrolü %d gündür bekliyor." % yas
+    return 'Bu kayıt %d gündür onay bekliyor.' % yas  # 2.5.0 (D): sade ifade (eski: "… ID'nin kontrolü …")
 
 
 def ozet_metni(proje, toplam, eski, gun, katlanan=0):
@@ -188,7 +220,8 @@ def ozet_metni(proje, toplam, eski, gun, katlanan=0):
     return metin + (' (' + '; '.join(parcalar) + ')' if parcalar else '') + '.'
 
 
-def uret(conn, ayar=None, bugun=None, simdi=None, yerel_tz=None, tz=None, gun_sonu_zorla=False, bekleyen_ozet_zorla=False):
+def uret(conn, ayar=None, bugun=None, simdi=None, yerel_tz=None, tz=None, gun_sonu_zorla=False, bekleyen_ozet_zorla=False,
+         gunluk_zorla=False):
     """Hatırlatmaları üretir; JSON'a yazılabilir rapor döndürür. Yeniden çağrılması yeni satır eklemez (idempotent).
 
     3 gün kuralı 'bugun' gününe göre çalışır (CLI --tarih). 2.3.3 adımları gerçek saate göre çalışır:
@@ -197,9 +230,18 @@ def uret(conn, ayar=None, bugun=None, simdi=None, yerel_tz=None, tz=None, gun_so
     gun_sonu_zorla: GUN_SONU_SAAT beklenmeden bugünün gün sonu özetini üret (yine günde bir).
     bekleyen_ozet_zorla (2.3.8): içinde bulunulan dilimin bekleyen özetini pencere dışında da hemen üret (yine dilim başına bir)."""
     a = ayarlar(ayar, conn)
-    rapor = _uc_gun_adimi(conn, a, bugun)
+    from . import bekleyen
+    bekleyen.ensure_schema(conn)
     an = (simdi or datetime.now)()
-    rapor['saat'] = _saat_adimi(conn, a, an)
+    if a['kayit_bazli']:
+        rapor = _uc_gun_adimi(conn, a, bugun)
+        rapor['saat'] = _saat_adimi(conn, a, an)
+    else:
+        # 2.5.0: kayıt başına satırlar kapalı (HATIRLATMA_KAYIT_BAZLI=0); rapor anahtarları korunur.
+        rapor = dict(tarih=(bugun or date.today()).isoformat(), esik_gun=a['gun'], durum='kapalı', bekleyen=0, eski_excel=0,
+                     hatirlatma=0, ozet=0, sinira_katlanan=0, alici=0, kullanicilar={})
+        rapor['saat'] = dict(esik_saat=a['saat'], durum='kapalı', aday=0, hatirlatma=0, ozet=0, toplu_kapsanan=0)
+    rapor['gunluk'] = _gunluk_adimi(conn, a, an, yerel_tz, tz, gunluk_zorla)
     rapor['gun_sonu'] = _gun_sonu_adimi(conn, a, an, yerel_tz, tz, gun_sonu_zorla)
     rapor['bekleyen_ozet'] = _bekleyen_ozet_adimi(conn, a, an, yerel_tz, tz, bekleyen_ozet_zorla)
     _calisma_isareti(conn, rapor)
@@ -260,7 +302,7 @@ def _uc_gun_adimi(conn, a, bugun=None):
                 continue
             tekil, ozet = [], {}
             for r in due:
-                if not yetki.izin(yk, r['proje'], 'kt'):
+                if not _acik_kt(yk, r['proje']):  # 2.5.0: açık onay hakkı; süperadmin kayıt başına satır almaz
                     continue
                 if (r['kaynak'] or '') in ESKI_KAYNAKLAR:
                     if not engelli(son_ozet.get((ad, r['proje']))):
@@ -348,7 +390,7 @@ def _saat_adimi(conn, a, an):
         for ad, yk in _kullanicilar(conn):
             projeler = {}
             for r in adaylar:
-                if (r['id'], ad) in isaretli or not yetki.izin(yk, r['proje'], 'kt'):
+                if (r['id'], ad) in isaretli or not _acik_kt(yk, r['proje']):
                     continue
                 projeler.setdefault(r['proje'], []).append(r)
             for proje, liste in sorted(projeler.items()):
@@ -394,39 +436,137 @@ def istanbul_gunu(an, yerel_tz=None, tz=None):
     return ist, _yerel(bas, yerel_tz).strftime('%Y-%m-%d %H:%M:%S'), _yerel(bit, yerel_tz).strftime('%Y-%m-%d %H:%M:%S')
 
 
-def gun_sonu_metni(gun, toplam, dagilim, eklenen, onaylanan, uzun, saat, en_cok_proje=8):
-    parcalar = ['%s %d' % (p, n) for p, n in dagilim[:en_cok_proje]]
-    if len(dagilim) > en_cok_proje:
-        parcalar.append('diğer %d proje %d' % (len(dagilim) - en_cok_proje, sum(n for _, n in dagilim[en_cok_proje:])))
-    metin = 'Gün sonu %s: %d kayıt onaylanmadı (%s). Bugün eklenen %d, bugün onaylanan %d' % (
-        gun.strftime('%d.%m.%Y'), toplam, ', '.join(parcalar), eklenen, onaylanan)
-    if saat > 0:
-        metin += ', %d saatten uzun bekleyen %d' % (saat, uzun)
-    return metin + '.'
+def gun_sonu_metni(gun, toplam, eski, en_eski_sn, eklenen, onaylanan):
+    """2.5.0: tek ölçü, tek cümle. 'Gün sonu 28.11.2026: onay bekleyen 24 kayıt var; 11 tanesi 3 günden eski (en eskisi 10 gün).
+    Bugün eklenen 11, onaylanan 12.'"""
+    from .bekleyen import ozet_cumlesi
+    cumle = ozet_cumlesi(toplam, eski, en_eski_sn, sahip='onay')
+    return 'Gün sonu %s: %s Bugün eklenen %d, onaylanan %d.' % (gun.strftime('%d.%m.%Y'), cumle, eklenen, onaylanan)
 
 
-def _onay_yetkili_mi(yk):
-    return any(yetki.izin(yk, p, 'kt') for p in yk.get('projeler', {}))
-
-
-def _alicilar(conn, a):
-    """2.4.0 varsayılan: aktif yöneticiler (süperadmin) + en az bir projede onay (kt) yetkisi olan aktif kullanıcılar; her biri
-    yalnız onay yetkisi olan projelerinin özetini alır (yönetici: tüm projeler). GUN_SONU_ALICILAR doluysa bu listenin YERİNE
-    o adlar (yok/pasif olan atlanır; bu adlara eskisi gibi görebildikleri projelerin özeti gider)."""
-    if a['gun_sonu_alicilar'] is None:
-        return [(ad, yk) for ad, yk in _kullanicilar(conn) if yk.get('admin') or _onay_yetkili_mi(yk)]
-    kayitli = {u['kullanici_adi']: u for u in conn.execute('SELECT kullanici_adi,yetki,aktif FROM panel_kullanicilari')}
-    sonuc = []
-    for ad in a['gun_sonu_alicilar']:
-        u = kayitli.get(ad)
-        if not u or not u['aktif'] or ad == KIM:
-            _log_bir_kez('GUN_SONU_ALICILAR içindeki %r kullanıcısı yok ya da pasif; atlandı.' % ad[:60])
+# =============================================================== 2.5.0 — ortak yardımcılar (tercih, istatistik, tek satır)
+def _tercihli_alicilar(conn, a, tercih, ek_adlar=None):
+    """Tercihi 'tercih' olan ve bekleyen kapsamı (bekleyen.kapsam) boş olmayan etkin kullanıcılar: [(ad, yk)].
+    ek_adlar (GUN_SONU_ALICILAR): tercihten bağımsız eklenir (yok/pasif ad atlanır, bir kez günlüğe yazılır); kişi Şifre
+    sayfasında kendisi 'Hiç' seçtiyse eklenmez."""
+    from . import bekleyen
+    secimler = bekleyen.tercihler(conn)
+    sonuc, adlar = [], set()
+    for ad, yk in _kullanicilar(conn):
+        if not (yk.get('admin') or any(bekleyen.acik_kt(yk, p) for p in yk.get('projeler', {}))):
             continue
-        sonuc.append((ad, yetki.coz(u['yetki'])))
+        if secimler.get(ad, bekleyen.varsayilan_tercih(yk, a['varsayilan'])) == tercih:
+            sonuc.append((ad, yk)); adlar.add(ad)
+    if ek_adlar:
+        kayitli = {u['kullanici_adi']: u for u in conn.execute('SELECT kullanici_adi,yetki,aktif FROM panel_kullanicilari')}
+        for ad in ek_adlar:
+            u = kayitli.get(ad)
+            if not u or not u['aktif'] or ad == KIM:
+                _log_bir_kez('GUN_SONU_ALICILAR içindeki %r kullanıcısı yok ya da pasif; atlandı.' % ad[:60])
+                continue
+            if secimler.get(ad) == 'hic':
+                continue
+            if ad not in adlar:
+                sonuc.append((ad, yetki.coz(u['yetki']))); adlar.add(ad)
     return sonuc
 
 
+def _istatistik(conn, an):
+    """Proje başına bekleyen istatistiği (tek GROUP BY): {proje: {n, eski (≥3 gün), gun1 (≥1 gün), en_eski_sn, en_eski_id}}."""
+    from . import bekleyen
+    an_s = an.strftime('%Y-%m-%d %H:%M:%S')
+    sonuc = {}
+    for r in conn.execute('SELECT proje,COUNT(*) n,SUM(yas>=?) eski,SUM(yas>=?) gun1,MAX(yas) en_eski FROM (SELECT proje,'
+                          + bekleyen.yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0) GROUP BY proje',
+                          (bekleyen.ESKI_SN, bekleyen.GUNLUK_ESIK_SN, an_s)):
+        sonuc[r['proje']] = dict(n=r['n'], eski=r['eski'] or 0, gun1=r['gun1'] or 0,
+                                 en_eski_sn=max(0, int(r['en_eski'])) if r['en_eski'] is not None else None, en_eski_id=None)
+    for p, d in sonuc.items():
+        d['en_eski_id'] = conn.execute('SELECT id FROM kayitlar WHERE kt=0 AND silindi=0 AND proje=? ORDER BY ' + BASLANGIC_SQL
+                                       + ' IS NULL,' + BASLANGIC_SQL + ',id LIMIT 1', (p,)).fetchone()['id']
+    return sonuc
+
+
+def _kisi_ozeti(yk, ist, tum_projeler=None, goren=False, gizle=False):
+    """Kişinin kapsamındaki projelerin toplamı; satırın bağlanacağı kayıt = kapsamdaki en eski bekleyen.
+    tum_projeler: kapsam bu projelerden seçilir (gün sonu: bugün eklenen/onaylanan projeleri de); bekleyen sayıları ist'ten.
+    goren=True (GUN_SONU_ALICILAR'daki adlar, 2.4.2'deki gibi): kapsam kişinin GÖREBİLDİĞİ ('oku') projelerdir; ONAYSIZ_GORUNUM=gizle
+    iken (gizle=True) onay yetkisi olmayan projelerin onaysız kayıtları ona gösterilmediği için o projeler sayılmaz."""
+    from . import bekleyen
+    adaylar = sorted(set(ist) | set(tum_projeler or ()))
+    if goren:
+        kapsam = [p for p in adaylar if yetki.izin(yk, p, 'oku') and (not gizle or yetki.izin(yk, p, 'kt'))]
+    else:
+        kapsam = bekleyen.kapsam(yk, adaylar)
+    kps = [p for p in kapsam if p in ist]
+    toplam = sum(ist[p]['n'] for p in kps)
+    if not toplam:
+        return None
+    _, proje = max((ist[p]['en_eski_sn'] if ist[p]['en_eski_sn'] is not None else -1, p) for p in kps if ist[p]['n'])
+    en_eski = max((ist[p]['en_eski_sn'] for p in kps if ist[p]['en_eski_sn'] is not None), default=None)
+    return dict(projeler=kapsam, toplam=toplam, eski=sum(ist[p]['eski'] for p in kps), gun1=sum(ist[p]['gun1'] for p in kps),
+                en_eski_sn=en_eski, proje=proje, kayit_id=ist[proje]['en_eski_id'])
+
+
+def _tek_satir(conn, ad, onek, olay, kayit_id, proje, metin, zaman):
+    """Kişiye aynı türden (önek) yalnız bir satır: bu olay zaten varsa 0; yoksa yenisi yazılır, öncekiler silinir (1).
+    Önce eklenir, sonra silinir: yeni satır yeni bir numara alır (silinen en büyük numara yeniden kullanılsaydı tarayıcı
+    yeni özeti "görülmüş" sayar, kart ve ses gelmezdi)."""
+    if conn.execute('SELECT 1 FROM mesaj_bildirimleri WHERE kullanici_adi=? AND olay=?', (ad, olay)).fetchone():
+        return 0
+    n = _ekle(conn, ad, kayit_id, proje, olay, metin, en_cok=500, zaman=zaman)
+    conn.execute('DELETE FROM mesaj_bildirimleri WHERE kullanici_adi=? AND tur=? AND olay LIKE ? AND olay<>?', (ad, 'hatirlatma', onek + '%', olay))
+    return n
+
+
+# =============================================================== 2.5.0 — Günlük satır (İstanbul HATIRLATMA_SAATI)
+def _gunluk_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
+    saat = a.get('gunluk_saat')
+    rapor = dict(saat=saat.strftime('%H:%M') if saat else None, bildirim=0, bos=0, durum='')
+    if saat is None and not zorla:
+        rapor['durum'] = 'kapalı'
+        return rapor
+    if tz is None:
+        tz = istanbul_tz()
+    ist, _, _ = istanbul_gunu(an, yerel_tz, tz)
+    gun = ist.date()
+    rapor.update(tarih=gun.isoformat(), istanbul_saati=ist.strftime('%H:%M'))
+    if not zorla:
+        dk = ist.hour * 60 + ist.minute
+        bas = saat.hour * 60 + saat.minute
+        if dk < bas:
+            rapor['durum'] = 'saati gelmedi'
+            return rapor
+        if dk > bas + GUNLUK_GEC_KALMA_DK:
+            rapor['durum'] = 'bugünün saati geçti'
+            return rapor
+    olay = GUNLUK_ONEK + gun.isoformat()
+    an_s = an.strftime('%Y-%m-%d %H:%M:%S')
+    from . import bekleyen
+    with db.transaction(conn):
+        gonderilmis = {r['kullanici_adi'] for r in conn.execute('SELECT kullanici_adi FROM mesaj_bildirimleri WHERE olay=?', (olay,))}
+        alicilar = [(ad, yk) for ad, yk in _tercihli_alicilar(conn, a, 'gunluk') if ad not in gonderilmis]
+        if not alicilar:
+            rapor['durum'] = 'bugün zaten gönderildi' if gonderilmis else 'alıcı yok'
+            return rapor
+        ist_ = _istatistik(conn, an)
+        for ad, yk in alicilar:
+            o = _kisi_ozeti(yk, ist_)
+            if not o or not o['gun1']:
+                rapor['bos'] += 1  # 1 günden eski bekleyen yoksa satır yok
+                continue
+            metin = bekleyen.ozet_cumlesi(o['toplam'], o['eski'], o['en_eski_sn'])
+            rapor['bildirim'] += _tek_satir(conn, ad, GUNLUK_ONEK, olay, o['kayit_id'], o['proje'], metin, an_s)
+        if rapor['bildirim']:
+            rapor['durum'] = 'gönderildi'
+            db.denetim_yaz(conn, KIM, 'hatirlatma_uret', yeni={'gunluk': rapor['bildirim']}, hedef_turu='bildirim', hedef_id=olay)
+        else:
+            rapor['durum'] = 'bugün zaten gönderildi' if gonderilmis else '1 günden eski bekleyen yok'
+    return rapor
+
+
 def _gun_sonu_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
+    """2.5.0: alıcılar tercihi 'gun_sonu' olanlar (süperadmin/sahip varsayılan) + GUN_SONU_ALICILAR; her alıcı kendi kapsamını görür."""
     rapor = dict(saat=a['gun_sonu'].strftime('%H:%M') if a['gun_sonu'] else None, bildirim=0, bos=0, durum='')
     if a['gun_sonu'] is None and not zorla:
         rapor['durum'] = 'kapalı'
@@ -439,65 +579,39 @@ def _gun_sonu_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
     if not zorla and ist.time().replace(second=0, microsecond=0) < a['gun_sonu']:
         rapor['durum'] = 'saati gelmedi'
         return rapor
-    olay = 'gun-sonu:%s' % gun.isoformat()
+    olay = GUN_SONU_ONEK + gun.isoformat()
     an_s = an.strftime('%Y-%m-%d %H:%M:%S')
     with db.transaction(conn):
         gonderilmis = {r['kullanici_adi'] for r in conn.execute('SELECT kullanici_adi FROM mesaj_bildirimleri WHERE olay=?', (olay,))}
-        alicilar = [(ad, yk) for ad, yk in _alicilar(conn, a) if ad not in gonderilmis]
+        alicilar = [(ad, yk) for ad, yk in _tercihli_alicilar(conn, a, 'gun_sonu', a['gun_sonu_alicilar']) if ad not in gonderilmis]
         if not alicilar:
             rapor['durum'] = 'bugün zaten gönderildi' if gonderilmis else 'alıcı yok'
             return rapor
-        bekleyen = {r['proje']: r['n'] for r in conn.execute('SELECT proje,COUNT(*) n FROM kayitlar WHERE kt=0 AND silindi=0 GROUP BY proje')}
+        ist_ = _istatistik(conn, an)
         eklenen = {r['proje']: r['n'] for r in conn.execute(
             'SELECT proje,COUNT(*) n FROM kayitlar WHERE silindi=0 AND ' + EKLENME_SQL + ' >= ? AND ' + EKLENME_SQL + ' < ? GROUP BY proje',
             (bas_s, bit_s))}
         onaylanan = {r['proje']: r['n'] for r in conn.execute(
             "SELECT proje,COUNT(*) n FROM kayitlar WHERE kt=1 AND silindi=0 AND datetime(NULLIF(kt_zaman,'')) >= ? "
             "AND datetime(NULLIF(kt_zaman,'')) < ? GROUP BY proje", (bas_s, bit_s))}
-        uzun = {}
-        # 2.3.8: kayıt başına 2 saat bildirimi varsayılan kapalı; "N saatten uzun bekleyen" parçası o zaman bekleyen özeti
-        # aralığıyla (varsayılan 2) yazılır, gün sonu metni değişmesin. İkisi de kapalıysa parça yok.
-        uzun_saat = a['saat'] if a['saat'] > 0 else a.get('ozet_saat', 0)
-        if uzun_saat > 0:
-            sinir_s = (an - timedelta(hours=uzun_saat)).strftime('%Y-%m-%d %H:%M:%S')
-            uzun = {r['proje']: r['n'] for r in conn.execute(
-                'SELECT proje,COUNT(*) n FROM kayitlar WHERE kt=0 AND silindi=0 AND ' + BASLANGIC_SQL + ' <= ? GROUP BY proje', (sinir_s,))}
-        en_eski = {}
-
-        def en_eski_kayit(proje):
-            if proje not in en_eski:
-                en_eski[proje] = conn.execute(
-                    'SELECT id FROM kayitlar WHERE kt=0 AND silindi=0 AND proje=? ORDER BY ' + BASLANGIC_SQL + ' IS NULL,'
-                    + BASLANGIC_SQL + ',id LIMIT 1', (proje,)).fetchone()['id']
-            return en_eski[proje]
-
-        tum = set(bekleyen) | set(eklenen) | set(onaylanan)
+        tum = set(eklenen) | set(onaylanan)
+        ek = set(a['gun_sonu_alicilar'] or ())
         for ad, yk in alicilar:
-            gorur = [p for p in tum if yetki.izin(yk, p, 'oku')]
-            if a['gun_sonu_alicilar'] is None and not yk.get('admin'):
-                gorur = [p for p in gorur if yetki.izin(yk, p, 'kt')]  # 2.4.0: varsayılan alıcı yalnız onaylayabildiği projeleri görür
-            if a.get('gizle'):
-                # ONAYSIZ_GORUNUM=gizle: kt yetkisi olmayan projelerin onaysız kayıtları bu kişiye hiç gösterilmez;
-                # özet de yalnız onay yetkisi olan projeleri sayar (yoksa satır zilde görünmez, yazılmaz).
-                gorur = [p for p in gorur if yetki.izin(yk, p, 'kt')]
-            dagilim = sorted(((p, bekleyen[p]) for p in gorur if bekleyen.get(p)), key=lambda x: (-x[1], x[0]))
-            toplam = sum(n for _, n in dagilim)
-            if not toplam:
+            o = _kisi_ozeti(yk, ist_, tum, goren=ad in ek, gizle=a.get('gizle'))
+            if not o:
                 rapor['bos'] += 1  # bekleyen yoksa bildirim yok (bildirim satırı bir kayda bağlı olmak zorunda)
                 continue
-            # Rozet/bağlantı projesi: en kalabalık bekleyen proje (yönetici olmayan alıcıda önce onay yetkisi olduğu projeler);
-            # satırın kayıt numarası o projenin en eski bekleyen kaydıdır (mesaj_bildirimleri.kayit_id boş olamaz).
-            kt_li = [x for x in dagilim if yetki.izin(yk, x[0], 'kt')]
-            proje = (kt_li or dagilim)[0][0]
-            metin = gun_sonu_metni(gun, toplam, dagilim, sum(eklenen.get(p, 0) for p in gorur),
-                                   sum(onaylanan.get(p, 0) for p in gorur), sum(uzun.get(p, 0) for p in gorur), uzun_saat)
-            rapor['bildirim'] += _ekle(conn, ad, en_eski_kayit(proje), proje, olay, metin, en_cok=500, zaman=an_s)
+            kps = o['projeler']
+            metin = gun_sonu_metni(gun, o['toplam'], o['eski'], o['en_eski_sn'], sum(eklenen.get(p, 0) for p in kps),
+                                   sum(onaylanan.get(p, 0) for p in kps))
+            rapor['bildirim'] += _tek_satir(conn, ad, GUN_SONU_ONEK, olay, o['kayit_id'], o['proje'], metin, an_s)
         if rapor['bildirim']:
             rapor['durum'] = 'gönderildi'
             db.denetim_yaz(conn, KIM, 'hatirlatma_uret', yeni={'gun_sonu': rapor['bildirim']}, hedef_turu='bildirim', hedef_id=olay)
         else:
             rapor['durum'] = 'bugün zaten gönderildi' if gonderilmis else 'bekleyen kayıt yok'
     return rapor
+
 
 
 # =============================================================== 2.3.8 — Bekleyen özeti (İstanbul saati, dilim başına bir)
@@ -537,35 +651,18 @@ def ozet_dilimi(ist, pencere, saat, zorla=False):
     return dilim
 
 
-def bekleyen_ozet_metni(toplam, dagilim, en_eski_sn, yeni, saat, en_cok_proje=8):
-    parcalar = ['%s %d' % (p, n) for p, n in dagilim[:en_cok_proje]]
-    if len(dagilim) > en_cok_proje:
-        parcalar.append('diğer %d proje %d' % (len(dagilim) - en_cok_proje, sum(n for _, n in dagilim[en_cok_proje:])))
-    metin = 'Onay bekleyen %d kayıt var (%s)' % (toplam, ', '.join(parcalar))
-    if en_eski_sn is not None:
-        if en_eski_sn < 3600:
-            metin += '; en eskisi 1 saatten kısa süredir bekliyor'
-        else:
-            metin += '; en eskisi %s bekliyor' % _yas_metni(en_eski_sn)
-    metin += '.'
+def bekleyen_ozet_metni(toplam, eski, en_eski_sn, yeni, saat):
+    """2.5.0: 'Onayınızı bekleyen 24 kayıt var; 11 tanesi 3 günden eski (en eskisi 10 gün). Son 2 saatte 3 yeni kayıt geldi.'"""
+    from .bekleyen import ozet_cumlesi
+    metin = ozet_cumlesi(toplam, eski, en_eski_sn)
     if yeni:
         metin += ' Son %d saatte %d yeni kayıt geldi.' % (saat, yeni)
     return metin
 
 
-def _ozet_alicilari(conn, a):
-    """Onay (kt) yetkisi olan aktif kullanıcılar; yöneticiler (süperadmin) BEKLEYEN_OZET_YONETICI=1 iken (tüm projeler)."""
-    sonuc = []
-    for ad, yk in _kullanicilar(conn):
-        if yk.get('admin'):
-            if a['ozet_yonetici']:
-                sonuc.append((ad, yk))
-        elif any(yetki.izin(yk, p, 'kt') for p in yk.get('projeler', {})):
-            sonuc.append((ad, yk))
-    return sonuc
-
-
 def _bekleyen_ozet_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
+    """2.3.8 bekleyen özeti; 2.5.0'dan beri yalnız tercihi '2 saatte bir' olanlara gider ve kişide tek satır kalır
+    (yeni dilimin satırı yazılınca öncekiler silinir). Bekleyeni kalmayan alıcının eski özeti de silinir."""
     saat = a.get('ozet_saat', 0)
     pencere = a.get('ozet_pencere') or (8 * 60, 20 * 60)
     rapor = dict(aralik_saat=saat, pencere=pencere_metni(pencere), dilim=None, bildirim=0, bos=0, eskiyen=0, durum='')
@@ -587,45 +684,27 @@ def _bekleyen_ozet_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
     yeni_sinir = (an - timedelta(hours=saat)).strftime('%Y-%m-%d %H:%M:%S')
     with db.transaction(conn):
         gonderilmis = {r['kullanici_adi'] for r in conn.execute('SELECT kullanici_adi FROM mesaj_bildirimleri WHERE olay=?', (olay,))}
-        alicilar = [(ad, yk) for ad, yk in _ozet_alicilari(conn, a) if ad not in gonderilmis]
+        alicilar = [(ad, yk) for ad, yk in _tercihli_alicilar(conn, a, '2saat') if ad not in gonderilmis]
         if not alicilar:
             rapor['durum'] = 'bu dilim zaten gönderildi' if gonderilmis else 'alıcı yok'
             return rapor
-        bekleyen, en_eski = {}, {}
-        for r in conn.execute('SELECT id,proje,' + BASLANGIC_SQL + ' bas FROM kayitlar WHERE kt=0 AND silindi=0 ORDER BY '
-                              + BASLANGIC_SQL + ' IS NULL,' + BASLANGIC_SQL + ',id'):
-            bekleyen[r['proje']] = bekleyen.get(r['proje'], 0) + 1
-            en_eski.setdefault(r['proje'], (r['id'], r['bas']))
+        ist_ = _istatistik(conn, an)
         yeni = {r['proje']: r['n'] for r in conn.execute(
             'SELECT proje,COUNT(*) n FROM kayitlar WHERE silindi=0 AND ' + EKLENME_SQL + ' > ? AND ' + EKLENME_SQL + ' <= ? GROUP BY proje',
             (yeni_sinir, an_s))}
-
-        def eskileri_kapat(ad):
-            # Zilde yalnız son özet kalsın: kullanıcının bu dilimden önceki okunmamış özetleri okundu sayılır.
-            return conn.execute("UPDATE mesaj_bildirimleri SET okundu=1 WHERE kullanici_adi=? AND okundu=0 AND tur='hatirlatma' "
-                                'AND olay LIKE ? AND olay<>?', (ad, OZET_ONEK + '%', olay)).rowcount
-
         for ad, yk in alicilar:
-            # Kapsam: onay yetkisi olan projeler (yönetici: hepsi). Onay yetkisi olmayan projenin onaysız kaydı sayılmaz;
-            # ONAYSIZ_GORUNUM=gizle de bu kişiye yalnız bu projelerin onaysız kayıtlarını gösterdiği için ayrıca süzgeç gerekmez.
-            kapsam = [p for p in bekleyen if yetki.izin(yk, p, 'kt')]
-            dagilim = sorted(((p, bekleyen[p]) for p in kapsam), key=lambda x: (-x[1], x[0]))
-            toplam = sum(n for _, n in dagilim)
-            if not toplam:
+            o = _kisi_ozeti(yk, ist_)
+            if not o:
                 rapor['bos'] += 1
-                rapor['eskiyen'] += eskileri_kapat(ad)
+                rapor['eskiyen'] += conn.execute("DELETE FROM mesaj_bildirimleri WHERE kullanici_adi=? AND tur='hatirlatma' AND olay LIKE ?",
+                                                 (ad, OZET_ONEK + '%')).rowcount
                 continue
-            proje = dagilim[0][0]
-            kayit_id = en_eski[proje][0]  # satır bir kayda bağlı olmak zorunda: en kalabalık projenin en eski bekleyeni
-            baslar = [en_eski[p][1] for p in kapsam if en_eski[p][1]]
-            en_eski_sn = None
-            if baslar:
-                en_eski_sn = max(0, (an - datetime.strptime(min(baslar), '%Y-%m-%d %H:%M:%S')).total_seconds())
-            metin = bekleyen_ozet_metni(toplam, dagilim, en_eski_sn, sum(yeni.get(p, 0) for p in kapsam), saat)
-            eklendi = _ekle(conn, ad, kayit_id, proje, olay, metin, en_cok=500, zaman=an_s)
-            if eklendi:
+            onceki = conn.execute("SELECT COUNT(*) FROM mesaj_bildirimleri WHERE kullanici_adi=? AND tur='hatirlatma' AND olay LIKE ?",
+                                  (ad, OZET_ONEK + '%')).fetchone()[0]
+            metin = bekleyen_ozet_metni(o['toplam'], o['eski'], o['en_eski_sn'], sum(yeni.get(p, 0) for p in o['projeler']), saat)
+            if _tek_satir(conn, ad, OZET_ONEK, olay, o['kayit_id'], o['proje'], metin, an_s):
                 rapor['bildirim'] += 1
-                rapor['eskiyen'] += eskileri_kapat(ad)
+                rapor['eskiyen'] += onceki
         if rapor['bildirim']:
             rapor['durum'] = 'gönderildi'
             db.denetim_yaz(conn, KIM, 'hatirlatma_uret', yeni={'bekleyen_ozet': rapor['bildirim']}, hedef_turu='bildirim', hedef_id=olay)
@@ -637,12 +716,23 @@ def _bekleyen_ozet_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
 def rapor_metni(rapor):
     """CLI için kısa Türkçe özet (adım başına sayılar)."""
     s, g = rapor.get('saat') or {}, rapor.get('gun_sonu') or {}
-    satirlar = ['3 gün kuralı (%s): %d kayıt hatırlatması, %d proje özeti.' % (rapor.get('tarih'), rapor.get('hatirlatma', 0), rapor.get('ozet', 0))]
-    if s.get('durum') == 'kapalı':
-        satirlar.append('2 saat kuralı: kapalı (HATIRLATMA_SAAT=0).')
+    if rapor.get('durum') == 'kapalı':
+        satirlar = ['Kayıt başına hatırlatma: kapalı (HATIRLATMA_KAYIT_BAZLI=0; yerine kişi başına tek satır).']
     else:
-        satirlar.append('2 saat kuralı: eşiği geçen %d kayıt; %d yeni kayıt hatırlatması, %d toplu bildirim (%d kayıt kapsandı).' % (
-            s.get('aday', 0), s.get('hatirlatma', 0), s.get('ozet', 0), s.get('toplu_kapsanan', 0)))
+        satirlar = ['3 gün kuralı (%s): %d kayıt hatırlatması, %d proje özeti.' % (rapor.get('tarih'), rapor.get('hatirlatma', 0), rapor.get('ozet', 0))]
+        if s.get('durum') == 'kapalı':
+            satirlar.append('2 saat kuralı: kapalı (HATIRLATMA_SAAT=0).')
+        else:
+            satirlar.append('2 saat kuralı: eşiği geçen %d kayıt; %d yeni kayıt hatırlatması, %d toplu bildirim (%d kayıt kapsandı).' % (
+                s.get('aday', 0), s.get('hatirlatma', 0), s.get('ozet', 0), s.get('toplu_kapsanan', 0)))
+    gl = rapor.get('gunluk') or {}
+    durum = gl.get('durum') or ''
+    if durum == 'kapalı':
+        satirlar.append('Günlük hatırlatma: kapalı (HATIRLATMA_SAATI boş).')
+    elif durum == 'saati gelmedi':
+        satirlar.append('Günlük hatırlatma: henüz saati gelmedi (İstanbul saati %s, gönderim %s).' % (gl.get('istanbul_saati'), gl.get('saat')))
+    elif gl:
+        satirlar.append('Günlük hatırlatma (%s): %d alıcıya gönderildi; durum: %s.' % (gl.get('tarih'), gl.get('bildirim', 0), durum))
     durum = g.get('durum') or ''
     if durum == 'kapalı':
         satirlar.append('Gün sonu özeti: kapalı (GUN_SONU_SAAT boş).')
@@ -659,6 +749,6 @@ def rapor_metni(rapor):
         satirlar.append('Bekleyen özeti: pencere dışında (İstanbul saati %s, pencere %s, %d saatte bir). Hemen denemek için --bekleyen-ozet-zorla.' % (
             b.get('istanbul_saati'), b.get('pencere'), b.get('aralik_saat', 0)))
     elif b:
-        satirlar.append('Bekleyen özeti (%s): %d alıcıya gönderildi, %d önceki özet okundu sayıldı, %d alıcının bekleyeni yok; durum: %s.' % (
+        satirlar.append('Bekleyen özeti (%s): %d alıcıya gönderildi, %d önceki özet kaldırıldı, %d alıcının bekleyeni yok; durum: %s.' % (
             b.get('dilim'), b.get('bildirim', 0), b.get('eskiyen', 0), b.get('bos', 0), durum))
     return '\n'.join(satirlar)

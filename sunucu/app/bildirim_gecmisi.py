@@ -6,7 +6,8 @@ from . import db
 # Tek kayda değil bir listeye bağlanan hatırlatmalar (arayüz "Kayıt #" yerine "Bekleyenleri aç" gösterir).
 # 2.3.3: 2 saat toplu bildirimi ve gün sonu özeti eklendi. 2.3.8: bekleyen özeti (2 saatte bir).
 # 2.4.0: 'sistem:' — Sistem durumu uyarısı (kayda değil ana sayfadaki karta bağlanır; tür 'sistem').
-OZET_ONEKLERI = ('hatirlatma-ozet:', 'hatirlatma-saat-ozet:', 'gun-sonu:', 'bekleyen-ozet:', 'sistem:')
+# 2.5.0 (D): 'gunluk:' — günlük tek satır (kişi başına; ayrıntı app/bekleyen.py).
+OZET_ONEKLERI = ('hatirlatma-ozet:', 'hatirlatma-saat-ozet:', 'gun-sonu:', 'bekleyen-ozet:', 'sistem:', 'gunluk:')
 
 
 def _base(username, allowed, gizli=None, sistem=True):

@@ -72,6 +72,11 @@ def settings():
         'BEKLEYEN_OZET_SAAT': _tam_sayi('BEKLEYEN_OZET_SAAT', 2, en_az=-1),
         'BEKLEYEN_OZET_PENCERE': os.getenv('BEKLEYEN_OZET_PENCERE', '08:00-20:00'),
         'BEKLEYEN_OZET_YONETICI': os.getenv('BEKLEYEN_OZET_YONETICI', '1'),
+        # 2.5.0 (D) — Bekleyen onaylar: kayıt başına eski hatırlatmalar (0 = kapalı, varsayılan), günlük tek satırın saati
+        # (İstanbul, SS:DD; boş/0 = kapalı) ve proje adminlerinin varsayılan tercihi (gunluk | 2saat | gun_sonu | hic).
+        'HATIRLATMA_KAYIT_BAZLI': os.getenv('HATIRLATMA_KAYIT_BAZLI', '0'),
+        'HATIRLATMA_SAATI': os.getenv('HATIRLATMA_SAATI', '09:30'),
+        'HATIRLATMA_VARSAYILAN': os.getenv('HATIRLATMA_VARSAYILAN', 'gunluk'),
         # 2.3.6 — Panelden eklenen kanıtların kategorisi (varsayılan SMS). Katalogda yoksa açılışta oluşturulur
         # (etkin, tüm etkin projelere bağlı). Asıl okuma katalog.panel_kategori_etiketi() içindedir; burası bilgi amaçlıdır.
         'PANEL_EKLEME_KATEGORI': (os.getenv('PANEL_EKLEME_KATEGORI', '') or '').strip() or 'SMS',

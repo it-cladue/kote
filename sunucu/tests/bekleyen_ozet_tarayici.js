@@ -1,6 +1,7 @@
 /* 2.3.8: "Bekleyen özeti" için uçtan uca tarayıcı senaryosu (tests/test_bekleyen_ozet_238.py çalıştırır; Node + Playwright yoksa atlanır).
-   Beklenen: yeni özet kart + ses + zil olarak gelir ama hatırlatma penceresini kendiliğinden AÇMAZ; zilden açılan pencerede
-   "Bekleyen özeti" etiketi ve "Bekleyenleri aç" düğmesiyle listelenir; yeni özet gelince öncekinin kartı kalkar.
+   2.5.0 (D) yeniden yazıldı: hatırlatma penceresi ve "Hatırlatmalar (N)" düğmesi yok. Yeni özet kart + ses olarak gelir; zilde
+   yalnız TEK sabit satır ("Onayınızı bekleyen N kayıt var…") durur, özet satırları listede ayrıca görünmez; yeni özet öncekinin
+   yerine geçer (eski satır silinir, kartı kalkar); eski tür kayıt hatırlatması da pencere açmaz.
    Ortam: PANEL_URL (waitress), YARDIMCI_URL (testin veritabanı yardımcısı). */
 'use strict';
 const { chromium } = require('playwright');
@@ -52,49 +53,43 @@ async function popupAcik(page) { return page.evaluate(() => { const h = document
     const oz1 = await islem('ozet');
     const kart1 = page.locator('.bp-kart.hatirlatma[data-bp-key="mesaj:' + oz1.id + '"]');
     await kart1.waitFor({ timeout: 3000 });
-    dogrula((await kart1.innerText()).includes('Onay bekleyen 1 kayıt var'), 'kart metni: ' + await kart1.innerText());
+    dogrula((await kart1.innerText()).includes('Onayınızı bekleyen 1 kayıt var'), 'kart metni: ' + await kart1.innerText());
     await bekle(1500);
     dogrula(!(await popupAcik(page)), 'bekleyen özeti hatırlatma penceresini kendiliğinden açmamalı');
     dogrula((await tonlar(page)) - once === 3, 'bekleyen özeti hatırlatma sesi (üç ton) çalmalı');
     dogrula(await kart1.isVisible(), 'hatırlatma kartı kalıcı olmalı');
 
-    adim('zil listesi ve zilden açılan pencere');
+    adim('zil: tek sabit satır, pencere düğmesi yok');
+    dogrula(!(await page.$('#hatirlatma-popup')) && !(await page.$('#bildirim-hp-ac')), 'hatırlatma penceresi ve düğmesi olmamalı');
     await page.click('#zil');
+    await page.waitForSelector('#bildirim-bekleyen:not(.gizli)', { timeout: 3000 });
+    const sabit = await page.locator('#bildirim-bekleyen').innerText();
+    dogrula(/^Onayınızı bekleyen \d+ kayıt var/.test(sabit.trim()), 'sabit satır: ' + sabit);
+    dogrula((await page.locator('#bildirim-bekleyen').getAttribute('href')) === '/bekleyen?bant=en_eski', 'sabit satır Bekleyen onaylar sayfasına gitmeli');
     const zil = await page.locator('#bildirim-liste').innerText();
-    dogrula(zil.includes('Onay bekleyen 1 kayıt var') && zil.includes('Bekleyenleri aç'), 'zil listesi: ' + zil);
-    const hpDugme = page.locator('#bildirim-hp-ac');
-    dogrula(await hpDugme.isVisible() && (await hpDugme.innerText()).includes('Hatırlatmalar (1)'), 'zil başlığında Hatırlatmalar (1)');
-    await hpDugme.click();
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 2500 });
-    const hp = await page.locator('#hp-liste').innerText();
-    dogrula(hp.includes('Bekleyen özeti') && hp.includes('Bekleyenleri aç') && !hp.includes('Proje özeti') && !hp.includes('Kayıt #'), 'pencere satırı: ' + hp);
-    dogrula((await page.locator('#hp-liste [data-hp-ac="mesaj:' + oz1.id + '"]').getAttribute('href')) === '/kayitlar?durum=bekleyen', 'derin bağlantı bekleyen listesi olmalı');
+    dogrula(!zil.includes('Onayınızı bekleyen'), 'özet satırı listede ayrıca görünmemeli: ' + zil);
+    dogrula((await page.locator('#zil-sayi').innerText()).trim() === '1', 'rozet hatırlatmayı tek satır saymalı');
     await page.keyboard.press('Escape');
-    dogrula(!(await popupAcik(page)), 'Esc pencereyi kapatmalı');
 
-    adim('sayfa yüklenince (gösterildi kaydı yokken de) özet pencereyi açmaz');
-    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.indexOf('kp.hpGosterildi.') === 0 || k.indexOf('kanit-hatirlatma-sonra:') === 0).forEach((k) => localStorage.removeItem(k)));
+    adim('sayfa yüklenince pencere açılmaz');
     await page.reload(); await bekle(1500);
-    dogrula(!(await popupAcik(page)), 'yalnız bekleyen özeti varken ilk yüklemede pencere açılmamalı');
+    dogrula(!(await popupAcik(page)), 'ilk yüklemede pencere açılmamalı');
     await page.mouse.click(4, 400);
 
     adim('yeni özet öncekinin yerini alır');
     const oz2 = await islem('ozet');
     await page.locator('.bp-kart.hatirlatma[data-bp-key="mesaj:' + oz2.id + '"]').waitFor({ timeout: 3000 });
-    dogrula((await islem('okundu', { id: oz1.id })).okundu === 1, 'önceki özet okundu sayılmalı');
+    dogrula((await islem('var', { id: oz1.id })).var === false, 'önceki özet satırı silinmeli');
     await bekle(1200);
     dogrula((await page.locator('.bp-kart[data-bp-key="mesaj:' + oz1.id + '"]:not(.cikiyor)').count()) === 0, 'önceki özetin kartı kalkmalı');
-    dogrula(!(await popupAcik(page)), 'ikinci özet de pencereyi açmamalı');
-    await page.click('#zil');
-    dogrula((await page.locator('#bildirim-hp-ac').innerText()).includes('Hatırlatmalar (1)'), 'zilde yalnız son özet kalmalı');
-    await page.keyboard.press('Escape');
 
-    adim('kayıt hatırlatması pencereyi açar; özet de listede');
+    adim('eski tür kayıt hatırlatması da pencere açmaz');
     const hat = await islem('hatirlatma');
-    await page.waitForSelector('#hatirlatma-popup:not(.gizli)', { timeout: 3000 });
-    const hp2 = await page.locator('#hp-liste').innerText();
-    dogrula(hp2.includes('Kayıt #' + hat.kayit_id) && hp2.includes('Bekleyen özeti'), 'pencere iki satırı listelemeli: ' + hp2);
-    dogrula((await page.locator('#hp-liste li').count()) === 2, 'pencerede 2 satır');
+    await page.locator('.bp-kart.hatirlatma[data-bp-key="mesaj:' + hat.id + '"]').waitFor({ timeout: 3000 });
+    await bekle(800);
+    dogrula(!(await popupAcik(page)), 'kayıt hatırlatması pencere açmamalı');
+    await page.click('#zil');
+    dogrula((await page.locator('#zil-sayi').innerText()).trim() === '1', 'iki hatırlatma satırı da rozette tek sayılmalı');
     await page.keyboard.press('Escape');
 
     dogrula(hatalar.length === 0, 'sayfa hataları: ' + hatalar.join(' | '));

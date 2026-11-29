@@ -296,7 +296,8 @@ def test_yetki_kapsami_ve_gizle_kurali(web):
     assert [r[0].value for r in wb['Özet'].iter_rows(min_row=2)][-1] == 'Toplam' and wb['Özet'].cell(wb['Özet'].max_row, 2).value == 3
     # Ana sayfa kartı da aynı kapsamı kullanır.
     kart = c.get('/?donem=hepsi').get_data(as_text=True).split('id="personel-ozet"', 1)[1].split('<div class="ana-alt-izgara">', 1)[0]
-    assert '<b>3</b> kanıt' in kart and '<b>0</b> bekleyen' in kart
+    assert '<b>3</b> kanıt' in kart and 'po-cip bekleyen' not in kart  # 2.5.0 (D): ana sayfada bekleyen sayısı yalnız "Bekleyen onaylar" kartında
+    assert '<b>0</b> bekleyen' in c.get('/rapor/personel?donem=hepsi').get_data(as_text=True)
     # kt yetkili OF kullanıcısı: yalnız OF, bekleyenler görünür (kural kt'si olmayan projelere uygulanır).
     c2 = panel.app.test_client(); login(c2, 'ktci')
     html = c2.get('/rapor/personel?donem=hepsi').get_data(as_text=True)
