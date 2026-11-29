@@ -1053,6 +1053,19 @@ def bekleme_bilgisi(d,an=None):
 def kayit_izin(r,eylem):
     return yetki.izin(g.yk,r['proje'],eylem)
 
+def kilit_olur(proje):
+    """2.5.1 (G): kayıt penceresini açınca inceleme kilidi alınır mı? Projede onay, düzenleme ya da silme hakkı olan
+    (süperadmin / sahip her projede) evet; yalnız görüntüleme ('oku') hakkı olan hayır."""
+    return bool(g.yk.get('admin')) or any(yetki.izin(g.yk,proje,e) for e in ('kt','duzenle','sil'))
+
+def _kilit_rozetleri(c,records):
+    """2.5.1 (G): liste satırlarına kilit_kim (başkasının taze kilidi; yoksa None). Tek sorgu."""
+    from . import kilit
+    try: kimler=kilit.tazeler(c,[d.get('id') for d in records],haric=g.k['kullanici_adi'] if g.get('k') else None)
+    except Exception: kimler={}
+    for d in records: d['kilit_kim']=kimler.get(d.get('id'))
+    return records
+
 def _metin(value):
     """Her satir degerini JSON'a guvenle tasir (bytes/None/sayi)."""
     if isinstance(value,bytes):
@@ -1165,6 +1178,7 @@ def kayitlar():
         n=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]
         if n: bekleyen_disi=dict(adet=n,url=url_degistir(proje=list(fb['bekleyen_disi']),durum='bekleyen',s='',ac='',sirala=''),projeler=fb['bekleyen_disi'])
     records=[kayit_sozluk(r) for r in rows]
+    _kilit_rozetleri(c,records)  # 2.5.1 (G): "🔒 <ad> inceliyor" rozeti
     toplu_kt=any(yetki.izin(g.yk,p,'kt') for p in (f.get('proje_etkin') or allowed))
     view=args.get('gorunum','tablo')
     if view not in ('tablo','kart','galeri'): view='tablo'
@@ -1222,6 +1236,10 @@ def kayit_json(kid):
         try:  # 2.5.0 (B): düzeltme talepleri (açma izni, kaydın talepleri, form seçenekleri)
             from . import talep_web; d.update(talep_web.modal_bilgisi(baglanti(),r))
         except Exception: d.setdefault('talepler',[]); d['talep_olur']=False
+        try:  # 2.5.1 (G): inceleme kilidi (kim inceliyor; bu kişi kilit alır mı; kaldırabilir mi)
+            from . import kilit; d['kilit']=kilit.durum(baglanti(),kid,g.k['kullanici_adi'])
+            d['kilit_olur']=kilit_olur(r['proje']); d['kilit_kaldirabilir']=bool(g.yk.get('admin'))
+        except Exception: d['kilit']=None; d['kilit_olur']=False; d['kilit_kaldirabilir']=False
         try: d['gecmis']=[log_row(x) for x in baglanti().execute('SELECT zaman,kullanici,islem,eski,yeni,aciklama FROM denetim WHERE anahtar=? ORDER BY id DESC LIMIT 30',(r['anahtar'],))] if r['anahtar'] else []
         except Exception: d['gecmis']=[]
         return jsonify(d)
@@ -1278,7 +1296,10 @@ def kayit_kt(kid):
         r=_kayit_al(kid,'kt'); version_check(r)
         if r['silindi']: _json_hata(400,'Silinen kayıt onaylanamaz; önce geri alın.')
         v=1 if request.form.get('deger','1')=='1' else 0
-        _kt_uygula(c,r,v); db.degisti(c)
+        from . import kayit_islem
+        try:_kt_uygula(c,r,v)
+        except kayit_islem.IslemHatasi as hata:_islem_hatasi(hata)  # 2.5.1 (G): başkası inceliyor (409)
+        db.degisti(c)
     return jsonify(ok=True,kt=v,damga=_degisiklik_damgasi())
 
 @app.route('/kayitlar/toplu-kt',methods=['POST'])
@@ -1302,7 +1323,8 @@ def kayitlar_toplu_kt():
         if isinstance(ham_surum,dict): surumler={int(k):int(x) for k,x in ham_surum.items()}
         elif isinstance(ham_surum,list): surumler={int(x.split(':')[0]):int(x.split(':')[1]) for x in ham_surum if str(x).strip()}
     except (TypeError,ValueError,IndexError,AttributeError): _json_hata(400,'Geçersiz sürüm listesi.')
-    c=baglanti(); result=dict(ok=True,kt=v,degisen=0,atlanan=0,yetkisiz=0,silinen=0,bulunamadi=0,zaten=0,degismis=0,ids=[])
+    c=baglanti(); result=dict(ok=True,kt=v,degisen=0,atlanan=0,yetkisiz=0,silinen=0,bulunamadi=0,zaten=0,degismis=0,kilitli=0,kilitli_adlar=[],kilitli_ids=[],ids=[])
+    from . import kilit
     with db.transaction(c):
         for kid in ids:
             r=c.execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
@@ -1311,15 +1333,21 @@ def kayitlar_toplu_kt():
             if r['silindi']: result['silinen']+=1; continue
             if kid in surumler and surumler[kid]!=r['surum']: result['degismis']+=1; continue
             if (1 if r['kt'] else 0)==v: result['zaten']+=1; continue
+            sahip=kilit.baskasinin(c,kid,g.k['kullanici_adi'])  # 2.5.1 (G): başkasının incelediği kayıt atlanır
+            if sahip:
+                result['kilitli']+=1; result['kilitli_ids'].append(kid); ad=sahip['ad'] or sahip['kullanici_adi']
+                if ad not in result['kilitli_adlar']: result['kilitli_adlar'].append(ad)
+                continue
             _kt_uygula(c,r,v); result['degisen']+=1; result['ids'].append(kid)
         if result['degisen']: db.degisti(c)
-    result['atlanan']=result['yetkisiz']+result['silinen']+result['bulunamadi']+result['zaten']+result['degismis']
+    result['atlanan']=result['yetkisiz']+result['silinen']+result['bulunamadi']+result['zaten']+result['degismis']+result['kilitli']
     parts=[('%d kayıt onaylandı' if v else '%d kaydın onayı kaldırıldı') % result['degisen']]
     if result['zaten']: parts.append('%d kayıt zaten bu durumdaydı' % result['zaten'])
     if result['silinen']: parts.append('%d silinmiş kayıt atlandı' % result['silinen'])
     if result['yetkisiz']: parts.append('%d kayıt için yetki yok' % result['yetkisiz'])
     if result['bulunamadi']: parts.append('%d kayıt bulunamadı' % result['bulunamadi'])
     if result['degismis']: parts.append('%d kayıt bu arada başka biri tarafından değiştirildi, atlandı' % result['degismis'])
+    if result['kilitli']: parts.append('%d kayıt başkası incelediği için atlandı (%s)' % (result['kilitli'],', '.join(result['kilitli_adlar'])))
     result['mesaj']='; '.join(parts)+'.'
     result['damga']=_degisiklik_damgasi()
     return jsonify(result)
@@ -1359,6 +1387,9 @@ def kayit_gyazo(kid):
     key='web:'+str(kid)+':'+fingerprint.hexdigest()
     with db.transaction(c):
         current=_kayit_al(kid,'kt');version_check(current)
+        from . import kilit
+        sahip=kilit.baskasinin(c,kid,g.k['kullanici_adi'])  # 2.5.1 (G): görsel değişikliği de inceleme kilidine uyar
+        if sahip:_json_hata(409,kilit.mesaj(sahip),kilit=dict(var=True,bende=False,kullanici_adi=sahip['kullanici_adi'],ad=sahip['ad'] or sahip['kullanici_adi']))
         last=c.execute('SELECT * FROM donusum_isleri WHERE record_id=? ORDER BY id DESC LIMIT 1',(kid,)).fetchone()
         if last:
             son=_gyazo_result(last,current)
@@ -1609,7 +1640,9 @@ def _delete_state(kid,value):
         r=_kayit_al(kid,'sil'); version_check(r)
         # 2.5.0: gövde app/kayit_islem.silme_durumu (bildirim kapatma, Telegram silme notu ve denetim aynı).
         from . import kayit_islem
-        if not kayit_islem.silme_durumu(c,r,value,g.k['kullanici_adi'],ip(),request.form.get('sebep') or ''): return jsonify(ok=True,degisiklik=False)
+        try:degisti=kayit_islem.silme_durumu(c,r,value,g.k['kullanici_adi'],ip(),request.form.get('sebep') or '')
+        except kayit_islem.IslemHatasi as hata:_islem_hatasi(hata)  # 2.5.1 (G): başkası inceliyor (409)
+        if not degisti: return jsonify(ok=True,degisiklik=False)
         db.degisti(c)
     return jsonify(ok=True,degisiklik=True,damga=_degisiklik_damgasi())
 
@@ -2258,6 +2291,10 @@ def arsiv():
                 a=c.execute('SELECT * FROM arsiv_dosyalar WHERE id=?',(aid,)).fetchone(); r=c.execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
                 if not r: flash('Kayıt bulunamadı: #%d numaralı kayıt yok. Kayıt numarasını Kayıtlar sayfasından kontrol edin.' % kid,'hata'); return redirect(url_for('arsiv'))
                 if not kayit_izin(r,'duzenle'): flash('#%d numaralı kayıt %s projesinde; bu projede düzenleme yetkiniz yok.' % (kid,r['proje']),'hata'); return redirect(url_for('arsiv'))
+                # 2.5.1 (G): başkası kaydı şu an inceliyorsa görsel bağı değiştirilmez (kilit kalkınca yeniden deneyin)
+                from . import kilit as _kilit
+                kl=_kilit.baskasinin(c,kid,g.k['kullanici_adi'])
+                if kl: flash('#%d: %s' % (kid,_kilit.mesaj(kl)),'hata'); return redirect(url_for('arsiv'))
                 if not a: flash('Arşiv dosyası bulunamadı; arşivi yeniden tarayın.','hata'); return redirect(url_for('arsiv'))
                 path=Path(a['yol']).resolve(); root=Path(AYAR['ARSIV_KLASOR']).resolve()
                 if not path.is_relative_to(root) or not path.is_file(): flash('Arşiv dosyası diskte yok ya da arşiv klasörünün dışında; arşivi yeniden tarayın.','hata'); return redirect(url_for('arsiv'))
@@ -2981,6 +3018,10 @@ _veri_aktarimi.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.pa
 # 2.5.0 (D): Bekleyen onaylar (/bekleyen), zil satırı ve hatırlatma tercihi; ayrıntı app/bekleyen.py
 from . import bekleyen as _bekleyen_modulu
 _bekleyen_modulu.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
+
+# 2.5.1 (G): inceleme kilidi (/kayit/<id>/kilit, -birak, -kaldir); ayrıntı app/kilit.py
+from . import kilit as _kilit_modulu
+_kilit_modulu.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
 
 if __name__=='__main__':
     calistir()

@@ -5,6 +5,8 @@
     <div class="modal-kontrol"><span id="m-konum" class="kucukyazi" title="Bu sayfadaki sırası"></span><span class="klavye-ipucu kucukyazi" id="m-kisayol-ipucu" aria-hidden="true">← → gez · O onayla ve sonraki · U geri al · S soru · D düzenle · Del sil · ? kısayollar · Esc kapat</span><button class="modal-onceki" type="button" aria-label="Önceki kayıt (sol ok)" title="Önceki kayıt (←)">‹</button><button class="modal-sonraki" type="button" aria-label="Sonraki kayıt (sağ ok)" title="Sonraki kayıt (→)">›</button><button class="modal-kapat" type="button" aria-label="Ayrıntıyı kapat (Esc)">Kapat</button></div>
   </header>
   <div id="m-kisayollar" class="kisayol-panel gizli" role="note" aria-label="Klavye kısayolları"><b>Klavye kısayolları</b> (yazı alanındayken çalışmaz): <kbd>O</kbd> onayla ve sonraki bekleyene geç · <kbd>U</kbd> son onayı geri al (5 sn içinde) · <kbd>S</kbd> soru sor · <kbd>D</kbd> düzenle · <kbd>Delete</kbd> sil · <kbd>←</kbd> <kbd>→</kbd> önceki / sonraki · <kbd>?</kbd> bu yardımı aç/kapat · <kbd>Esc</kbd> kapat</div>
+  {# 2.5.1 (G): inceleme kilidi şeridi — kaydı başkası inceliyorsa düğmeler kapalıdır (panel.js kilit bölümü). #}
+  <div id="m-kilit" class="kilit-serit gizli" role="status" aria-live="polite"><span class="kilit-ikon" aria-hidden="true">🔒</span><span id="m-kilit-metin"></span><button type="button" class="btn kucuk gizli" id="m-kilit-kaldir">Kilidi kaldır</button></div>
   <div id="m-onay-yok" class="onay-yok-serit gizli" role="alert">Bu kaydın proje admini onayı yok; raporlamaya alınamaz.</div>
   <div class="modal-govde">
     <div class="modal-gorsel">

@@ -441,3 +441,24 @@ body.lightbox-acik { overflow: hidden; }
   .kayit-sayfa .sekme { flex: 0 0 auto; white-space: nowrap; }
   .kayit-sayfa .hizli-onizleme { display: none; }
 }
+
+/* ---------- 2.5.1 (G): inceleme kilidi ---------- */
+.kayit-sayfa .kilit-serit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--sari-yumusak); color: #7a3e06; border-bottom: 1px solid #f0c674; padding: 10px 16px; font-weight: 650; font-size: 14px; line-height: 1.4; }
+.kayit-sayfa .kilit-serit.gizli { display: none; }
+.kayit-sayfa .kilit-serit.serbest { background: var(--yesil-yumusak); color: #14532d; border-bottom-color: #86d6a4; }
+.kayit-sayfa .kilit-serit #m-kilit-metin { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.kayit-sayfa .kilit-serit .btn { flex: 0 0 auto; }
+.kayit-sayfa .kilit-serit.vurgu { animation: kilit-vurgu .6s ease-in-out 2; }
+@keyframes kilit-vurgu { 50% { filter: brightness(.92); box-shadow: inset 0 0 0 2px #d97706; } }
+[data-theme="dark"] .kayit-sayfa .kilit-serit { background: #3a2d12; color: #f5d38a; border-bottom-color: #8a6416; }
+[data-theme="dark"] .kayit-sayfa .kilit-serit.serbest { background: #14301f; color: #9be8b8; border-bottom-color: #2f6b45; }
+.kayit-sayfa .modal-butonlar button.kilitli, .talep-modal-dugme.kilitli { cursor: not-allowed; }
+.kilit-rozet { display: inline-block; background: var(--sari-yumusak); color: #7a3e06; border: 1px solid #f0c674; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 650; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+[data-theme="dark"] .kilit-rozet { background: #3a2d12; color: #f5d38a; border-color: #8a6416; }
+/* Telefonda (tablo kart düzeni) kilit rozeti durum hücresinde satır kaydırır: tek satırlık genişliği "auto" proje sütununu
+   büyütüp kategori ve "Ekleyen" sütunlarını sıfıra ezmesin (2.5.1-G düzeltmesi). Izgara, hücrenin genişliğini max-width ile
+   sınırlı sayar; böylece kilitli satır da diğer satırlarla aynı sütun genişliklerini alır. */
+@media (max-width: 620px) {
+  .kayit-sayfa .kayit-tablo tbody tr.kayit td.k-durum:has(.kilit-rozet) { max-width: 152px; min-width: 0; }
+  .kayit-sayfa .kayit-tablo td.k-durum .kilit-rozet { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; min-width: 0; max-width: 100%; border-radius: 8px; }
+}

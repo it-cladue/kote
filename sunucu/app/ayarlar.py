@@ -86,6 +86,13 @@ KAYIT = [
     Ayar('PANEL_EKLEME_KATEGORI', 'Görünürlük', 'Panelden eklenen kanıtların kategorisi',
          'Katalogda yoksa ilk kullanımda oluşturulur (etkin, tüm etkin projelere bağlı).', 'metin', 'SMS', en_cok=120,
          okuyan='Kanıt ekle sayfası'),
+    # 2.5.1 (G): inceleme kilidi — kaydı biri incelerken başkası değiştiremez (app/kilit.py)
+    Ayar('KILIT_NABIZ_SN', 'Görünürlük', 'İnceleme kilidi: nabız gelmezse kaç saniyede düşsün',
+         'Kayıt penceresi açıkken tarayıcı 30 sn\'de bir kilidi tazeler. Bu kadar saniye tazelenmeyen kilit yok sayılır.', 'tam', '90', 30, 3600,
+         okuyan='Kayıt penceresi (her istek)'),
+    Ayar('INCELEME_KILIT_DK', 'Görünürlük', 'İnceleme kilidi: kaç dakika hareketsizlikte bırakılsın',
+         'Pencerede bu kadar dakika fare / klavye hareketi olmazsa kilit tazelenmez; yaklaşık 90 sn sonra başkası işlem yapabilir.',
+         'tam', '10', 1, 240, okuyan='Kayıt penceresi (her açılış)'),
     # ---------------------------------------------------------------- API
     Ayar('API_ACIK', 'API', 'API (/api/v1) açık', 'Kapalıyken bütün /api/v1 adresleri 404 döner; anahtarlar silinmez, açınca yeniden çalışır.', 'evet', '1',
          secenekler=_EVET, okuyan='API (her istek)'),
@@ -336,7 +343,7 @@ def _env_kaynak(ad):
 
 # Okuyucuların .env değerine gerçekte ne yaptığı (settings.py + hatirlatma.ayarlar + api + katalog + gorsel ile aynı kurallar).
 # Ayarlar sayfası "Şu an geçerli değer" sütununu buna göre gösterir; panelden kaydetme ise dogrula() ile katıdır.
-_UST_KIRPAN = {'HATIRLATMA_KONTROL_DK', 'HATIRLATMA_SAAT', 'BEKLEYEN_OZET_SAAT'}  # üst sınırı aşan değer sınıra indirilir
+_UST_KIRPAN = {'HATIRLATMA_KONTROL_DK', 'HATIRLATMA_SAAT', 'BEKLEYEN_OZET_SAAT', 'KILIT_NABIZ_SN', 'INCELEME_KILIT_DK'}  # üst sınırı aşan değer sınıra indirilir
 _EVET_BEYAZ = {'API_ACIK': ('1', 'true', 'evet', 'acik', 'açık', 'on', 'yes'),
                'GYAZO_PROXY': ('1', 'true', 'evet'), 'DIS_GORSEL_PROXY': ('1', 'true', 'evet')}
 

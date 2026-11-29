@@ -82,6 +82,10 @@ async function rozet(page) {
     await lid.page.waitForFunction(() => { const d = document.getElementById('m-talepler-kutu'); return d && d.open && /açık/.test(d.textContent) && /Projeyi değiştir/.test(d.textContent); });
     await ekran(lid.page, 'kayit-penceresi-talep-1366');
     dogrula(!(await lid.page.isVisible('#m-tasi-dugme')), 'proje admini "Projeye taşı" düğmesini görmemeli');
+    // 2.5.1 (G): pencere açıkken kayıt proje admininde kilitlidir (inceleme kilidi); süperadmin uygulamadan önce pencere kapanır.
+    await lid.page.click('#modal .modal-kapat');
+    await lid.page.waitForFunction(async (k) => { const r = await fetch('/kayit/' + k + '/kilit', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const d = await r.json(); return d.kilit && !d.kilit.var; }, K1, { timeout: 10000, polling: 200 });
 
     adim('rozet-canli-guncellenir');
     await yon.page.waitForFunction(() => { const a = document.querySelector('[data-talep-rozet]'); return a && !a.classList.contains('gizli') && a.querySelector('[data-talep-sayi]').textContent === '1'; }, null, { timeout: 15000 });

@@ -13,7 +13,8 @@
 {% if sonuc %}
 <section class="kart kt-sonuc" id="kt-sonuc" aria-labelledby="kt-sonuc-baslik">
   <div class="kart-baslik"><div><p class="ust-etiket">Sonuç</p><h2 id="kt-sonuc-baslik">{% if sonuc.uygulanan %}{{ sonuc.uygulanan }} kayıt güncellendi{% else %}Hiçbir kayıt değişmedi{% endif %}</h2>
-  <p class="kucukyazi" style="margin:0">{% if sonuc.uygulanan %}Her değişen değer için İşlem Geçmişi'ne bir "Kategori birleştirme" satırı yazıldı. Silinmiş kayıtlardan {{ sonuc.toplam_silinen }} tanesi de aynı ada çekildi (geri alınırlarsa tutarlı kalsınlar).{% else %}Seçilen değerler zaten hedef yazımındaydı; tekrar uygulamak bir şey değiştirmez.{% endif %}</p></div></div>
+  <p class="kucukyazi" style="margin:0">{% if sonuc.uygulanan %}Her değişen değer için İşlem Geçmişi'ne bir "Kategori birleştirme" satırı yazıldı. Silinmiş kayıtlardan {{ sonuc.toplam_silinen }} tanesi de aynı ada çekildi (geri alınırlarsa tutarlı kalsınlar).{% elif not sonuc.atlanan %}Seçilen değerler zaten hedef yazımındaydı; tekrar uygulamak bir şey değiştirmez.{% endif %}</p>
+  {% if sonuc.atlanan %}<p class="bilgi uyari" role="status" id="kt-atlanan" style="margin:8px 0 0">🔒 {{ sonuc.atlanan_mesaj }}</p>{% endif %}</div></div>
   {% if sonuc.uygulanan %}<div class="tablo-sarici" tabindex="0" role="region" aria-label="Uygulanan değişiklikler"><table class="tablo"><thead><tr><th>Eski değer</th><th>Yeni değer</th><th>Değişen</th><th>Silinmiş</th></tr></thead><tbody>
   {% for k in sonuc.kalemler if k.degisecek %}<tr><td><b>{{ k.gorunen }}</b></td><td>{{ k.hedef_gorunen }}</td><td>{{ k.degisecek }}</td><td>{{ k.degisecek_silinen }}</td></tr>{% endfor %}
   </tbody></table></div>{% endif %}

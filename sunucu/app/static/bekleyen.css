@@ -87,3 +87,7 @@
   .bekleyen-sayfa .bo-gorsel .mini-kutu, .bekleyen-sayfa .bo-gorsel .mini-kutu .mini { width: 64px; height: 48px; }
 }
 @media print { .bo-suzgec, .bo-onay-cubugu, .bo-toplu, .bo-eylem { display: none !important; } }
+/* 2.5.1 (G): "🔒 <ad> inceliyor" rozeti kendi satırında (telefonda kesilmesin) */
+.bo-bilgi > span.bo-kilit { white-space: normal; overflow: visible; margin-top: 3px; }
+/* Kilitli satırın Onayla düğmesi soluk görünür (tıklanırsa sunucu yine denetler; kilit kalktıysa onaylar, yoksa iletisini gösterir) */
+.bekleyen-sayfa .bo-onayla.kilitli { opacity: .55; filter: grayscale(.5); }

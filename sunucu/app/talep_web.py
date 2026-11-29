@@ -37,9 +37,9 @@ def _kim():
     return g.k['kullanici_adi']
 
 
-def _hata_yaniti(kod, mesaj, hedef=None):
+def _hata_yaniti(kod, mesaj, hedef=None, **ek):
     if P._json_bekleniyor():
-        return jsonify(ok=False, hata=mesaj, kod=kod), kod
+        return jsonify(ok=False, hata=mesaj, kod=kod, **ek), kod
     flash(mesaj, 'hata')
     return redirect(hedef or _donus()), 303
 
@@ -193,8 +193,8 @@ def _cozum(tid, islem):
             db.degisti(c)
     except talep.TalepHatasi as hata:
         return _hata_yaniti(hata.kod, hata.mesaj, _donus(tid))
-    except kayit_islem.IslemHatasi as hata:
-        return _hata_yaniti(hata.kod, hata.mesaj, _donus(tid))
+    except kayit_islem.IslemHatasi as hata:  # 2.5.1 (G): inceleme kilidi 409 'kilit' bilgisini de taşır
+        return _hata_yaniti(hata.kod, hata.mesaj, _donus(tid), **hata.ek)
     return _tamam(mesaj, _donus(tid), talep=tid)
 
 
@@ -222,7 +222,7 @@ def kayit_tasi(kid):
                                            telegram=request.form.get('telegram', '1') == '1')
             db.degisti(c)
     except kayit_islem.IslemHatasi as hata:
-        return _hata_yaniti(hata.kod, hata.mesaj)
+        return _hata_yaniti(hata.kod, hata.mesaj, **hata.ek)
     return _tamam('Kayıt #%d %s projesinden %s projesine taşındı.' % (kid, sonuc['eski']['proje'], sonuc['yeni']['proje']),
                   proje=sonuc['yeni']['proje'], telegram=sonuc['telegram'])
 

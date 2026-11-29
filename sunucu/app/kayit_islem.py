@@ -6,6 +6,10 @@ transaction içinde çalışır (c), kaydın o anki satırını (r) alır ve iş
 
 Hatalı girdi ``IslemHatasi`` (HTTP kodu + Türkçe ileti) ile bildirilir; panel bunu JSON hata yanıtına çevirir.
 Hiçbir yardımcı db.degisti() çağırmaz; transaction'ı açan uç bir kez çağırır.
+
+2.5.1 (G): kaydı değiştiren her yardımcı önce inceleme kilidine bakar (_kilit → app/kilit.denetle): kaydı şu an BAŞKASI
+inceliyorsa (taze kilit) IslemHatasi(409, "Bu kaydı şu an <ad> inceliyor; bitmesini bekleyin.") döner. Panel, düzeltme talebi
+"Uygula"sı, projeye taşıma ve Bekleyen onaylar aynı denetimden geçer.
 """
 import json
 import re
@@ -43,6 +47,12 @@ def soru_anligi(raw):
     if not isinstance(questions, list):
         return []
     return [q for q in questions if isinstance(q, dict) and isinstance(q.get('key'), str) and isinstance(q.get('label'), str)]
+
+
+def _kilit(c, r, kim):
+    """2.5.1 (G): başkasının taze inceleme kilidi varsa IslemHatasi(409)."""
+    from . import kilit
+    kilit.denetle(c, r, kim)
 
 
 # ---------------------------------------------------------------- bildirim kapatma
@@ -83,6 +93,7 @@ def duzenle(c, r, degerler, kim, ip=None, kategori_adlari=None, admin=False, aci
     """Panel 'Düzenle' formunun kuralı. degerler: DUZENLE_ALANLARI'ndan gelen ham metinler (eksik alan değişmez).
     kategori_adlari: projede seçilebilen kategori adları (panel._scoped_categories). Dönüş: değişen alanlar sözlüğü.
     2.5.0: kategori değişince kategori_code / kategori_mode da katalogdaki karşılığıyla birlikte yazılır."""
+    _kilit(c, r, kim)
     if r['silindi']:
         raise IslemHatasi(400, 'Silinen kayıt düzenlenemez; önce geri alın.')
     vals = {k: str(degerler[k]).strip()[:500] for k in DUZENLE_ALANLARI if k in degerler and degerler[k] is not None}
@@ -127,6 +138,7 @@ def duzenle(c, r, degerler, kim, ip=None, kategori_adlari=None, admin=False, aci
 
 def kategori_duzelt(c, r, kategori_code, kim, ip=None, aciklama=None):
     """Kaydın kategorisini projenin etkin kataloğundaki bir kategoriyle değiştirir: ad + kod + mod birlikte."""
+    _kilit(c, r, kim)
     if r['silindi']:
         raise IslemHatasi(400, 'Silinen kaydın kategorisi değiştirilemez; önce geri alın.')
     kat = katalog_kategorisi(c, r['proje'], code=kategori_code)
@@ -156,6 +168,7 @@ def gorsel_link_degistir(c, r, link, link_turu, alan, kim, ip=None, aciklama=Non
     """Görsel bağlantısını değiştirir (doğrulama çağıranda: panel._ekleme_linki). alan: 'link' (ana) ya da 'gorsel2'.
     Ana bağlantı değişince kayıtlı yerel dosya adı (gorsel_dosya) boşaltılır ki yeni bağlantı gösterilsin;
     eski değer işlem geçmişine yazılır, dosyanın kendisi diskte kalır."""
+    _kilit(c, r, kim)
     if r['silindi']:
         raise IslemHatasi(400, 'Silinen kaydın görseli değiştirilemez; önce geri alın.')
     if alan == 'gorsel2':
@@ -177,6 +190,7 @@ def gorsel_link_degistir(c, r, link, link_turu, alan, kim, ip=None, aciklama=Non
 def kt_uygula(c, r, v, kim, ip=None, bildirim_onay=False):
     """Tek kayıt için onay / onay kaldırma (panel tek kayıt ve toplu onay aynı kuralı kullanır)."""
     from . import bot_bildirim, discussion
+    _kilit(c, r, kim)
     an = db.simdi()
     c.execute("UPDATE kayitlar SET kt=?,kt_kaynak='panel',kt_kim=?,kt_zaman=?,surum=surum+1,guncelleme=? WHERE id=?", (v, kim, an, an, r['id']))
     kayit_bildirimlerini_kapat(c, r['id'])
@@ -190,6 +204,7 @@ def kt_uygula(c, r, v, kim, ip=None, bildirim_onay=False):
 def silme_durumu(c, r, value, kim, ip=None, sebep=''):
     """Silinenlere taşıma (value=1) ya da geri alma (0). Durum zaten buysa False döner (değişiklik yok)."""
     from . import bot_bildirim
+    _kilit(c, r, kim)
     if bool(r['silindi']) == bool(value):
         return False
     reason = db.metin_temizle(sebep or '', 300).strip()
@@ -244,6 +259,7 @@ def kayit_tasi(c, r, hedef_proje, hedef_kategori_code, kim, sebep='', ip=None, c
     bildirimleri kapanır; kayıt onay bekliyorsa hedef projenin onaycılarına yeniden bildirim gider.
     Dönüş: {'eski':..., 'yeni':..., 'telegram': bool}."""
     from . import katalog
+    _kilit(c, r, kim)
     if r['silindi']:
         raise IslemHatasi(400, 'Silinen kayıt taşınamaz; önce geri alın.')
     hedef = str(hedef_proje or '').strip().upper()

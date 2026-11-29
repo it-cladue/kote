@@ -181,6 +181,7 @@ def uygula(conn, donusumler, kim, ip=None, damga=None):
         if damga is not None and str(damga) != p['damga']:
             raise Cakisma('Önizlemeden sonra kayıtlar değişti (yeni kayıt, düzenleme ya da başka bir temizlik). '
                           'Hiçbir şey değiştirilmedi; yeniden önizleyin.')
+        atlanan, adlar = _kilitlileri_cikar(conn, p, kim)
         zaman = db.simdi(); uygulanan = 0
         for k in p['kalemler']:
             idler = k['_idler']
@@ -200,7 +201,41 @@ def uygula(conn, donusumler, kim, ip=None, damga=None):
         if uygulanan:
             db.degisti(conn)
     p['uygulanan'] = uygulanan
+    p['atlanan'] = atlanan
+    p['atlanan_adlar'] = adlar
+    p['atlanan_mesaj'] = ('%d kayıt başkası incelediği için atlandı (%s). İnceleme bitince temizliği yeniden uygulayın.'
+                          % (atlanan, ', '.join(adlar))) if atlanan else ''
     return p
+
+
+def _kilitlileri_cikar(conn, p, kim):
+    """2.5.1 (G) inceleme kilidi: başkasının şu an incelediği (taze kilitli) kayıtlar bu uygulamada değiştirilmez. Planın
+    kalemlerinden çıkarılır ve sayıları düşülür (İşlem Geçmişi satırı yalnız gerçekten değişenleri anlatsın). Kilit kalkınca
+    aynı temizlik yeniden uygulanarak kalanlar düzeltilir. Dönüş: (atlanan sayısı, kilit sahiplerinin görünen adları)."""
+    from . import kilit
+    tum = [i for k in p['kalemler'] for i in k['_idler']]
+    try:
+        kilitli = kilit.tazeler(conn, tum, haric=kim)
+    except Exception:
+        return 0, []  # kilit tablosu yoksa (çok eski bağlantı) temizlik engellenmez
+    if not kilitli:
+        return 0, []
+    for k in p['kalemler']:
+        cik = [i for i in k['_idler'] if i in kilitli]
+        if not cik:
+            continue
+        k['_idler'] = [i for i in k['_idler'] if i not in kilitli]
+        for r in conn.execute('SELECT kategori,kt,silindi FROM kayitlar WHERE id IN (%s)' % ','.join('?' * len(cik)), cik):
+            ham = _ham(r['kategori'])
+            k['degisecek'] -= 1
+            k['degisecek_silinen' if r['silindi'] else 'degisecek_onayli' if r['kt'] else 'degisecek_bekleyen'] -= 1
+            if k['yazimlar'].get(ham, 0) <= 1:
+                k['yazimlar'].pop(ham, None)
+            else:
+                k['yazimlar'][ham] -= 1
+    p['toplam_degisecek'] = sum(k['degisecek'] for k in p['kalemler'])
+    p['toplam_silinen'] = sum(k['degisecek_silinen'] for k in p['kalemler'])
+    return len(kilitli), sorted(set(kilitli.values()))
 
 
 def katalog_sayilari(conn):

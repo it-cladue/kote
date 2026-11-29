@@ -2,6 +2,8 @@
    - Satırda Onayla: POST /kayit/<id>/kt (sürüm denetimli); satır kalkar, "Geri al" bildirimi onayı geri alır.
    - Aç: Kayıtlar sayfasıyla aynı kayıt penceresi (Panel.kayitSayfasi); pencereden onaylanan satır da kalkar.
    - Toplu onay (proje ya da bant; yalnız sayfadaki satırlar): sayfa içi onay çubuğu → POST /kayitlar/toplu-kt (300'lük parçalar, sürüm denetimi), "Geri al".
+   - 2.5.1 (G): kaydı başkası inceliyorsa (inceleme kilidi) satır onayı 409 alır ve sunucunun iletisi gösterilir; toplu onay o satırları
+     atlar ve "N kayıt başkası incelediği için atlandı (adlar)" yazar.
    - Süzgeçler (bant, proje, kategori) bu tarayıcıda kullanıcı başına hatırlanır: localStorage 'kp.bekleyen.<kullanıcı>'.
      Adresteki ?bant= / ?proje= / ?kategori= kayıtlı seçimin önüne geçer; bant=en_eski en eski dolu bandı seçer. */
 (function () {
@@ -133,8 +135,19 @@
       if (!r.ok) throw new Error(r.hata || 'Onaylanamadı.');
       kendi(r); li.setAttribute('data-surum', s + 1); kaldir(li); guncelle(); P.zilYenile();
       P.toastGeriAl('Kayıt #' + id + ' onaylandı.', 'Geri al', function () { tekGeriAl(li); }, 8000);
-    }).catch(function (e) { if (e.status === 409) { P.toast('Kayıt #' + id + ' bu arada değişmiş; sayfayı yenileyin.', true); return; } hata(e); })
+    }).catch(function (e) {
+      if (e.status === 409 && e.veri && e.veri.kilit) { kilitRozeti(li, e.veri.kilit); P.toast(e.message, true); return; }  /* 2.5.1 (G): başkası inceliyor */
+      if (e.status === 409) { P.toast('Kayıt #' + id + ' bu arada değişmiş; sayfayı yenileyin.', true); return; } hata(e); })
       .then(function () { dugme.disabled = false; });
+  }
+  /* 2.5.1 (G): satırda "🔒 <ad> inceliyor" rozeti (sunucu sayfayı çizerken koyar; 409 yanıtında burada eklenir). */
+  function kilitRozeti(li, k) {
+    if (!li || !k) return; var ad = k.ad || k.kullanici_adi || 'başka biri';
+    var r = li.querySelector('.kilit-rozet'), yer = li.querySelector('.bo-bilgi');
+    if (!r && yer) { var kap = document.createElement('span'); kap.className = 'bo-kilit'; r = document.createElement('span'); r.className = 'kilit-rozet'; kap.appendChild(r); yer.appendChild(kap); }
+    if (r) { r.textContent = '🔒 ' + ad + ' inceliyor'; r.setAttribute('data-kilit-kim', ad); r.title = 'Bu kaydı şu an ' + ad + ' inceliyor; bitince onaylayabilirsiniz'; }
+    li.setAttribute('data-kilit-kim', ad);
+    var o = li.querySelector('[data-bo-onayla]'); if (o) { o.classList.add('kilitli'); o.title = 'Bu kaydı şu an ' + ad + ' inceliyor; bitince onaylayabilirsiniz'; }
   }
   function tekGeriAl(li) {
     var id = li.getAttribute('data-id'), s = surum(li);
@@ -160,21 +173,23 @@
     var h = (dugme.getAttribute('data-bo-hedef') || '').split('|');
     var neresi = h[0] + (dugme.getAttribute('data-bo-toplu') === 'bant' ? ' · ' + (BANT_ADI[h[1]] || h[1]) : '') + (suzgec.kategori ? ' · ' + suzgec.kategori : '');
     bekleyenIslem = {liste: liste, neresi: neresi, dugme: dugme};
-    cubukMetin.textContent = liste.length + ' kayıt onaylanacak (' + neresi + '). Görselleri kontrol ettiyseniz onaylayın.';
+    var kilitli = liste.filter(function (li) { return li.hasAttribute('data-kilit-kim'); }).length;  /* 2.5.1 (G) */
+    cubukMetin.textContent = liste.length + ' kayıt onaylanacak (' + neresi + ').' + (kilitli ? ' (' + kilitli + ' kayıt şu an başkası incelediği için atlanacak.)' : '') + ' Görselleri kontrol ettiyseniz onaylayın.';
     cubuk.classList.remove('gizli'); evet.disabled = false; evet.focus();
   }
   function parcalar(liste) { var r = []; for (var i = 0; i < liste.length; i += PARCA) r.push(liste.slice(i, i + PARCA)); return r; }
   function topluGonder(liste, deger) {
     /* Parçalar sırayla gönderilir; her parçada değişen kayıtların numaraları döner. */
-    var degisen = [], mesajlar = [];
+    var degisen = [], mesajlar = [], kilitli = 0, kilitAdlari = [];
     return parcalar(liste).reduce(function (zincir, parca) {
       return zincir.then(function () {
         return P.kayitPost('/kayitlar/toplu-kt', {ids: parca.map(function (li) { return li.getAttribute('data-id'); }), deger: deger,
           surumler: parca.map(function (li) { return li.getAttribute('data-id') + ':' + surum(li); })}).then(function (r) {
           kendi(r); (r.ids || []).forEach(function (x) { degisen.push(String(x)); }); if (r.mesaj) mesajlar.push(r.mesaj);
+          kilitli += +r.kilitli || 0; (r.kilitli_adlar || []).forEach(function (a) { if (kilitAdlari.indexOf(a) < 0) kilitAdlari.push(a); });
         });
       });
-    }, Promise.resolve()).then(function () { return {degisen: degisen, mesajlar: mesajlar}; });
+    }, Promise.resolve()).then(function () { return {degisen: degisen, mesajlar: mesajlar, kilitli: kilitli, kilitAdlari: kilitAdlari}; });
   }
   function topluOnay() {
     if (!bekleyenIslem || mesgul) return;
@@ -184,8 +199,9 @@
       var onaylanan = is.liste.filter(function (li) { return bulundu[li.getAttribute('data-id')]; });
       onaylanan.forEach(function (li) { li.setAttribute('data-surum', surum(li) + 1); kaldir(li); });
       kapatCubuk(); guncelle(); P.zilYenile();
-      var atlanan = is.liste.length - onaylanan.length;
-      var metin = onaylanan.length + ' kayıt onaylandı (' + is.neresi + ').' + (atlanan ? ' ' + atlanan + ' kayıt atlandı (bu arada değişmiş ya da yetki yok).' : '');
+      var atlanan = is.liste.length - onaylanan.length - sonuc.kilitli;
+      var metin = onaylanan.length + ' kayıt onaylandı (' + is.neresi + ').' + (atlanan > 0 ? ' ' + atlanan + ' kayıt atlandı (bu arada değişmiş ya da yetki yok).' : '') +
+        (sonuc.kilitli ? ' ' + sonuc.kilitli + ' kayıt başkası incelediği için atlandı (' + sonuc.kilitAdlari.join(', ') + ').' : '');
       if (onaylanan.length) P.toastGeriAl(metin, 'Geri al', function () { topluGeriAl(onaylanan); }, 10000); else P.toast(metin, true);
     }).catch(hata).then(function () { mesgul = false; evet.disabled = false; });
   }

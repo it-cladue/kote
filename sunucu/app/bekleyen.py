@@ -331,8 +331,14 @@ def sayfa():
     satirlar = liste(c, kps, an)
     etiketler = {p['code']: p['label'] for p in panel._all_project_info()}
     gruplar, kategoriler, sayilan = {}, set(), {}
+    from . import kilit
+    try:  # 2.5.1 (G): başkasının incelediği satırda "🔒 <ad> inceliyor" rozeti (tek sorgu)
+        kilitler = kilit.tazeler(c, [r['id'] for r in satirlar], haric=g.k['kullanici_adi'])
+    except Exception:
+        kilitler = {}
     for r in satirlar:
         d = panel.kayit_sozluk(r)
+        d['kilit_kim'] = kilitler.get(r['id'])
         d['yas_sn'] = max(0, int(r['yas'] or 0)); d['bant'] = r['bant']
         anahtar = (r['proje'], r['bant'], r['kategori'] or '')
         sayilan[anahtar] = sayilan.get(anahtar, 0) + 1
