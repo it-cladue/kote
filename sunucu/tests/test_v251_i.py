@@ -680,3 +680,22 @@ def test_yeni_hesap_onay_metni_hesap_acma_der(web):
     betik = html.split('<script nonce=')[-1]
     assert "if(f.hasAttribute('data-yeni-form'))return yeni==='admin'?'':(adlar[yeni]+' hesabı açma');" in betik
     assert betik.index("hesabı açma") < betik.index("'Rol değişikliği: '")
+
+
+def test_cli_admin_ekle_varsayilani_zorunlu(tmp_path):
+    """2.5.1: sunucudan açılan hesap da varsayılan olarak 2FA zorunlu; --iki-adim hayir / politika ile istisna."""
+    from tests.test_genel_v22 import _cli
+    from app import kullanicilar
+    config = {'DB': str(tmp_path / 'veri' / 'panel.db')}
+    r = _cli(tmp_path, 'admin-ekle', 'cli.zorunlu', '--password-env', 'KANIT_PW', env={'KANIT_PW': 'Guclu-Parola-77'})
+    assert r.returncode == 0, r.stderr
+    assert kullanicilar.bul(config, 'cli.zorunlu')['iki_adim_zorunlu'] == 1
+    r = _cli(tmp_path, 'admin-ekle', 'cli.politika', '--iki-adim', 'politika', '--password-env', 'KANIT_PW', env={'KANIT_PW': 'Guclu-Parola-77'})
+    assert r.returncode == 0, r.stderr
+    assert kullanicilar.bul(config, 'cli.politika')['iki_adim_zorunlu'] is None
+    r = _cli(tmp_path, 'admin-ekle', 'cli.hayir', '--iki-adim', 'hayir', '--yetki', 'OF:oku,kt', '--password-env', 'KANIT_PW', env={'KANIT_PW': 'Guclu-Parola-77'})
+    assert r.returncode == 0, r.stderr
+    assert kullanicilar.bul(config, 'cli.hayir')['iki_adim_zorunlu'] == 0
+    yardim = _cli(tmp_path, 'admin-ekle', '--help')
+    assert '--iki-adim' in yardim.stdout and 'varsayılanı evet' in yardim.stdout
+

@@ -34,6 +34,7 @@ def main():
     admin=_alt(sub,'admin-ekle','İlk veya ek panel hesabını oluştur')
     admin.add_argument('ad',nargs='?',default='admin',help='Kullanıcı adı (varsayılan: admin)'); admin.add_argument('--yetki',default='admin',help="Yetki: admin (süperadmin), sahip veya 'OF:oku,kt' gibi proje kapsamı")
     admin.add_argument('--sahip',action='store_true',help='Hesabı sahip rolüyle aç (süperadminin üstü; API anahtarları ve erişim sınırı). --yetki sahip ile aynı')
+    admin.add_argument('--iki-adim',dest='iki_adim',choices=('evet','hayir','politika'),default='evet',metavar='evet|hayir|politika',help='İki adımlı doğrulama zorunluluğu (2.5.1 varsayılanı evet: hesap ilk girişte Google Authenticator kurar; politika = genel IKI_ADIM_ZORUNLU ayarına göre)')
     reset=_alt(sub,'sifre-sifirla','Mevcut hesabın parolasını sıfırla ve hesabı aktif et');reset.add_argument('ad',help='Kullanıcı adı')
     for command in (admin,reset):
         command.add_argument('--password-env',metavar='DEGISKEN',help='Parolanın okunacağı ortam değişkeninin adı; parolayı komut satırına yazmayın')
@@ -110,7 +111,8 @@ def main():
         try:
             if args.command=='admin-ekle':
                 # admin-ekle ile verilen parola sunucu operatörüne aittir; kalıcıdır.
-                kullanicilar.ekle(AYAR,args.ad,'sahip' if args.sahip else args.yetki,password,olusturan='sunucu-cli')
+                kullanicilar.ekle(AYAR,args.ad,'sahip' if args.sahip else args.yetki,password,olusturan='sunucu-cli',
+                                  iki_adim_zorunlu={'evet':1,'hayir':0,'politika':None}[args.iki_adim])  # 2.5.1: varsayılan zorunlu
                 kullanicilar.guncelle(AYAR,args.ad,sifre_degistir=0)
             else:
                 kullanicilar.guncelle(AYAR,args.ad,sifre=password,sifre_degistir=0 if args.kalici else 1,aktif=1,islem_yapan='sunucu-cli')

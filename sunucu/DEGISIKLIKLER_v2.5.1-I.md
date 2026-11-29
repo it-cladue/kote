@@ -21,10 +21,9 @@ hesapları oluştururken çok garipti, düzgün yap, görünümü güzel ve basi
 - Birinin 2FA kurması gerçekten gerekmiyorsa (ör. ortak bir ekran hesabı) süperadmin ya da sahip Kullanıcılar →
   Düzenle → İşlemler → "İki adımlı doğrulama zorunluluğu" → **Zorunlu değil** seçer (2.4.2 kuralı aynen: süperadmin
   proje kullanıcılarında ve kendisinde, sahip herkeste).
-- Güncellemeden sonra sunucuda komutla açılan hesaplar (ör. `python -m app.cli admin-olustur`, `kullanici-ekle`) eskisi
-  gibi "Politikaya göre" kalır: genel politikaya (Çalışma ayarları → Güvenlik) uyarlar. Böyle bir hesapta 2FA'nın kesin
-  zorunlu olması isteniyorsa Kullanıcılar → Düzenle → "İki adımlı doğrulama zorunluluğu" → **Zorunlu** seçilir. Panelden
-  açılan hesaplarda 2FA kutusu zaten işaretli gelir. (Geçiş bir kez çalışır; sonradan açılan hesaplara dokunmaz.)
+- Sunucuda komutla açılan hesaplar da 2.5.1'den itibaren varsayılan olarak zorunludur: `python -m app.cli admin-ekle AD` ilk
+  girişte Google Authenticator kurulumu ister; istisna için `--iki-adim hayir` (zorunlu değil) ya da `--iki-adim politika`
+  (genel `IKI_ADIM_ZORUNLU` ayarına göre) verilir. Panelden açılan hesaplar zaten işaretli kutuyla açılır.
 
 ## 2. 2FA'yı kim sıfırlar?
 
