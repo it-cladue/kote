@@ -137,7 +137,7 @@ def test_hatirlatma_eski_excel_ozeti_ve_gunluk_sinir(web):
     assert hatirlatma.ozet_metni('PA', 5, 2, 3) == "PA: 5 kayıt 3 günden uzun süredir onay bekliyor (2 eski Excel'den)."
 
 
-def test_hatirlatma_akista_etiket_baglanti_ve_okundu(web):
+def test_hatirlatma_akista_etiket_baglanti_ve_okundu(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     # 2.5.0 (D) yeniden yazıldı: alıcı açık kt hakkı olan kişi; proje özeti → /bekleyen?proje=GA; ana sayfada "N gündür bekleyen"
     # rozeti yerine tek "Bekleyen onaylar" kartı; Kayıtlar'daki eski 'bekleme=N' bağlantısı geçen süreyle çalışmaya devam eder.
     c, a = web; account(a, 'lider', 'OF:oku,kt;GA:oku,kt'); login(c, 'lider')
@@ -164,11 +164,11 @@ def test_hatirlatma_akista_etiket_baglanti_ve_okundu(web):
     ana = c.get('/').data.decode()
     assert 'gündür bekleyen' not in ana and '<b data-bo-toplam>2</b>' in ana
     assert 'data-bo-bant="3-6"><span>3–6 gün</span><b>1</b>' in ana and 'data-bo-bant="7+"><span>7+ gün</span><b>1</b>' in ana
-    liste = c.get('/kayitlar?proje=OF&durum=bekleyen&bekleme=3').data.decode()
+    liste = c.get('/kayitlar?donem=hepsi&proje=OF&durum=bekleyen&bekleme=3').data.decode()
     assert 'data-id="%d"' % kid in liste and 'bekleme süresi: en az 3 gün' in liste and 'name="bekleme"' in liste
     taze = insert(a, ilk_gorulme=gun_once(0), tarih=gun_once(0))
-    assert 'data-id="%d"' % taze not in c.get('/kayitlar?proje=OF&durum=bekleyen&bekleme=3').data.decode()
-    assert c.get('/kayitlar?durum=bekleyen&bekleme=abc').status_code == 200 and c.get('/kayitlar?durum=bekleyen&bekleme=99999').status_code == 200
+    assert 'data-id="%d"' % taze not in c.get('/kayitlar?donem=hepsi&proje=OF&durum=bekleyen&bekleme=3').data.decode()
+    assert c.get('/kayitlar?donem=hepsi&durum=bekleyen&bekleme=abc').status_code == 200 and c.get('/kayitlar?donem=hepsi&durum=bekleyen&bekleme=99999').status_code == 200
 
 
 def test_hatirlatma_cli_raporu_ve_kapali_arka_plan(tmp_path):
@@ -218,22 +218,22 @@ def _raporcu_ortami(a):
     return onaysiz, onayli, pa_onaysiz
 
 
-def test_uyar_modu_rozet_serit_arama_uyarisi_ve_cikti(web):
+def test_uyar_modu_rozet_serit_arama_uyarisi_ve_cikti(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web; a['ONAYSIZ_GORUNUM'] = 'uyar'
     onaysiz, onayli, pa_onaysiz = _raporcu_ortami(a); login(c, 'raporcu')
     for gorunum in ('tablo', 'kart', 'galeri'):
-        html = c.get('/kayitlar?durum=hepsi&gorunum=' + gorunum).data.decode()
+        html = c.get('/kayitlar?donem=hepsi&durum=hepsi&gorunum=' + gorunum).data.decode()
         assert html.count('ONAY YOK — raporlamada kullanmayın') == 1, gorunum   # yalnız OF'taki onaysız kayıt; PA'da kt yetkisi var
         assert 'Bekliyor</span>' in html                                          # PA kaydı normal "Bekliyor"
     d = c.get('/kayit/%d' % onaysiz, headers=XHR); assert d.status_code == 200 and d.json['onay_uyari'] is True
     assert c.get('/kayit/%d' % onayli, headers=XHR).json['onay_uyari'] is False
     assert c.get('/kayit/%d' % pa_onaysiz, headers=XHR).json['onay_uyari'] is False
     # Arama yalnız onaysız döndürüyorsa uyarı kutusu; onaylı da varsa yok.
-    html = c.get('/kayitlar?durum=hepsi&q=ARA-1').data.decode()
+    html = c.get('/kayitlar?donem=hepsi&durum=hepsi&q=ARA-1').data.decode()
     assert 'Aradığınız ID için onaylı kanıt yok; 1 onaysız kayıt listelendi.' in html
-    html = c.get('/kayitlar?durum=hepsi&q=U-ARA').data.decode()
+    html = c.get('/kayitlar?donem=hepsi&durum=hepsi&q=U-ARA').data.decode()
     assert 'onaylı kanıt yok' not in html and 'ONAY YOK' in html
-    assert 'onaylı kanıt yok' not in c.get('/kayitlar?durum=hepsi&q=PA-1').data.decode()
+    assert 'onaylı kanıt yok' not in c.get('/kayitlar?donem=hepsi&durum=hepsi&q=PA-1').data.decode()
     # Çıktı: "Takım lideri onayı" sütunu (Onaylı / YOK), özet satırı ve dosya adında onaysız sayısı.
     r = c.get('/disa-aktar.xlsx?durum=hepsi&proje=OF'); assert r.status_code == 200
     assert 'kanit-kayitlari-OF-hepsi-ONAYSIZ-1.xlsx' in r.headers['Content-Disposition']  # 2.4.0: ad süzgeçlerden kurulur
@@ -250,7 +250,7 @@ def test_uyar_modu_rozet_serit_arama_uyarisi_ve_cikti(web):
         assert etiket in form, etiket
     assert 'value="bekleyen"' in form and 'Onay bekleyen kayıtlar size gösterilmez' not in form
     # Şablon/JS/CSS kablolaması
-    kayit_html = c.get('/kayitlar?durum=hepsi').data.decode()
+    kayit_html = c.get('/kayitlar?donem=hepsi&durum=hepsi').data.decode()
     assert 'id="m-onay-yok"' in kayit_html and 'Bu kaydın proje admini onayı yok; raporlamaya alınamaz.' in kayit_html
     js = (STATIC / 'panel.js').read_text(encoding='utf-8'); css = (STATIC / 'kayit.css').read_text(encoding='utf-8')
     assert "classList.toggle('gizli',!k.onay_uyari)" in js and '.durum-rozet.onay-yok' in css and '.onay-yok-serit' in css
@@ -266,7 +266,7 @@ def test_uyar_modu_kt_yetkili_kullanici_etkilenmez(web):
     hdr = [x.value for x in openpyxl.load_workbook(io.BytesIO(r.data))['Kayıtlar'][1]]; assert 'Takım lideri onayı' in hdr and 'KT' not in hdr and len(hdr) == 30 and hdr[-1] == 'Kategori başlığı'  # eski KT sütununun yerini aldı; 2.5.1 (H): başlık sütunu sonda
 
 
-def test_gizle_modu_liste_arama_ayrinti_gorsel_cikti_profil(web):
+def test_gizle_modu_liste_arama_ayrinti_gorsel_cikti_profil(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web; a['ONAYSIZ_GORUNUM'] = 'gizle'
     onaysiz, onayli, pa_onaysiz = _raporcu_ortami(a)
     silinmis = insert(a, personel='SIL-1', kt=1, silindi=1)
@@ -274,14 +274,14 @@ def test_gizle_modu_liste_arama_ayrinti_gorsel_cikti_profil(web):
     tg_onayli = insert(a, personel='TG-2', ekleyen_id='4242', ekleyen_ad='Tg', ekleyen_guven='telegram', kt=1)
     login(c, 'raporcu')
     # Liste: OF'ta yalnız onaylı; PA (kt yetkili) onaysızı görünür. Sekmeler karışık seçimde kalır, not gösterilir.
-    html = c.get('/kayitlar?durum=hepsi').data.decode()
+    html = c.get('/kayitlar?donem=hepsi&durum=hepsi').data.decode()
     assert 'data-id="%d"' % onayli in html and 'data-id="%d"' % pa_onaysiz in html
     for kid in (onaysiz, silinmis, tg_onaysiz): assert 'data-id="%d"' % kid not in html, kid
     assert 'Onay bekleyen kayıtlar size gösterilmez.' in html and 'id="sayac-bekleyen"' in html
     # Yalnız OF seçiliyse durum onaylıya sabitlenir, yalnız Onaylı sekmesi kalır, arama onaysızı bulmaz.
-    html = c.get('/kayitlar?proje=OF&durum=bekleyen').data.decode()
+    html = c.get('/kayitlar?donem=hepsi&proje=OF&durum=bekleyen').data.decode()
     assert 'id="sayac-onayli"' in html and 'id="sayac-bekleyen"' not in html and 'id="sayac-hepsi"' not in html and 'data-id="%d"' % onayli in html
-    html = c.get('/kayitlar?proje=OF&durum=hepsi&q=ARA-1').data.decode()
+    html = c.get('/kayitlar?donem=hepsi&proje=OF&durum=hepsi&q=ARA-1').data.decode()
     assert 'data-id="%d"' % onaysiz not in html and 'onaylı kanıt yok' not in html and 'ONAY YOK' not in html
     # Ayrıntı ve görsel: 404 değil 403, açıklayıcı metin; onaylı açılır; PA onaysız (kt var) açılır.
     r = c.get('/kayit/%d' % onaysiz, headers=XHR)
@@ -311,16 +311,16 @@ def test_gizle_modu_liste_arama_ayrinti_gorsel_cikti_profil(web):
     finally: con.close()
     logout(c)
     # kt yetkili kullanıcı (süperadmin) her şeyi görür.
-    login(c); html = c.get('/kayitlar?proje=OF&durum=hepsi').data.decode()
+    login(c); html = c.get('/kayitlar?donem=hepsi&proje=OF&durum=hepsi').data.decode()
     assert 'data-id="%d"' % onaysiz in html and 'size gösterilmez' not in html and c.get('/kayit/%d' % onaysiz, headers=XHR).status_code == 200
 
 
-def test_gizle_modu_yalniz_okuma_kullanicisi_cikti_formu_ve_yetkisiz_proje(web):
+def test_gizle_modu_yalniz_okuma_kullanicisi_cikti_formu_ve_yetkisiz_proje(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web; a['ONAYSIZ_GORUNUM'] = 'gizle'; account(a, 'okur', 'OF:oku'); insert(a, personel='X', kt=1); insert(a, personel='Y')
     login(c, 'okur')
     form = c.get('/disa-aktar').data.decode()
     assert 'value="bekleyen"' not in form and 'value="silinen"' not in form and 'value="onayli"' in form and 'Onay bekleyen kayıtlar size gösterilmez' in form
-    html = c.get('/kayitlar').data.decode()
+    html = c.get('/kayitlar?donem=hepsi').data.decode()
     assert 'id="sayac-onayli"' in html and 'id="sayac-bekleyen"' not in html and html.count('class="kayit ') == 1
     assert c.get('/kayit/%d' % insert(a, proje='PA', personel='Z'), headers=XHR).status_code == 403   # yetkisiz proje önce 403 (yetki)
 

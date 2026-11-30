@@ -155,7 +155,7 @@ def test_sayfa_yonetici_icin_gruplari_ve_derin_baglantilari_gosterir(web):
     assert 'YEDEK_DOGRULANDI' in html and 'kanit-yedek.sh --geri-yukle' in html
     # Kayıtlar derin bağlantısı (o değer, tüm durumlar)
     # 2.5.1 (H): bağlantı ham yazım süzgeciyle (kategori_yazim) açılır; başlığa çevrilmez, Toplam'la aynı kalır
-    assert '/kayitlar?durum=hepsi&amp;kategori_yazim=30+G%C3%9CN&amp;silinmemis=1' in html  # Toplam gibi silinmişler hariç
+    assert '/kayitlar?durum=hepsi&amp;donem=hepsi&amp;kategori_yazim=30+G%C3%9CN&amp;silinmemis=1' in html  # Toplam gibi silinmişler hariç; 2.5.4 (K2): tüm tarihler
     liste = c.get('/kayitlar?durum=hepsi&kategori=30+G%C3%9CN&gorunum=tablo').data.decode()
     assert re.search(r'<p class="sonuc-ozeti"><b>2</b> kayıt', liste)
 

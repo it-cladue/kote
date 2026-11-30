@@ -10,6 +10,8 @@
    Ekran görüntüleri 1366 ve 390 px, açık ve koyu tema. Ortam: PANEL_URL, EKRAN_KLASOR, KAYIT_IDLER (virgüllü; sonuncusu ana
    senaryoda onaylanır, ilk üçü ek adımlarda kullanılır). */
 'use strict';
+/* 2.5.4 (K2): Kayıtlar varsayılan olarak bu ayı gösterir; testin kayıtları 2 gün öncesine yazıldığı için (ayın 1–2'sinde geçen ay)
+   Kayıtlar adresleri donem=hepsi taşır. */
 const { chromium } = require('playwright');
 
 const PANEL = process.env.PANEL_URL;
@@ -76,7 +78,7 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
   try {
     adim('A kaydı açar (kilit A\'da)');
     const A = await oturum(browser, 'ayse', 1366, 900, 'light');
-    await A.page.goto(PANEL + '/kayitlar?durum=bekleyen&ac=' + KID);
+    await A.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&ac=' + KID);
     await pencereAcik(A.page, KID);
     await kilitBende(A.page, KID);
     dogrula(!(await seritMetni(A.page)), 'A\'da kilit şeridi görünmemeli');
@@ -145,7 +147,7 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
     for (const [g, h, tema, ad] of [[390, 844, 'light', '390-acik'], [1366, 900, 'dark', '1366-koyu'], [390, 844, 'dark', '390-koyu']]) {
       adim('ekran ' + ad);
       const a2 = await oturum(browser, 'ayse', 1366, 900, 'light');
-      await a2.page.goto(PANEL + '/kayitlar?durum=bekleyen&ac=' + diger);
+      await a2.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&ac=' + diger);
       await pencereAcik(a2.page, diger); await kilitBende(a2.page, diger);
       const b2 = await oturum(browser, 'mehmet', g, h, tema);
       await b2.page.goto(PANEL + '/bekleyen');
@@ -154,7 +156,7 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
       await b2.page.screenshot({ path: EKRAN + '/04-bekleyen-rozet-' + ad + '.png', fullPage: false });
       dogrula(await b2.page.$eval('.bo-satir[data-id="' + diger + '"] [data-bo-onayla]', (o) => o.classList.contains('kilitli') && /inceliyor/.test(o.title)), ad + ': kilitli satırın Onayla düğmesi soluk olmalı');
       /* Kayıtlar tablosu (telefonda kart düzeni): rozet hücreleri sıfıra ezmemeli, kilitli satır diğerlerinden çok uzun olmamalı */
-      await b2.page.goto(PANEL + '/kayitlar?durum=bekleyen');
+      await b2.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi');
       await b2.page.waitForSelector('tr.kayit[data-id="' + diger + '"] .kilit-rozet');
       const olcu = await b2.page.evaluate((k) => Array.from(document.querySelectorAll('tr.kayit[data-id]')).map((tr) => ({
         id: tr.getAttribute('data-id'), h: Math.round(tr.getBoundingClientRect().height),
@@ -166,7 +168,7 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
       if (digerleri.length) dogrula(kilitliSatir.h <= Math.max.apply(null, digerleri.map((o) => o.h)) + 40, ad + ': kilitli satır çok uzun: ' + JSON.stringify(olcu));
       dogrula((await yatayTasma(b2.page)) <= 1, ad + ': Kayıtlar yatay taşma olmamalı');
       await b2.page.screenshot({ path: EKRAN + '/06-kayitlar-rozet-' + ad + '.png', fullPage: true });
-      await b2.page.goto(PANEL + '/kayitlar?durum=bekleyen&ac=' + diger);
+      await b2.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&ac=' + diger);
       await pencereAcik(b2.page, diger);
       await b2.page.waitForFunction((m) => { const s = document.getElementById('m-kilit'); return s && !s.classList.contains('gizli') && s.textContent.indexOf(m) >= 0; }, KILITLI, { timeout: 10000 });
       dogrula((await yatayTasma(b2.page)) <= 1, ad + ': pencere yatay taşma olmamalı');
@@ -178,14 +180,14 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
     /* ------------------------------------------------ ek adımlar: nabız, hareketsizlik, Onayla ve sonraki, Kilidi kaldır, toplu onay */
     const HIZLI = { KP_KILIT_NABIZ_MS: 1000, KP_KILIT_YOKLAMA_MS: 1500 };
     const B3 = await oturum(browser, 'mehmet', 1366, 900, 'light');
-    await B3.page.goto(PANEL + '/kayitlar?durum=bekleyen');
+    await B3.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi');
     const sira = await B3.page.evaluate(() => Array.from(document.querySelectorAll('.kayit[data-id]')).map((e) => e.getAttribute('data-id')));
     dogrula(sira.length >= 3, 'en az üç bekleyen kayıt olmalı: ' + JSON.stringify(sira));
     const [X, Y, Z] = sira;
 
     adim('nabız kilidi canlı tutar');
     const A3 = await oturum(browser, 'ayse', 1366, 900, 'light', { pencere: HIZLI });
-    await A3.page.goto(PANEL + '/kayitlar?durum=bekleyen&ac=' + Y);
+    await A3.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&ac=' + Y);
     await pencereAcik(A3.page, Y); await kilitBende(A3.page, Y);
     await A3.page.mouse.move(200, 200);
     await bekle(3500);
@@ -193,7 +195,7 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
     dogrula(k1.var && !k1.bende && k1.kalan_sn >= k1.nabiz_sn - 2, 'nabız kilidi tazelemeli: ' + JSON.stringify(k1));
 
     adim('Onayla ve sonraki → kilitli sıradaki kayıt şeritle açılır');
-    await B3.page.goto(PANEL + '/kayitlar?durum=bekleyen&ac=' + X);
+    await B3.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&ac=' + X);
     await pencereAcik(B3.page, X); await kilitBende(B3.page, X);
     await B3.page.click('#m-butonlar [data-islem="kt-sonraki"]');
     await pencereAcik(B3.page, Y);
@@ -205,7 +207,7 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
 
     adim('süperadmin "Kilidi kaldır"');
     const S = await oturum(browser, 'testadmin', 1366, 900, 'light', { diyalogKabul: true });
-    await S.page.goto(PANEL + '/kayitlar?durum=bekleyen&ac=' + Y);
+    await S.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&ac=' + Y);
     await pencereAcik(S.page, Y); await seritBekle(S.page, KILITLI);
     dogrula(await S.page.$eval('#m-kilit-kaldir', (b) => !b.classList.contains('gizli')), 'süperadminde "Kilidi kaldır" görünmeli');
     await S.page.screenshot({ path: EKRAN + '/08-kilidi-kaldir-1366-acik.png', fullPage: false });
@@ -237,7 +239,7 @@ async function yatayTasma(page) { return page.evaluate(() => document.documentEl
     adim('hareketsizlikte nabız kesilir, hareketle geri gelir');
     await A3.page.click('#modal .modal-kapat'); await bekle(300); await A3.context.close();
     const A4 = await oturum(browser, 'ayse', 1366, 900, 'light', { pencere: Object.assign({ KP_KILIT_DURGUN_MS: 2500 }, HIZLI) });
-    await A4.page.goto(PANEL + '/kayitlar?durum=bekleyen&ac=' + Y);
+    await A4.page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&ac=' + Y);
     await pencereAcik(A4.page, Y); await kilitBende(A4.page, Y);
     await bekle(7000);
     const k2 = await kalanSn(B3.page, Y);

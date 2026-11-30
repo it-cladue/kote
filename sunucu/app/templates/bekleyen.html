@@ -63,7 +63,7 @@
         </li>
       {% endfor %}
       </ul>
-      {% if bant.eksik %}<p class="kucukyazi bo-bant-eksik" data-bo-bant-eksik>Bu bantta en eski {{ bant.kayitlar|length }} kayıt gösteriliyor; {{ bant.eksik }} kayıt daha var. <a href="{{ url_for('kayitlar', proje=grp.proje, durum='bekleyen', bant=bant.kod) }}">Hepsini Kayıtlar'da aç</a></p>{% endif %}
+      {% if bant.eksik %}<p class="kucukyazi bo-bant-eksik" data-bo-bant-eksik>Bu bantta en eski {{ bant.kayitlar|length }} kayıt gösteriliyor; {{ bant.eksik }} kayıt daha var. <a href="{{ url_for('kayitlar', proje=grp.proje, durum='bekleyen', bant=bant.kod, donem='hepsi') }}">Hepsini Kayıtlar'da aç</a></p>{% endif %}
     </div>
     {% endfor %}
   </section>

@@ -193,7 +193,8 @@ def test_kirpma_ic_bosluk_ve_turkce_harf_kayitlarla_birebir(web):
             beklenen = po.personel_ozeti(con, PROJELER, None, f)['toplam']['toplam']
         finally:
             con.close()
-        liste = c.get('/kayitlar', query_string=dict(durum='hepsi', silinmemis='1', proje='OF', kategori=d, boy='96')).get_data(as_text=True)
+        # 2.5.4 (K2): rapor tüm tarihlerdedir (donem=hepsi); Kayıtlar'ın varsayılanı bu ay olduğu için aynı dönem açıkça verilir.
+        liste = c.get('/kayitlar', query_string=dict(durum='hepsi', donem='hepsi', silinmemis='1', proje='OF', kategori=d, boy='96')).get_data(as_text=True)
         assert sonuc_sayisi(liste) == beklenen, (d, beklenen)
         assert 'Kategori: ' in rapor
     sayilar = {}

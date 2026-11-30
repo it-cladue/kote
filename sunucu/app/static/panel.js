@@ -630,7 +630,7 @@ window.Panel = (function () {
   function initRecordFilters(){
     var form=document.getElementById('filtre-form');if(!form)return;
     var tumu=document.getElementById('filtre-tumu'),checks=Array.prototype.slice.call(form.querySelectorAll('input[name="proje"]')),busy=false;
-    function cleanEmpty(){Array.prototype.forEach.call(form.querySelectorAll('input,select'),function(el){if(el.type==='hidden'||el.type==='submit')return;if(el.type==='checkbox'){if(!el.checked)el.disabled=true;}else if(!String(el.value||'').trim())el.disabled=true;});}
+    function cleanEmpty(){Array.prototype.forEach.call(form.querySelectorAll('input,select'),function(el){if((el.type==='hidden'&&el.name!=='donem')||el.type==='submit')return;if(el.type==='checkbox'){if(!el.checked)el.disabled=true;}else if(!String(el.value||'').trim())el.disabled=true;});}
     function submit(){if(busy)return;busy=true;form.setAttribute('aria-busy','true');form.classList.add('gonderiliyor');if(form.requestSubmit)form.requestSubmit();else{cleanEmpty();form.submit();}}
     function syncTumu(){var any=checks.some(function(c){return c.checked;});if(tumu){tumu.classList.toggle('aktif',!any);tumu.setAttribute('aria-pressed',String(!any));}}
     checks.forEach(function(x){x.addEventListener('change',function(){x.closest('.proje-cip').classList.toggle('aktif',x.checked);syncTumu();submit();});});
@@ -654,14 +654,29 @@ window.Panel = (function () {
     if(kod==='bugun')return [f(d),f(d)];if(kod==='bu_hafta')return [f(pzt),f(d)];if(kod==='gecen_hafta')return [f(gun(pzt,-7)),f(gun(pzt,-1))];
     if(kod==='bu_ay')return [f(ay1),f(d)];if(kod==='gecen_ay'){var son=gun(ay1,-1);return [f(new Date(Date.UTC(son.getUTCFullYear(),son.getUTCMonth(),1))),f(son)];}
     return null;}
+  /* 2.5.4 (K2): Kayıtlar'da grup data-donem-alani (gizli 'donem' alanı) ve data-aktif (sunucunun çözdüğü dönem) taşır. Tarih kutuları
+     boşken işaret sunucunun dönemine göre konur; "Tüm tarihler" (hepsi) tarihleri boşaltıp donem=hepsi gönderir; tarih yazılınca
+     gizli dönem boşalır (tarihler geçerli olur), iki tarih de silinirse tüm tarihler (donem=hepsi) gönderilir. Hızlı düğme tarihleri
+     doldurduktan sonra gizli alana kendi kodunu yazar; adres tarihlerin yanında donem=<kod> taşır, çip tıklanan dönemi söyler. */
   function hizliDonemKur(){Array.prototype.forEach.call(document.querySelectorAll('[data-hizli-donem]'),function(grup){
     var t1=document.getElementById(grup.getAttribute('data-hedef1')),t2=document.getElementById(grup.getAttribute('data-hedef2'));if(!t1||!t2)return;
-    function isaretle(){var b=istanbulBugun();Array.prototype.forEach.call(grup.querySelectorAll('[data-donem]'),function(x){var a=donemAraligi(x.getAttribute('data-donem'),b),on=!!a&&a[0]===t1.value&&a[1]===t2.value;x.classList.toggle('secili',on);x.setAttribute('aria-pressed',String(on));});}
-    grup.addEventListener('click',function(e){var x=e.target.closest&&e.target.closest('[data-donem]');if(!x)return;var a=donemAraligi(x.getAttribute('data-donem'),istanbulBugun());if(!a)return;var form=t1.form,ts=form&&form.querySelector('[name=tarihsiz]');
+    var alan=grup.getAttribute('data-donem-alani')?document.getElementById(grup.getAttribute('data-donem-alani')):null,aktif=grup.getAttribute('data-aktif')||'';
+    /* Düzeltme turu: aynı tarihlere birden çok dönem denk gelirse (pazartesi Bugün/Bu hafta, ayın 1'i Bugün/Bu ay) tek düğme işaretlenir:
+       gizli alandaki kod (tıklanan düğme), yoksa sunucunun çözdüğü dönem, yoksa en dar dönem (düğme sırası). */
+    function isaretle(){var b=istanbulBugun(),bos=!t1.value&&!t2.value,dugmeler=Array.prototype.slice.call(grup.querySelectorAll('[data-donem]')),secim='';
+      if(alan&&bos)secim=alan.value||aktif;
+      else{var uyan=dugmeler.map(function(x){return x.getAttribute('data-donem');}).filter(function(kod){var a=donemAraligi(kod,b);return !!a&&a[0]===t1.value&&a[1]===t2.value;});
+        secim=(alan&&uyan.indexOf(alan.value)>=0)?alan.value:(uyan.indexOf(aktif)>=0?aktif:(uyan[0]||''));}
+      dugmeler.forEach(function(x){var on=x.getAttribute('data-donem')===secim;x.classList.toggle('secili',on);x.setAttribute('aria-pressed',String(on));});}
+    function alanEsitle(){if(alan)alan.value=(t1.value||t2.value)?'':'hepsi';}
+    grup.addEventListener('click',function(e){var x=e.target.closest&&e.target.closest('[data-donem]');if(!x)return;var kod=x.getAttribute('data-donem'),a=donemAraligi(kod,istanbulBugun()),form=t1.form,ts=form&&form.querySelector('[name=tarihsiz]');
+      if(!a&&!(alan&&kod==='hepsi'))return;
       if(ts&&ts.checked){ts.checked=false;ts.dispatchEvent(new Event('change',{bubbles:true}));}
-      t1.value=a[0];t2.value=a[1];[t1,t2].forEach(function(el){el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});isaretle();
+      if(a){t1.value=a[0];t2.value=a[1];[t1,t2].forEach(function(el){el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});if(alan)alan.value=kod;}
+      else{t1.value='';t2.value='';alan.value='hepsi';}
+      isaretle();
       if(grup.getAttribute('data-gonder')==='1'&&form){if(form.requestSubmit)form.requestSubmit();else form.submit();}});
-    t1.addEventListener('input',isaretle);t2.addEventListener('input',isaretle);isaretle();});}
+    [t1,t2].forEach(function(el){el.addEventListener('input',function(){alanEsitle();isaretle();});});isaretle();});}
   function yaziRengi(hex){try{var h=(hex||'#64748b').replace('#','');if(h.length===3)h=h.replace(/(.)/g,'$1$1');var n=.299*parseInt(h.slice(0,2),16)+.587*parseInt(h.slice(2,4),16)+.114*parseInt(h.slice(4,6),16);return n>150?'#111827':'#fff';}catch(_){return'#fff';}}
   function kopyala(value){if(navigator.clipboard){navigator.clipboard.writeText(value).then(function(){toast('Kopyalandı');}).catch(function(){toast('Kopyalanamadı',true);});}else{var i=document.createElement('input');i.value=value;document.body.appendChild(i);i.select();document.execCommand('copy');i.remove();toast('Kopyalandı');}}
   function profilFiltresi(){var sel=document.getElementById('profil-proje');if(!sel)return;sel.addEventListener('change',function(){var selected=sel.options[sel.selectedIndex];if(selected&&selected.disabled){sel.value='';toast('Ana proje dışı filtresinde beklenen ana proje seçilemez.');}});}

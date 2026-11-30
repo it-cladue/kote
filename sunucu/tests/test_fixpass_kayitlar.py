@@ -129,16 +129,16 @@ def test_corrupt_image_gets_placeholder_not_raw_bytes(web):
 
 # ---------------------------------------------------------------- 16: küçük/karışık harfli kategori seçimi korunur
 def test_lowercase_category_filter_keeps_selection(web):
-    c, a = web; login(c)
+    c, a = web; login(c)  # 2.5.4 (K2): kayıtlar tarihsiz → donem=hepsi (varsayılan dönem bu ay)
     insert(a, kategori='30gün', personel='K1'); insert(a, kategori='Saha ziyareti', personel='K2'); seed(a)
-    html = c.get('/kayitlar?durum=hepsi&kategori=30gün').data.decode()
+    html = c.get('/kayitlar?durum=hepsi&donem=hepsi&kategori=30gün').data.decode()
     assert re.search(r'<option value="30gün" selected>30gün</option>', html) and '(seçili projelerde yok)' not in html
     assert html.count('class="kayit ') == 1 and 'K1' in html
-    html = c.get('/kayitlar', query_string={'durum': 'hepsi', 'kategori': 'SAHA ZİYARETİ'}).data.decode()
+    html = c.get('/kayitlar', query_string={'durum': 'hepsi', 'donem': 'hepsi', 'kategori': 'SAHA ZİYARETİ'}).data.decode()
     assert 'K2' in html and html.count('class="kayit ') == 1 and 'selected>Saha ziyareti (kayıttaki yazım · Manuel kayıt)<' in html  # 2.5.1 (H)
-    html = c.get('/kayitlar', query_string={'durum': 'hepsi', 'kategori': '30GÜN'}).data.decode()
+    html = c.get('/kayitlar', query_string={'durum': 'hepsi', 'donem': 'hepsi', 'kategori': '30GÜN'}).data.decode()
     assert 'K1' in html and html.count('class="kayit ') == 1 and 'selected>30gün<' in html
-    html = c.get('/kayitlar?durum=hepsi&kategori=yokboyle').data.decode()
+    html = c.get('/kayitlar?durum=hepsi&donem=hepsi&kategori=yokboyle').data.decode()
     assert 'yokboyle (seçili projelerde yok)' in html and html.count('class="kayit ') == 0
 
 
@@ -255,17 +255,17 @@ def test_phone_layout_rules_and_card_bulk_select(web):
     assert '.kayit-sayfa .kayit-tablo { min-width: 0; display: block;' in phone
     assert 'grid-template-areas: "sec gorsel personel personel islem"' in phone and '[data-toplu-kt="0"] .kayit-tablo tbody tr.kayit' in phone
     assert 'min-height: 40px' in phone and '.kayit-sayfa .eylem-cubugu { position: sticky; bottom: 0;' in css
-    html = c.get('/kayitlar?durum=hepsi').data.decode()
+    html = c.get('/kayitlar?durum=hepsi&donem=hepsi').data.decode()
     for cls in ('k-gorsel', 'k-proje', 'k-kategori', 'k-personel', 'k-uye', 'k-tarih', 'k-ekleyen', 'k-durum', 'k-islem'):
         assert f'<td class="{cls}' in html, cls
     assert 'class="eylem-cubugu"' in html and 'id="m-eylem-notu"' in html and 'id="m-uyari"' in html
     # Kart görünümünde toplu seçim kutuları ve "Sayfadakileri seç"
-    kart = c.get('/kayitlar?durum=hepsi&gorunum=kart').data.decode()
+    kart = c.get('/kayitlar?durum=hepsi&donem=hepsi&gorunum=kart').data.decode()
     assert kart.count('class="kart-sec"') == 2 and 'id="sec-hepsi"' in kart and 'Sayfadakileri seç' in kart
-    galeri = c.get('/kayitlar?durum=hepsi&gorunum=galeri').data.decode()
+    galeri = c.get('/kayitlar?durum=hepsi&donem=hepsi&gorunum=galeri').data.decode()
     assert 'kart-sec' not in galeri and 'id="sec-hepsi"' not in galeri
     account(a, 'reader', 'OF:oku'); c.post('/cikis', data={'csrf': csrf(c)}); login(c, 'reader')
-    assert 'kart-sec' not in c.get('/kayitlar?durum=hepsi&gorunum=kart').data.decode()
+    assert 'kart-sec' not in c.get('/kayitlar?durum=hepsi&donem=hepsi&gorunum=kart').data.decode()
 
 
 # ---------------------------------------------------------------- (c) uzun değerler, (e) arama rozeti, (f) ters tarih uyarısı, arama kapsamı
@@ -273,7 +273,7 @@ def test_long_values_search_badge_and_date_warning(web):
     c, a = web; login(c)
     long_p = 'PERSONEL-' + 'X' * 60; long_u = 'U' * 50
     kid = insert(a, personel=long_p, uye_id=long_u, aciklama='Müşteri ekran görüntüsü', ekleyen_ad='Ayşe K.', kategori='HGST')
-    html = c.get('/kayitlar?durum=hepsi').data.decode()
+    html = c.get('/kayitlar?durum=hepsi&donem=hepsi').data.decode()
     assert f'<td class="k-personel" title="{long_p}">' in html and f'<td class="k-uye" title="{long_u}">' in html
     css = static('kayit.css'); assert '.kayit-sayfa .kayit-tablo td { overflow-wrap: anywhere;' in css and 'td.k-personel { max-width: 220px; }' in css
     # Arama rozeti + Aramayı temizle (ana sayfadan gelen ?q=)
@@ -282,7 +282,7 @@ def test_long_values_search_badge_and_date_warning(web):
     link = re.search(r'class="arama-temizle"', html); assert link
     temizle = re.search(r'href="([^"]+)" class="arama-temizle"', html).group(1).replace('&amp;', '&')
     assert 'q=' not in temizle and 'durum=hepsi' in temizle
-    assert 'id="arama-rozet"' not in c.get('/kayitlar?durum=hepsi').data.decode()
+    assert 'id="arama-rozet"' not in c.get('/kayitlar?durum=hepsi&donem=hepsi').data.decode()
     # Arama kapsamı: açıklama, ekleyen, kategori
     for q in ('ekran', 'Ayşe', 'hgst'):
         assert str(kid) in c.get('/kayitlar?durum=hepsi&q=' + q).data.decode(), q

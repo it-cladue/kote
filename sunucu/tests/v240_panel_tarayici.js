@@ -62,7 +62,8 @@ async function toastMetni(page) { return page.evaluate(() => { const t = documen
 async function bekleyenler(browser) {
   adim('bekleyen-sirasi-ve-rozetler');
   const { context, page, hatalar } = await oturum(browser, 'lider');
-  await page.goto(PANEL + '/kayitlar?durum=bekleyen');
+  // 2.5.4 (K2): Kayıtlar varsayılanı bu ay + en yeni önce; bu senaryo "en eski önce" sırasını ve 4 günlük kaydı sınar → açıkça istenir.
+  await page.goto(PANEL + '/kayitlar?durum=bekleyen&donem=hepsi&sirala=eski');
   const sira = await page.$$eval('#kayit-sonuclari .kayit[data-id]', (els) => els.map((e) => +e.getAttribute('data-id')));
   dogrula(JSON.stringify(sira) === JSON.stringify([IDS.a, IDS.b, IDS.c, IDS.d]), 'en eski önce değil: ' + sira);
   dogrula((await page.textContent('#sayac-bekleyen')).trim() === '4', 'sekme sayısı yalnız onay projelerini saymalı');
@@ -229,7 +230,7 @@ async function hepsiKarmaYetki(browser) {
   adim('hepsi-sekmesinde-sonraki-yalniz-onaylanabilir');
   // lider: OF onaylar, PA yalnız okur. "Hepsi" (yeni önce): d, c, PA-OKU, b, a. c'den sonra PA kaydı atlanıp b açılmalı.
   const { context, page, hatalar } = await oturum(browser, 'lider');
-  await page.goto(PANEL + '/kayitlar?durum=hepsi');
+  await page.goto(PANEL + '/kayitlar?durum=hepsi&donem=hepsi');
   const sira = await page.$$eval('#kayit-sonuclari .kayit[data-id]', (els) => els.map((e) => +e.getAttribute('data-id') + ':' + e.getAttribute('data-izin-kt')));
   const pa = sira.map((x) => x.split(':')).filter((x) => x[1] === '0').map((x) => +x[0]);
   dogrula(pa.length === 1, 'yalnız okunan kayıt data-izin-kt="0" olmalı: ' + sira);
@@ -299,7 +300,8 @@ async function telefon(browser) {
   const dugme = page.locator('#suzgec-ac');
   dogrula(await dugme.isVisible() && (await dugme.textContent()).trim() === 'Süzgeçler (1 etkin)' && await dugme.getAttribute('aria-expanded') === 'false', 'süzgeç düğmesi: ' + (await dugme.textContent()));
   const ust = await page.evaluate(() => document.querySelector('#kayit-sonuclari .kayit').getBoundingClientRect().top + window.scrollY);
-  dogrula(ust < 620, 'ilk kayıt çok aşağıda: ' + ust);
+  // 2.5.4 (K2): "N kayıt" satırında her zaman görünen dönem çipi (Tüm tarihler / Bu ay · Tümü) satırı birkaç piksel yükseltir.
+  dogrula(ust < 640, 'ilk kayıt çok aşağıda: ' + ust);
   const satirlar = await page.$$eval('.sekmeler .sekme', (els) => Array.from(new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))).length);
   dogrula(satirlar === 1, 'sekmeler tek satırda olmalı: ' + satirlar);
   await tasmaYok(page, 'telefon kapalı');

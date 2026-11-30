@@ -38,7 +38,7 @@
 <div class="iki-kolon">
 <section id="istatistik" class="kart" aria-labelledby="istatistik-baslik">
   <h2 id="istatistik-baslik">Proje istatistiği</h2>
-  <div class="tablo-sarici"><table class="tablo kucuk" style="min-width:0"><thead><tr><th>Proje</th><th>Toplam</th><th>Bekleyen</th><th>Onaylı</th><th>Silinen</th></tr></thead><tbody>{% for p in istatistik.projeler %}<tr><td><a href="{{ url_for('kayitlar',proje=p.proje,durum='hepsi') }}"><span class="rozet" style="background:{{ renk(p.proje) }};color:{{ metin_rengi(renk(p.proje)) }}">{{ p.proje }}</span></a></td><td>{{ p.toplam }}</td><td>{{ p.bekleyen }}</td><td>{{ p.onayli }}</td><td>{{ p.silinen }}</td></tr>{% else %}<tr><td colspan="5"><div class="bos-tablo">Henüz kayıt yok.</div></td></tr>{% endfor %}</tbody></table></div>
+  <div class="tablo-sarici"><table class="tablo kucuk" style="min-width:0"><thead><tr><th>Proje</th><th>Toplam</th><th>Bekleyen</th><th>Onaylı</th><th>Silinen</th></tr></thead><tbody>{% for p in istatistik.projeler %}<tr><td><a href="{{ url_for('kayitlar',proje=p.proje,durum='hepsi',donem='hepsi') }}"><span class="rozet" style="background:{{ renk(p.proje) }};color:{{ metin_rengi(renk(p.proje)) }}">{{ p.proje }}</span></a></td><td>{{ p.toplam }}</td><td>{{ p.bekleyen }}</td><td>{{ p.onayli }}</td><td>{{ p.silinen }}</td></tr>{% else %}<tr><td colspan="5"><div class="bos-tablo">Henüz kayıt yok.</div></td></tr>{% endfor %}</tbody></table></div>
 </section>
 <section class="kart" aria-labelledby="ekleyen-baslik">
   <h2 id="ekleyen-baslik">En çok kanıt ekleyenler</h2>

@@ -89,7 +89,7 @@ def test_gunluk_sinir_gun_bazli_ve_sel_benzetimi(web):
     assert 'gün' in subprocess.run([sys.executable, '-m', 'app.cli', 'hatirlatma-uret', '--help'], cwd=str(ROOT), env=dict(os.environ, PANEL_VERI=str(Path(a['BOT_KLASOR']) / 'cli'), GYAZO_WORKER='0'), capture_output=True, text=True, timeout=120).stdout
 
 
-def test_adil_sira_ve_ozet_sayisi_baglantiyla_ayni(web):
+def test_adil_sira_ve_ozet_sayisi_baglantiyla_ayni(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web; a['HATIRLATMA_GUNLUK_SINIR'] = 50; account(a, 'onayci', 'OF:oku,kt')  # 2.5.0 (D): alıcı açık kt hakkı olan kişi
     for i in range(120):
         insert(a, ilk_gorulme=gun(4 + (i % 7)), tarih=gun(4 + (i % 7)), personel='F%03d' % i)
@@ -110,7 +110,7 @@ def test_adil_sira_ve_ozet_sayisi_baglantiyla_ayni(web):
     r4 = uret(a, bugun=date.today() + timedelta(days=3)); assert r4['hatirlatma'] == 50 and r4['ozet'] == 0 and r4['sinira_katlanan'] == 0
     r5 = uret(a, bugun=date.today() + timedelta(days=4)); assert r5['hatirlatma'] == 50 and r5['ozet'] == 1 and r5['sinira_katlanan'] == 0
     # Özet sayısı, bağlantının listelediği kümeyle (projede ≥3 gündür bekleyen tüm onaysızlar) aynı.
-    login(c); html = c.get('/kayitlar?proje=OF&durum=bekleyen&bekleme=3').data.decode()
+    login(c); html = c.get('/kayitlar?donem=hepsi&proje=OF&durum=bekleyen&bekleme=3').data.decode()
     assert '<b>123</b> kayıt' in html
 
 
@@ -148,7 +148,7 @@ def test_gizle_denetim_son_islemler_akis_ve_kategori(web):
 
 
 # ---- 3. [ORTA] gizle: ana sayfa / zil sayaçları gizlenen sayıları sızdırmaz, bağlantılar Onaylı listesine düşmez
-def test_gizle_ana_sayfa_ve_zil_sayaclari(web):
+def test_gizle_ana_sayfa_ve_zil_sayaclari(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web; a['ONAYSIZ_GORUNUM'] = 'gizle'; account(a, 'raporcu', 'OF:oku'); account(a, 'karma', 'OF:oku;PA:oku,kt')
     for i in range(2): insert(a, ilk_gorulme=gun(5), tarih=gun(5), personel='B%d' % i)
     onayli = insert(a, personel='ON', kt=1, ilk_gorulme=gun(9), tarih=gun(9)); insert(a, personel='SIL', silindi=1)
@@ -161,7 +161,7 @@ def test_gizle_ana_sayfa_ve_zil_sayaclari(web):
     sayac = c.get('/bildirim.json').json['sayac']['OF']
     assert sayac == {'bekleyen': 0, 'onayli': 1, 'silinen': 0, 'toplam': 1, 'geciken': 0}
     # Onaylıya sabitlenen listede bekleme yok sayılır (onaylı kayıt 'bekleyen' diye süzülmez), 'en az N gündür bekleyen' metni yok.
-    html = c.get('/kayitlar?proje=OF&durum=bekleyen&bekleme=3').data.decode()
+    html = c.get('/kayitlar?donem=hepsi&proje=OF&durum=bekleyen&bekleme=3').data.decode()
     assert 'data-id="%d"' % onayli in html and 'bekleme süresi' not in html
     logout(c); login(c, 'karma'); html = c.get('/').data.decode()
     assert 'data-sayac="OF:bekleyen">0<' in html and 'data-sayac="PA:bekleyen">1<' in html and '<b data-bo-toplam>1</b>' in html

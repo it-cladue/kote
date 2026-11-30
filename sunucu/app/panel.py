@@ -760,6 +760,7 @@ def _personel_ozet_kayit_url(f,satir=None,sutun=None):
     if f.get('kategori'): a['kategori']=f['kategori']
     if f.get('tarih1'): a['tarih1']=f['tarih1']
     if f.get('tarih2'): a['tarih2']=f['tarih2']
+    if not (f.get('tarih1') or f.get('tarih2')): a['donem']='hepsi'  # 2.5.4 (K2): kartta "Tümü" seçiliyse liste de tüm tarihleri açar
     if satir is not None:
         a['ekleyen_ad' if f['grup']=='ekleyen' else 'personel']=satir['deger'] or personel_ozeti.BOS_DEGER
     if sutun is not None:
@@ -1206,17 +1207,119 @@ HIZLI_DONEMLER=(('bugun','Bugün'),('bu_hafta','Bu hafta'),('gecen_hafta','Geçe
 app.jinja_env.globals['hizli_donemler']=HIZLI_DONEMLER
 app.jinja_env.globals.update(yetki_seviyeleri=yetki.SEVIYELER,yetki_seviye_adlari=yetki.SEVIYE_ADLARI)  # 2.5.1 (I): Kullanıcılar formları
 
+# 2.5.4 (K2): Kayıtlar sayfasının dönemi. Adreste dönem yoksa liste İstanbul takvimiyle içinde bulunulan ayı gösterir
+# (ana sayfadaki personel kartı gibi). 'donem' parametresi hızlı düğme kodlarını (HIZLI_DONEMLER) ve 'hepsi'yi (tüm tarihler) alır;
+# tarih1/tarih2 verilmişse onlar geçerlidir (özel aralık). Arama (q) yapılıyorsa ve dönem seçilmemişse tüm tarihlerde aranır.
+# Bekleyen onaylar sayfası (/bekleyen) ve Çıktı sayfası (/disa-aktar) bu kuraldan etkilenmez.
+KAYIT_VARSAYILAN_DONEM='bu_ay'
+_KAYIT_DONEM_PO={'bugun':'bugun','bu_hafta':'hafta','gecen_hafta':'gecen_hafta','bu_ay':'ay','gecen_ay':'gecen_ay'}  # personel_ozeti.donem_araligi kodları
+KAYIT_DONEM_ADLARI=dict(HIZLI_DONEMLER,hepsi='Tüm tarihler',ozel='Özel aralık',tarihsiz='Yalnız tarihsiz kayıtlar')
+AY_ADLARI=('Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık')
+
+def _donem_simdi():
+    """Dönem hesabının 'şimdi'si: sunucu yerel saati. Kayıt tarihleri de bu saatle yazılır (db.simdi(), bot) ve ana sayfadaki
+    personel kartı da bu takvimi kullanır; sunucu Europe/Istanbul saatindedir (Dockerfile ve compose.yaml: TZ=Europe/Istanbul).
+    Tarayıcının saatine bakılmaz. Testler değiştirebilir."""
+    return datetime.now()
+
+def _istanbul_bugun():
+    """Dönem takviminin bugünü (sunucu yerel saati = İstanbul)."""
+    return _donem_simdi().date()
+
+def kayit_donem_araligi(kod,bugun=None):
+    """Hızlı dönem kodu → (başlangıç, bitiş) tarihleri; hafta pazartesi başlar, 'bu ay' ayın 1'inden bugüne."""
+    return personel_ozeti.donem_araligi(_KAYIT_DONEM_PO[kod],bugun or _istanbul_bugun())
+
+def tr_tarih_araligi(t1,t2,bugun=None):
+    """'1–15 Kasım', '28 Ekim – 3 Kasım', '30 Kasım'; bu yılın dışındaysa yıl eklenir."""
+    yil=(bugun or _istanbul_bugun()).year
+    def gun(d,yaz): return '%d %s%s' % (d.day,AY_ADLARI[d.month-1],' %d' % d.year if yaz else '')
+    if t1 and t2:
+        yaz=t1.year!=yil or t2.year!=yil
+        if t1==t2: return gun(t1,yaz)
+        if (t1.year,t1.month)==(t2.year,t2.month): return '%d–%s' % (t1.day,gun(t2,yaz))
+        return gun(t1,yaz and t1.year!=t2.year)+' – '+gun(t2,yaz)
+    if t1: return gun(t1,t1.year!=yil)+' ve sonrası'
+    if t2: return gun(t2,t2.year!=yil)+' ve öncesi'
+    return ''
+
+def _kayit_donemi(args):
+    """Kayıtlar listesinin dönemini çözer; args (MultiDict) yerinde değişir: hızlı dönemin tarihleri tarih1/tarih2'ye yazılır.
+    Dönüş: kod (bugun|bu_hafta|gecen_hafta|bu_ay|gecen_ay|hepsi|ozel|tarihsiz), ad, etiket, varsayılan mı, adreste yazılı mı,
+    arama yüzünden mi tüm tarihler, kullanıcının girdiği tarihler ve Excel bağlantısına yazılacak kod."""
+    ham=str(args.get('donem','') or '').strip().lower()
+    if ham not in _KAYIT_DONEM_PO and ham!='hepsi': ham=''
+    t1=str(args.get('tarih1','') or '').strip(); t2=str(args.get('tarih2','') or '').strip()
+    tarihsiz=args.get('tarihsiz')=='1' and not (t1 or t2)
+    bugun=_istanbul_bugun()
+    acik=bool(ham or t1 or t2 or tarihsiz)
+    if tarihsiz: kod='tarihsiz'
+    elif t1 or t2:
+        kod='ozel'  # hızlı düğmenin doldurduğu tarihler bir döneme denk geliyorsa o dönemin adıyla gösterilir: önce adresteki
+        # dönem kodu (tıklanan düğme), yoksa en dar dönem (ayın 1'inde "Bugün" "Bu ay" görünmesin; pazartesi "Bugün" "Bu hafta" değil)
+        for k in ([ham] if ham in _KAYIT_DONEM_PO else [])+list(_KAYIT_DONEM_PO):
+            b,s=kayit_donem_araligi(k,bugun)
+            if (t1,t2)==(b.isoformat(),s.isoformat()): kod=k; break
+    elif ham: kod=ham
+    elif str(args.get('q','') or '').strip(): kod='hepsi'
+    else: kod=KAYIT_VARSAYILAN_DONEM
+    bas=son=None
+    if kod in _KAYIT_DONEM_PO:
+        bas,son=kayit_donem_araligi(kod,bugun)
+        if not (t1 or t2): args.setlist('tarih1',[bas.isoformat()]); args.setlist('tarih2',[son.isoformat()])
+    elif kod=='ozel':
+        try:
+            bas=datetime.strptime(t1,'%Y-%m-%d').date() if t1 else None
+            son=datetime.strptime(t2,'%Y-%m-%d').date() if t2 else None
+        except ValueError: bas=son=None  # bozuk tarih: _filtre_sql 400 verir
+    arama=kod=='hepsi' and not acik
+    ad=KAYIT_DONEM_ADLARI[kod]; aralik=tr_tarih_araligi(bas,son,bugun)
+    etiket=ad+(' · '+aralik if aralik else '')+(' (arama)' if arama else '')
+    onay=_tarih_alani(args)=='onay' and kod not in ('hepsi','tarihsiz')
+    if onay: etiket+=' (onay zamanına göre)'
+    # Düzeltme turu: "Onay zamanı" ölçütü + adreste dönem yok (varsayılan ay) → ay yalnız Onaylı sekmesinde onay zamanına uygulanır;
+    # Onay bekleyen / Silinen / Tümü sekmelerinde eklenme tarihine (onay bekleyenlerin onay zamanı yoktur; sekme boşalmasın).
+    return dict(kod=kod,ad=ad,aralik=aralik,etiket=etiket,varsayilan=kod==KAYIT_VARSAYILAN_DONEM,acik=acik,arama=arama,
+                secim=kod if ham and kod==ham else '',onay_varsayilan=onay and not acik,onay_etkisiz=False,
+                girilen=dict(tarih1=t1,tarih2=t2),
+                # Excel bağlantısının dönem kodu; varsayılan ay + onay ölçütünde yazılmaz (yazılırsa açık dönem sayılır, sekme kuralı değişir)
+                url_kodu=kod if kod not in ('ozel','tarihsiz') and not (t1 or t2) and not (onay and not acik) else '')
+
+def _donem_sekme_args(args,donem,durum):
+    """Bir sekmenin (durum) sorgu parametreleri. Varsayılan ay + "Onay zamanı" ölçütünde Onaylı dışındaki sekmeler eklenme
+    tarihine göre süzülür (bkz. _kayit_donemi onay_varsayilan); diğer durumlarda yalnız 'durum' değişir."""
+    a=args.to_dict(flat=False); a['durum']=[durum]
+    if donem and donem.get('onay_varsayilan') and durum!='onayli': a.pop('tarih_alani',None)
+    return MultiDict(a)
+
+def _donem_sekmeye_uygula(args,izinli,donem,where,par,f,bekleyen_kapsam):
+    """_filtre_sql sonucunu sekmeye göre düzeltir: varsayılan ay + onay ölçütünde Onaylı dışındaki sekme eklenme tarihine göre
+    yeniden süzülür, çip "(eklenme tarihine göre)" der; f['tarih_alani'] formda kullanıcının seçimi (onay) olarak kalır."""
+    if not (donem and donem.get('onay_varsayilan')) or f['durum']=='onayli': return where,par,f
+    where,par,f=_filtre_sql(_donem_sekme_args(args,donem,f['durum']),izinli,bekleyen_kapsam=bekleyen_kapsam)
+    f['tarih_alani']='onay'; donem['onay_etkisiz']=True
+    donem['etiket']=donem['etiket'].replace(' (onay zamanına göre)',' (eklenme tarihine göre)')
+    return where,par,f
+
 def _siralama(args,durum):
-    """'sirala' parametresi (eski|yeni); verilmemişse Onay bekleyen sekmesinde eski, diğerlerinde yeni."""
+    """'sirala' parametresi (eski|yeni); verilmemişse her sekmede yeni (2.5.4 K2: Onay bekleyen de en yeni önce)."""
     v=str(args.get('sirala','') or '').strip().lower()
     if v in SIRALAMALAR: return v
-    return 'eski' if durum=='bekleyen' else 'yeni'
+    return 'yeni'
 
 def _etkin_suzgec_sayisi(f):
-    """Telefonda kapalı süzgeç düğmesindeki "N etkin" sayısı (proje seçimi, kategori, arama, tarih aralığı vb. birer sayılır)."""
+    """Telefonda kapalı süzgeç düğmesindeki "N etkin" sayısı (proje seçimi, kategori, arama, tarih aralığı vb. birer sayılır).
+    2.5.4 (K2): varsayılan dönem (bu ay) ve aramanın getirdiği "tüm tarihler" sayılmaz; başka dönem ya da tarih aralığı sayılır.
+    Kullanıcının girdiği tarihler (Hızlı düğmeyle doldurulanlar dahil) varsayılan aya eşit olsa da sayılır; varsayılan ayda
+    "Onay zamanı" ölçütü sonucu değiştiriyorsa (Onaylı sekmesi) o da sayılır."""
     adlar=('proje','kategori','kategori_yazim','q','ekleyen','tarihsiz','bekleme','bant','personel','ekleyen_ad','tip','silinmemis')
     n=sum(1 for ad in adlar if f.get(ad))
-    if f.get('tarih1') or f.get('tarih2'): n+=1
+    d=f.get('donem') if isinstance(f.get('donem'),dict) else None
+    if d is not None:
+        girilen=d['girilen']['tarih1'] or d['girilen']['tarih2']
+        if (d['kod'] not in (KAYIT_VARSAYILAN_DONEM,'tarihsiz') and not d['arama']) or girilen: n+=1
+        elif d.get('onay_varsayilan') and not d.get('onay_etkisiz'): n+=1
+    elif f.get('tarih1') or f.get('tarih2'): n+=1
     return n
 
 def _gyazo_hazir():
@@ -1226,7 +1329,9 @@ def _gyazo_hazir():
 @app.route('/kayitlar')
 @giris_gerekli
 def kayitlar():
-    c=baglanti(); allowed=yetki.izinli_projeler(g.yk,projeler()); args,uyari=_kayit_args(); where,par,f=_filtre_sql(args,allowed,bekleyen_kapsam=True)
+    c=baglanti(); allowed=yetki.izinli_projeler(g.yk,projeler()); args,uyari=_kayit_args(); donem=_kayit_donemi(args)
+    where,par,f=_filtre_sql(args,allowed,bekleyen_kapsam=True)
+    where,par,f=_donem_sekmeye_uygula(args,allowed,donem,where,par,f,True); f['donem']=donem
     try: page=max(1,int(args.get('s','1')))
     except ValueError: abort(400,'Geçersiz sayfa.')
     size=_sayfa_boyu(args); total=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {where}',par).fetchone()[0]
@@ -1236,7 +1341,7 @@ def kayitlar():
     cats=_kategori_secenekleri(f.get('proje_etkin') or allowed)  # 2.5.1 (H): başlıklar (katalog + Manuel kayıt + (boş))
     counts={}
     for s in ('bekleyen','onayli','silinen','hepsi'):
-        a=args.to_dict(flat=False); a['durum']=[s]; w,p,_=_filtre_sql(MultiDict(a),allowed,bekleyen_kapsam=True)
+        w,p,_=_filtre_sql(_donem_sekme_args(args,donem,s),allowed,bekleyen_kapsam=True)
         counts[s]=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]
     # 2.4.0: "Onay bekleyen" sayısı yalnız onay yetkisi olan projeleri sayar; yalnız görüntüleyebildiği projelerdeki bekleyenler ayrı notta.
     bekleyen_disi=None
@@ -1245,6 +1350,16 @@ def kayitlar():
         a['proje']=list(fb['bekleyen_disi']); w,p,_=_filtre_sql(MultiDict(a),allowed)
         n=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]
         if n: bekleyen_disi=dict(adet=n,url=url_degistir(proje=list(fb['bekleyen_disi']),durum='bekleyen',s='',ac='',sirala=''),projeler=fb['bekleyen_disi'])
+    # 2.5.4 (K2): dönem yüzünden görünmeyen onay bekleyenler (tek sayım, tarih süzgeci olmadan): "Bu ay dışında N … — Tümünü göster".
+    donem_disi=None
+    # Onay zamanı ölçütü bekleyen sekmesine de uygulanıyorsa (adreste dönem ya da tarih varken) gizlenme nedeni dönem değildir: not yok.
+    if f['durum']=='bekleyen' and donem['kod']!='hepsi' and not (_tarih_alani(args)=='onay' and not donem.get('onay_etkisiz')):
+        a=_donem_sekme_args(args,donem,'bekleyen').to_dict(flat=False)
+        for ad in ('tarih1','tarih2','tarihsiz'): a.pop(ad,None)
+        w,p,_=_filtre_sql(MultiDict(a),allowed,bekleyen_kapsam=True)
+        n=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]-counts['bekleyen']
+        if n>0: donem_disi=dict(adet=n,ad='Bu ay' if donem['kod']=='bu_ay' else 'Seçili dönem',
+                                url=url_degistir(donem='hepsi',tarih1='',tarih2='',tarihsiz='',durum='bekleyen',s='',ac=''))
     records=[kayit_sozluk(r) for r in rows]
     _kilit_rozetleri(c,records)  # 2.5.1 (G): "🔒 <ad> inceliyor" rozeti
     toplu_kt=any(yetki.izin(g.yk,p,'kt') for p in (f.get('proje_etkin') or allowed))
@@ -1268,9 +1383,9 @@ def kayitlar():
         elif onayli_tum and f['durum'] in ('bekleyen','silinen'): onayli_notu=onayli_tum
     ekle=_ekleme_baglami() if _ekleme_projeleri() else None  # 2.3.6: 'Kanıt ekle' düğmesi ve penceresi (jeton pencere açılınca alınır)
     etkin=_etkin_suzgec_sayisi(f)
-    return render_template('kayitlar.html',bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
+    return render_template('kayitlar.html',donem_disi=donem_disi,bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
                            kategori_secili=_kategori_secili(cats,f.get('kategori'),f.get('proje_etkin') or allowed),
-                           gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(f.get('q') or f.get('kategori') or f.get('kategori_yazim') or f.get('ekleyen') or f.get('tarih1') or f.get('tarih2') or f.get('tarihsiz') or f.get('proje') or f.get('bekleme') or f.get('bant') or f.get('personel') or f.get('ekleyen_ad') or f.get('tip') or f.get('silinmemis')),bos_deger=personel_ozeti.BOS_DEGER)
+                           gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(etkin),bos_deger=personel_ozeti.BOS_DEGER)
 
 @app.route('/kayit/<int:kid>')
 @giris_gerekli
@@ -2373,9 +2488,9 @@ def _bildirim_hedef(row):
     if olay.startswith('sistem:'):  # 2.4.0: Sistem durumu uyarısı → ana sayfadaki kart
         return url_for('ana',_anchor='sistem-durumu')
     if olay.startswith('hatirlatma-saat-ozet:'):
-        return url_for('kayitlar',proje=row.get('proje'),durum='bekleyen')
-    if row.get('ozet') or olay.startswith('hatirlatma-ozet:'):
-        return url_for('kayitlar',proje=row.get('proje'),durum='bekleyen',bekleme=_hatirlatma_gun())
+        return url_for('kayitlar',proje=row.get('proje'),durum='bekleyen',donem='hepsi')
+    if row.get('ozet') or olay.startswith('hatirlatma-ozet:'):  # 2.5.4 (K2): bekleyen listesi tüm tarihlerden (varsayılan ay değil)
+        return url_for('kayitlar',proje=row.get('proje'),durum='bekleyen',bekleme=_hatirlatma_gun(),donem='hepsi')
     args=dict(proje=row.get('proje'),durum='hepsi',ac=row.get('kayit_id'))
     if row.get('yorum_id'): args['yorum']=row['yorum_id']
     return url_for('kayitlar',**args)
@@ -2617,6 +2732,7 @@ def _cikti_bilgi_satirlari(f,adet,olusturma):
     elif f.get('tarih1') or f.get('tarih2'):
         def tr(x): return datetime.strptime(x,'%Y-%m-%d').strftime('%d.%m.%Y') if x else '…'
         aralik='%s – %s' % (tr(f.get('tarih1')),tr(f.get('tarih2')))
+        if f.get('donem_adi') and f['donem_adi']!=KAYIT_DONEM_ADLARI['ozel']: aralik=f['donem_adi']+': '+aralik  # 2.5.4 (K2): "Bu ay: 01.11.2026 – 15.11.2026"
     else: aralik='Tüm tarihler'
     satirlar=[('Rapor','Kanıt kayıtları (Excel çıktısı)'),
               ('Proje',', '.join(f.get('proje') or []) or 'Tüm yetkili projeler (%s)' % ', '.join(x for x in (f.get('proje_etkin') or []) if x not in (f.get('bekleyen_disi') or []))),
@@ -2653,7 +2769,13 @@ def disa_aktar_xlsx():
     # 2.4.0: "Onay bekleyen"in onay projeleriyle sınırlanması yalnız Kayıtlar'daki "Excel (bu görünüm)" bağlantısında (kapsam=kayitlar)
     # uygulanır; Çıktı sayfası eskisi gibi görüntüleyebildiğiniz tüm projelerin bekleyenlerini verir.
     kapsam_kayitlar=a.pop('kapsam',[''])[0]=='kayitlar'
-    w,p,f=_filtre_sql(MultiDict(a),yetki.izinli_projeler(g.yk,projeler()),bekleyen_kapsam=kapsam_kayitlar)
+    # 2.5.4 (K2): "Excel (bu görünüm)" listeyle aynı dönemi uygular (dönem yoksa bu ay); Çıktı sayfası eskisi gibi (dönem kuralı yok).
+    a=MultiDict(a); donem=_kayit_donemi(a) if kapsam_kayitlar else None
+    izinli_x=yetki.izinli_projeler(g.yk,projeler())
+    w,p,f=_filtre_sql(a,izinli_x,bekleyen_kapsam=kapsam_kayitlar)
+    if donem:
+        w,p,f=_donem_sekmeye_uygula(a,izinli_x,donem,w,p,f,kapsam_kayitlar); f['donem_adi']=donem['ad']
+        if donem['onay_etkisiz']: f['tarih_alani']='eklenme'  # dosya adı ve Bilgi sayfası gerçekte uygulanan ölçütü yazsın
     if sayim:
         # Çıktı formu indirmeden önce sayımı sorar; 0 kayıtta boş dosya yerine sayfada uyarı gösterir.
         # Yalnız sayım istendiğinden satırlar çekilmez (eşzamanlı kullanıcılarda hız).

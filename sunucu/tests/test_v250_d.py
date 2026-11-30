@@ -454,23 +454,23 @@ def test_goc_eski_satirlari_okundu_sayar(web):
 
 
 # =============================================================== Kayıtlar "Bekleme süresi", menü, ifadeler
-def test_kayitlar_bekleme_suresi_suzgeci(web, monkeypatch):
+def test_kayitlar_bekleme_suresi_suzgeci(web, monkeypatch):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web
     an = datetime.now().replace(microsecond=0)
     monkeypatch.setattr(panel, '_su_an', lambda: an)
     v = _sayfa_veri(a, an)
     login(c)
-    html = c.get('/kayitlar?durum=bekleyen').get_data(as_text=True)
+    html = c.get('/kayitlar?donem=hepsi&durum=bekleyen').get_data(as_text=True)
     assert '<span>Bekleme süresi</span><select id="filtre-bant" name="bant"' in html and 'En az … gündür bekleyen' not in html
     def idler(url):
         return set(int(x) for x in re.findall(r'<tr class="kayit [^"]*" data-id="(\d+)"', c.get(url).get_data(as_text=True)))
-    assert idler('/kayitlar?durum=bekleyen&bant=7%2B') == {v['of_on'], v['ga_sekiz']}
-    assert idler('/kayitlar?durum=bekleyen&bant=3-6') == {v['of_dort']}
-    assert idler('/kayitlar?durum=bekleyen&bant=3%2B') == {v['of_on'], v['ga_sekiz'], v['of_dort']}
-    assert idler('/kayitlar?durum=bekleyen&bant=bugun') == {v['of_yeni']}
-    assert idler('/kayitlar?durum=bekleyen&bant=1-2') == {v['ga_bir'], v['pa_iki']}
-    assert idler('/kayitlar?durum=bekleyen&bekleme=3') == {v['of_on'], v['ga_sekiz'], v['of_dort']}  # eski bağlantı: geçen süre
-    html = c.get('/kayitlar?durum=bekleyen&bant=3-6').get_data(as_text=True)
+    assert idler('/kayitlar?donem=hepsi&durum=bekleyen&bant=7%2B') == {v['of_on'], v['ga_sekiz']}
+    assert idler('/kayitlar?donem=hepsi&durum=bekleyen&bant=3-6') == {v['of_dort']}
+    assert idler('/kayitlar?donem=hepsi&durum=bekleyen&bant=3%2B') == {v['of_on'], v['ga_sekiz'], v['of_dort']}
+    assert idler('/kayitlar?donem=hepsi&durum=bekleyen&bant=bugun') == {v['of_yeni']}
+    assert idler('/kayitlar?donem=hepsi&durum=bekleyen&bant=1-2') == {v['ga_bir'], v['pa_iki']}
+    assert idler('/kayitlar?donem=hepsi&durum=bekleyen&bekleme=3') == {v['of_on'], v['ga_sekiz'], v['of_dort']}  # eski bağlantı: geçen süre
+    html = c.get('/kayitlar?donem=hepsi&durum=bekleyen&bant=3-6').get_data(as_text=True)
     assert 'bekleme süresi: 3–6 gün' in html and '<option value="3-6" selected>' in html
 
 

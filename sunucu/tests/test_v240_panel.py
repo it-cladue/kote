@@ -216,17 +216,20 @@ def test_a3_sira_varsayilan_eski_ve_parametre(web):
     def sira(url):
         import re
         return [int(x) for x in re.findall(r'class="kayit [^"]*" data-id="(\d+)"', c.get(url).get_data(as_text=True))]
-    assert sira('/kayitlar?durum=bekleyen') == [eski, orta, yeni]                            # en uzun bekleyen önce
-    assert sira('/kayitlar?durum=bekleyen&sirala=yeni') == [orta, yeni, eski]               # tarih alanına göre en yeni önce
-    assert sira('/kayitlar?durum=hepsi')[0] == orta and sira('/kayitlar?durum=hepsi')[-1] == onayli_eski
-    assert sira('/kayitlar?durum=hepsi&sirala=eski')[0] == onayli_eski
+    # 2.5.4 (K2): varsayılan sıra her sekmede en yeni önce (Onay bekleyen de); "En eski önce" sirala=eski ile seçilir.
+    # Kayıtlar 9 güne yayıldığı için tüm tarihler açıkça istenir (varsayılan dönem bu ay; ayın ilk günlerinde testi kaydırmasın).
+    assert sira('/kayitlar?durum=bekleyen&donem=hepsi') == [orta, yeni, eski]                # tarih alanına göre en yeni önce
+    assert sira('/kayitlar?durum=bekleyen&donem=hepsi&sirala=eski') == [eski, orta, yeni]    # en uzun bekleyen önce
+    assert sira('/kayitlar?durum=bekleyen&donem=hepsi&sirala=yeni') == [orta, yeni, eski]
+    assert sira('/kayitlar?durum=hepsi&donem=hepsi')[0] == orta and sira('/kayitlar?durum=hepsi&donem=hepsi')[-1] == onayli_eski
+    assert sira('/kayitlar?durum=hepsi&donem=hepsi&sirala=eski')[0] == onayli_eski
     html = c.get('/kayitlar?durum=bekleyen&sirala=yeni').get_data(as_text=True)
     assert 'name="sirala" value="yeni"' in html                                             # süzgeç gönderiminde korunur
     assert 'href="/kayitlar?durum=onayli' in html and 'sirala=yeni' not in html.split('class="sekmeler"')[1].split('</div>')[0]  # sekme değişince varsayılana döner
-    # Bildirim / özet bağlantıları bekleyen listesini açar; varsayılan sıra en eski önce.
+    # Bildirim / özet bağlantıları Bekleyen onaylar sayfasını açar (kendi sırası: en eski bant); Kayıtlar'da varsayılan yeni → eski.
     with panel.app.test_request_context():
         assert panel._bildirim_hedef({'olay': 'gun-sonu:2026-11-26'}) == '/bekleyen?bant=en_eski'  # 2.5.0 (D)
-        assert panel._siralama({}, 'bekleyen') == 'eski' and panel._siralama({}, 'hepsi') == 'yeni'
+        assert panel._siralama({}, 'bekleyen') == 'yeni' and panel._siralama({}, 'hepsi') == 'yeni'
 
 
 def test_a3_bekleme_etiketleri_ve_esikler(web):
@@ -258,19 +261,19 @@ def test_a3_bekleme_etiketleri_ve_esikler(web):
         assert panel.bekleme_bilgisi(dict(d, tarih=ts(an - timedelta(hours=25))), an)['seviye'] == 'kirmizi'
 
 
-def test_a3_bekleme_rozeti_listede_ve_ayrintida(web):
+def test_a3_bekleme_rozeti_listede_ve_ayrintida(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web
     k1 = insert(a, personel='K1', tarih=once(days=4)); k2 = insert(a, personel='K2', tarih=once(hours=3))
     k3 = insert(a, personel='K3', tarih=once(minutes=20)); k4 = insert(a, personel='K4', tarih=once(days=5), kt=1)
     login(c)
     for gorunum in ('tablo', 'kart', 'galeri'):
-        html = c.get('/kayitlar?durum=hepsi&gorunum=' + gorunum).get_data(as_text=True)
+        html = c.get('/kayitlar?donem=hepsi&durum=hepsi&gorunum=' + gorunum).get_data(as_text=True)
         assert html.count('class="bekleme-rozet kirmizi"') == 1 and html.count('class="bekleme-rozet turuncu"') == 1, gorunum
         assert html.count('class="bekleme-rozet normal"') == 1 and '>4 gün</span>' in html and '>3 sa</span>' in html, gorunum
     d = c.get('/kayit/%d' % k2, headers=XHR).json
     assert d['bekleme']['etiket'] == '3 sa' and d['bekleme']['seviye'] == 'turuncu'
     assert c.get('/kayit/%d' % k4, headers=XHR).json['bekleme'] is None
-    assert 'id="m-bekleme"' in c.get('/kayitlar').get_data(as_text=True)
+    assert 'id="m-bekleme"' in c.get('/kayitlar?donem=hepsi').get_data(as_text=True)
 
 
 # =============================================================== A5 — dönemler ve çıktı

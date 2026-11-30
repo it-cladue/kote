@@ -52,7 +52,7 @@ def js_kayit_bolumu():
 
 
 # ---------------------------------------------------------------- K1: toplu araç çubuğu Yenile sonrası
-def test_k1_bulk_toolbar_is_looked_up_per_update_and_delegated(web):
+def test_k1_bulk_toolbar_is_looked_up_per_update_and_delegated(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web; login(c); seed(a); insert(a, personel='B')
     js = js_kayit_bolumu()
     toplu = js[js.index('function topluKur('):js.index('function kayitSayfasi(')]
@@ -68,7 +68,7 @@ def test_k1_bulk_toolbar_is_looked_up_per_update_and_delegated(web):
     yenile = js[js.index('function refreshResults('):js.index('function formOpen(')]
     assert 'old.replaceWith(fresh)' in yenile and 'toplu.clear();' in yenile and 'toplu.update();' not in yenile
     # Yenilenen HTML aynı araç çubuğunu ve kutuları taşır (toplu onay yetkisi olan kullanıcı)
-    html = c.get('/kayitlar?durum=hepsi', headers=XHR).data.decode()
+    html = c.get('/kayitlar?donem=hepsi&durum=hepsi', headers=XHR).data.decode()
     assert 'id="toplu-arac"' in html and html.count('class="kayit-sec"') == 2 and 'id="sec-hepsi"' in html
     # Sunucu toplu onayı: yanıt damga taşır
     ids = [int(x) for x in re.findall(r'class="kayit-sec" value="(\d+)"', html)]
@@ -95,7 +95,7 @@ def test_k2_record_history_carries_delete_reason(web):
 
 
 # ---------------------------------------------------------------- K3: dosyası sunucuda olmayan kayıt ayrı durum
-def test_k3_missing_file_is_distinguished_from_no_image(web):
+def test_k3_missing_file_is_distinguished_from_no_image(web):  # 2.5.4 (K2): Kayıtlar varsayılanı bu ay; bu testin kayıtları tarihsiz / günlerce eski → tüm tarihler açıkça istenir
     c, a = web; login(c)
     yok = insert(a, personel='HICYOK')                                                   # hiç görseli yok
     kayip = insert(a, personel='KAYIP', gorsel_dosya=str(Path(a['GORSEL_KLASOR']) / 'alt' / 'silinmis-dosya.png'))  # yol var, dosya yok
@@ -106,10 +106,10 @@ def test_k3_missing_file_is_distinguished_from_no_image(web):
     assert not d_kayip['gorsel_var'] and d_kayip['gorsel_url'] is None and 'gorsel_dosya' not in d_kayip  # tam yol sızmaz
     assert d_var['gorsel_kaynak'] == 'yerel' and d_var['gorsel_kayip'] is False
     for view in ('tablo', 'kart', 'galeri'):
-        html = c.get(f'/kayitlar?durum=hepsi&gorunum={view}').data.decode()
+        html = c.get(f'/kayitlar?donem=hepsi&durum=hepsi&gorunum={view}').data.decode()
         assert html.count('Dosya yok') == 1 and 'bos kayip' in html or (view != 'tablo' and 'kayip' in html), view
         assert 'Görsel dosyası sunucuda bulunamadı' in html
-    tablo = c.get('/kayitlar?durum=hepsi').data.decode()
+    tablo = c.get('/kayitlar?donem=hepsi&durum=hepsi').data.decode()
     assert '<span class="mini-kutu mini-tablo bos" title="Görsel yok">—</span>' in tablo and 'bos kayip" title="Görsel dosyası sunucuda bulunamadı' in tablo
     # Pencere: turuncu uyarı kutusu + ayrı yer tutucu metni
     assert 'id="m-gorsel-kayip" class="kayit-uyari bilgi gizli"' in template('kayitlar.html')
