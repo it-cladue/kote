@@ -35,6 +35,14 @@ Authorization: Bearer kp_…
 - Yanıt başlıkları: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
 - İstek gövdesi en çok 64 KB.
 - Anahtarı adres çubuğuna/sorgu dizesine koymayın; yalnız başlıkta gönderin. Panel HTTPS ile yayındaysa yalnız `https://` kullanın.
+- **Windows PowerShell:** `curl` yazınca PowerShell'in kendi komutu (Invoke-WebRequest) çalışır ve `-s` / `-H` için "Missing an argument for parameter 'SessionVariable'" hatası alırsınız. Ya `curl.exe` yazın ya da PowerShell'in kendi komutunu kullanın:
+
+```powershell
+$basliklar = @{ Authorization = "Bearer kp_…" }
+Invoke-RestMethod -Uri "https://panel.ornek/api/v1/ozet" -Headers $basliklar
+```
+
+  2.5.4'ten itibaren JSON yanıtları `Content-Type: application/json; charset=utf-8` taşır; böylece Windows PowerShell 5.1 Türkçe karakterleri doğru çözer (eski sürümde `Invoke-RestMethod` çıktısında Türkçe harfler bozuk görünebilir; `curl.exe … -o dosya.json` ile dosyaya yazmak her sürümde doğrudur).
 
 ## 3. Uçlar
 

@@ -15,7 +15,7 @@ import pytest
 from app import api, api_anahtarlari as aa, api_kilavuz, db, kullanicilar, panel
 from tests.test_web import web, login  # noqa: F401
 
-BLOKLAR = ('curl', 'powershell', 'python', 'excel', 'sheets')
+BLOKLAR = ('powershell', 'curl', 'python', 'excel', 'sheets')  # 2.5.4: Windows'ta çalışan örnek önde
 
 
 @pytest.fixture(autouse=True)
@@ -76,6 +76,9 @@ def test_kilavuz_karti_bes_ornek_gercek_adresle(web):
         assert 'kp_ANAHTARINIZ' in x['kod'] and 'http://localhost' in x['kod'], kimlik
         assert 'api/v1/' in x['kod'], kimlik
     assert 'curl.exe' in b['curl']['govde'] and 'Invoke-RestMethod' in b['powershell']['kod'] and '-Headers $basliklar' in b['powershell']['kod']
+    # 2.5.4: curl bloğunun ilk satırı PowerShell uyarısıdır (kopyalayan kişi hatayı yaşamadan görür); not da hatanın metnini verir
+    assert b['curl']['kod'].startswith('# Windows PowerShell') and 'curl.exe' in b['curl']['kod'].split('\n')[1]
+    assert 'SessionVariable' in b['curl']['govde']
     assert 'import requests' in b['python']['kod'] and 'Web.Contents' in b['excel']['kod'] and "Veri → Veri Al" in unescape(b['excel']['govde'])
     assert 'UrlFetchApp.fetch' in b['sheets']['kod'] and 'IMPORTDATA' in b['sheets']['govde']
     # Uç tablosu personel-ozet dahil; hata tablosu ve istek sınırı
@@ -251,3 +254,22 @@ def test_excel_ve_sheets_ornekleri_butun_sayfalari_ceker(web, tmp_path):
     assert r.returncode == 0, r.stderr
     sonuc = json.loads(r.stdout)
     assert sonuc['satir'] == 621 and len(sonuc['istenen']) == 2  # başlık + 620 kayıt, iki istek
+
+
+def test_json_yanitlar_utf8_charset_tasir(web):
+    """2.5.4: Windows PowerShell 5.1 (Invoke-RestMethod) charset verilmeyen JSON'u Latin-1 sayar; Türkçe bozulmasın diye
+    bütün JSON yanıtları 'application/json; charset=utf-8' taşır (panel uçları ve API)."""
+    from app import api_anahtarlari as aa, db
+    c, a = web
+    login(c)
+    r = c.get('/kayit/yeni.json')
+    assert r.status_code in (200, 403) and r.is_json
+    assert r.headers['Content-Type'] == 'application/json; charset=utf-8'
+    con = db.baglan(a['DB'])
+    with db.transaction(con):
+        _, ham = aa.olustur(con, 'charset', '*', olusturan='testadmin')
+    con.close()
+    r = c.get('/api/v1/ozet', headers={'Authorization': 'Bearer ' + ham})
+    assert r.status_code == 200 and r.headers['Content-Type'] == 'application/json; charset=utf-8'
+    r = c.get('/api/v1/kayitlar', headers={'Authorization': 'Bearer kp_yanlis'})
+    assert r.status_code == 401 and r.headers['Content-Type'] == 'application/json; charset=utf-8'

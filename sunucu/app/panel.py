@@ -55,6 +55,7 @@ def _kimlik(v):
 
 app.url_map.converters['int']=_SinirliTamsayi  # rotalar eklenmeden önce: panel, api, talep, kilit, kisiler … hepsi
 app.json.ensure_ascii=False
+app.json.mimetype='application/json; charset=utf-8'  # 2.5.4: Windows PowerShell 5.1 (Invoke-RestMethod) ve eski istemciler Türkçe karakteri doğru çözsün
 app.secret_key = secret
 CEREZSIZ_UCLAR=('static','saglik')
 

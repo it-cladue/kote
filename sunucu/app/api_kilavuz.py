@@ -86,6 +86,8 @@ def ornekler(taban, bugun=None):
     liste_url = taban + '/api/v1/kayitlar?durum=onayli&tarih1=' + ay_basi + '&adet=100&sayfa=1'
     po_url = taban + '/api/v1/personel-ozet?donem=ay&grup=personel&sutun=kategori'
     curl = '\n'.join([
+        '# Windows PowerShell\'de bu blok çalışmaz (orada curl başka komuttur): yukarıdaki "Windows PowerShell" örneğini kullanın',
+        '# ya da her satırda curl yerine curl.exe yazın. Linux / Mac / cmd için olduğu gibi kopyalayın.',
         '# Özet (toplam / onaylı / bekleyen)',
         'curl -s -H "Authorization: Bearer %s" "%s"' % (k, ozet_url),
         '',
@@ -177,14 +179,15 @@ def ornekler(taban, bugun=None):
         '}',
     ])
     return [
-        dict(kimlik='curl', baslik='curl (Linux / Mac / Windows 10+ curl.exe)', dil='bash', metin=curl,
-             notlar=['Windows PowerShell\'de <code>curl</code> yazınca başka bir komut (Invoke-WebRequest) çalışır; aynı satırları '
-                     '<code>curl.exe</code> diye yazın ya da Komut İstemi (cmd) kullanın.',
-                     'Çıktıyı dosyaya kaydetmek için sona <code>-o ozet.json</code> ekleyin.']),
-        dict(kimlik='powershell', baslik='Windows PowerShell', dil='powershell', metin=powershell,
+        dict(kimlik='powershell', baslik='Windows PowerShell (Windows\'ta önerilen)', dil='powershell', metin=powershell,
              notlar=['Windows PowerShell 5.1 ve PowerShell 7 ile çalışır. Eski Windows\'ta TLS hatası alırsanız önce: '
                      '<code>[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12</code>',
                      'Hata ayrıntısı için: <code>try { … } catch { $_.ErrorDetails.Message }</code>']),
+        dict(kimlik='curl', baslik='curl (Linux / Mac / Windows 10+ curl.exe)', dil='bash', metin=curl,
+             notlar=['<b>Windows PowerShell\'de çalışmaz:</b> orada <code>curl</code> yazınca başka bir komut (Invoke-WebRequest) çalışır ve '
+                     '"Missing an argument for parameter SessionVariable" hatası verir. Windows\'ta yukarıdaki PowerShell örneğini kullanın, '
+                     'ya da her satırda <code>curl.exe</code> yazın, ya da Komut İstemi (cmd) açın.',
+                     'Çıktıyı dosyaya kaydetmek için sona <code>-o ozet.json</code> ekleyin.']),
         dict(kimlik='python', baslik='Python (requests)', dil='python', metin=python,
              notlar=['Kurulum: <code>pip install requests</code>. Dakikalık istek sınırına takılmamak için büyük listelerde <code>adet=500</code> kullanın.']),
         dict(kimlik='excel', baslik='Excel Power Query', dil='powerquery', metin=excel,
