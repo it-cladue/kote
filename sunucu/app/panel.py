@@ -1154,13 +1154,29 @@ def kayit_sozluk(row):
     from . import kategori_baslik as _kb
     try: _kb.kayit_alanlari(d,_kb.baslik_haritasi())
     except Exception: d.update(kategori_basligi=d.get('kategori') or '',kategori_manuel=False,kategori_gosterim=d.get('kategori') or '')
-    d['giris_tipi_metni']=GIRIS_TIPI_ADLARI.get(d.get('giris_tipi') or '',d.get('giris_tipi') or '')
     d['kaynak_metni']=KAYNAK_ADLARI.get(d.get('kaynak') or '',d.get('kaynak') or '')
     d.setdefault('gorsel_dosya_adi',os.path.basename(str(d['gorsel_dosya'])) if d.get('gorsel_dosya') else None)
     d['gorsel2_dosya_adi']=os.path.basename(str(d['gorsel2_dosya'])) if d.get('gorsel2_dosya') else None
+    # 2.5.4 (K1): hiç görseli olmayan kayıt (bağlantı, dosya, Telegram dosya kimliği, 2. görsel yok). Pencere "Bu kayıtta görsel yok"
+    # yazar; düzenleme yetkisi olan "Düzenle" ile görsel bağlantısı ekleyebilir (gorsel_eklenebilir). Bu yol yalnız panelden
+    # eklenen kayıt içindir; Telegram'dan yazılı gelen eski kayıtlar eskisi gibi kalır (görsel düzeltme talebiyle eklenir).
+    d['gorselsiz']=gorselsiz_mi(d)
+    d['gorsel_eklenebilir']=bool(d['gorselsiz'] and d.get('kaynak')=='panel' and d['izin_duzenle'] and not d['silindi'])
+    d['giris_tipi_metni']=giris_tipi_metni(d)
     for name in ('file_id','file_unique_id','chat_id','gorsel_dosya','gorsel2_dosya'):
         d.pop(name,None)
     return d
+
+def giris_tipi_metni(r):
+    """Giriş tipinin okunur adı. 2.5.4 (K1): görselsiz panel kaydı 'Panel (görselsiz)' (bağlantılı panel kaydı 'Panel (bağlantı)')."""
+    r=dict(r);tip=r.get('giris_tipi') or ''
+    if tip=='panel' and gorselsiz_mi(r):return 'Panel (görselsiz)'
+    return GIRIS_TIPI_ADLARI.get(tip,tip)
+
+def gorselsiz_mi(r):
+    """2.5.4 (K1): kayıtta hiçbir görsel izi yok mu? (link, gorsel_dosya, file_id, gorsel2, gorsel2_dosya hepsi boş)"""
+    r=dict(r)
+    return not any(str(r.get(ad) or '').strip() for ad in ('link','gorsel_dosya','file_id','gorsel2','gorsel2_dosya'))
 
 def _sayfa_boyu(args):
     try: size=int(args.get('boy',AYAR.get('SAYFA_BOYU',48)))
@@ -1434,7 +1450,9 @@ def kayit_gyazo(kid):
     if not kayit_izin(record,'gorsel') or record['silindi']:_json_hata(403,'Bu kayıt için görsel dönüştürme yetkiniz yok.')
     if not os.environ.get('GYAZO_TOKEN','').strip():return jsonify(ok=False,hata='Gyazo anahtarı yapılandırılmadı. Süperadmin sunucudaki gizli ayardan eklemeli.'),400
     path,_=COZUCU.yerel_dosya(dict(record))
-    if not path:return jsonify(ok=False,hata='Bu kaydın eşleşmiş yerel görseli yok.'),400
+    if not path:
+        if gorselsiz_mi(record):return jsonify(ok=False,hata='Bu kayıtta görsel yok; dönüştürülecek bir görsel bulunmuyor. Görseli önce "Düzenle" ya da düzeltme talebiyle ekleyin.'),400  # 2.5.4 (K1)
+        return jsonify(ok=False,hata='Bu kaydın eşleşmiş yerel görseli yok.'),400
     fingerprint=hashlib.sha256()
     with open(path,'rb') as image:
         for part in iter(lambda:image.read(1048576),b''):fingerprint.update(part)
@@ -1481,8 +1499,21 @@ def kayit_duzenle(kid):
         # 2.5.1 (H2): seçilebilen kategoriler yalnız projenin etkin katalog adları (kayıtlardaki ham yazımlar değil); kaydın kendi
         # yazımı gönderilirse kategori hiç yazılmaz (kayit_islem.duzenle).
         from . import kayit_islem, kategori_baslik as _kb
-        try:vals=kayit_islem.duzenle(c,r,{k:request.form[k] for k in DUZENLE_ALANLARI if k in request.form},g.k['kullanici_adi'],ip(),
+        # 2.5.4 (K1): görselsiz kayda "Düzenle" ile görsel bağlantısı eklenir (yalnız hiç görseli olmayan kayıtta; var olan görseli
+        # değiştirmek düzeltme talebiyle yapılır). Doğrulama panelden kanıt eklemeyle aynı (_ekleme_linki); önce denetlenir ki hatalı
+        # bağlantıda diğer alanlar da yazılmasın.
+        yeni_link=str(request.form.get('link') or '').strip()
+        if yeni_link:
+            if not gorselsiz_mi(r):_json_hata(400,'Bu kaydın görseli var; görseli değiştirmek için kayıt penceresinden düzeltme talebi açın.')
+            if r['kaynak']!='panel':_json_hata(400,'Düzenle ile görsel yalnız panelden eklenen görselsiz kayda eklenir; bu kayıt için kayıt penceresinden düzeltme talebi açın.')
+            sonuc,hata=_ekleme_linki(yeni_link,True)
+            if hata:_json_hata(400,hata)
+        try:
+            vals=kayit_islem.duzenle(c,r,{k:request.form[k] for k in DUZENLE_ALANLARI if k in request.form},g.k['kullanici_adi'],ip(),
                                      kategori_adlari=_kb.proje_katalog_adlari(c,[r['proje']]) if request.form.get('kategori') else None,admin=g.yk['admin'])
+            if yeni_link:
+                r=c.execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
+                vals=dict(vals,**kayit_islem.gorsel_link_degistir(c,r,sonuc[0],sonuc[1],'link',g.k['kullanici_adi'],ip(),aciklama='Görselsiz kayda görsel eklendi.'))
         except kayit_islem.IslemHatasi as hata:_islem_hatasi(hata)
         if vals: db.degisti(c)
     return jsonify(ok=True,degisiklik=bool(vals),damga=_degisiklik_damgasi())
@@ -1564,9 +1595,10 @@ def _ekleme_dogrula(form,uygun):
     degerler['proje']=proje
     if not proje:hatalar['proje']='Proje seçin.'
     elif proje not in uygun:hatalar['proje']='Bu projeye kanıt ekleme yetkiniz yok.';yasak=True
-    for ad,zorunlu in (('link',True),('gorsel2',False)):
+    # 2.5.4 (K1): görsel bağlantısı isteğe bağlı (SMS kanıtında görsel olmayabilir); değer verilirse biçim/adres denetimi aynen sürer.
+    for ad in ('link','gorsel2'):
         degerler[ad]=al(ad).strip()
-        sonuc,hata=_ekleme_linki(al(ad),zorunlu)
+        sonuc,hata=_ekleme_linki(al(ad),False)
         if hata:hatalar[ad]=hata
         elif sonuc:degerler[ad+'_tur']=sonuc[1]
     if 'link' not in hatalar and 'gorsel2' not in hatalar and degerler.get('gorsel2') and degerler['gorsel2']==degerler['link']:
@@ -1587,6 +1619,11 @@ def _ekleme_dogrula(form,uygun):
     if _EKLEME_KONTROL_RX.search(ham):hatalar['aciklama']='Açıklamada kontrol karakteri kullanılamaz.'
     elif len(aciklama)>EKLEME_ACIKLAMA_SINIRI:hatalar['aciklama']='Açıklama en çok %d karakter olabilir.' % EKLEME_ACIKLAMA_SINIRI
     degerler['onayli']='1' if al('onayli')=='1' else ''
+    # Yalnız "2. görsel" doluysa o bağlantı kaydın (birinci) görseli olur; ikinci görsel tek başına kalmaz. Yalnız hatasız
+    # gönderimde taşınır: başka alan hatalıyken yeniden çizilen formda kişinin yazdığı bağlantı kendi alanında kalır.
+    if not hatalar and not degerler['link'] and degerler['gorsel2']:
+        degerler['link'],degerler['link_tur']=degerler['gorsel2'],degerler.pop('gorsel2_tur',None)
+        degerler['gorsel2']=''
     return degerler,hatalar,yasak
 
 def _ekleme_hata(kod,mesaj,degerler=None,hatalar=None,yeni_jeton=False):
@@ -1654,7 +1691,7 @@ def kayit_yeni():
         if var:return _ekleme_tekrar_yaniti(var)
         alanlar=dict(anahtar=anahtar,proje=proje,kategori=kat['label'],kategori_code=kat['code'],kategori_mode=kat.get('mode'),
                      personel=degerler['personel'],uye_id=degerler['uye_id'] or None,ana_uye_id=degerler['ana_uye_id'] or None,
-                     lead_id=degerler['lead_id'] or None,tip=degerler['tip'] or None,link=degerler['link'],link_turu=degerler['link_tur'],
+                     lead_id=degerler['lead_id'] or None,tip=degerler['tip'] or None,link=degerler['link'] or None,link_turu=degerler.get('link_tur'),
                      gorsel2=degerler['gorsel2'] or None,aciklama=degerler['aciklama'] or None,tarih=an,tarih_ham=an,guncelleme=an,
                      kt=1 if onayli else 0,excel_durum='var',ekleyen_id='panel:'+kad,ekleyen_ad=kad,ekleyen_guven='panel',
                      kaynak='panel',giris_tipi='panel',silindi=0,surum=1)
@@ -1667,7 +1704,7 @@ def kayit_yeni():
         kid=c.execute('INSERT INTO kayitlar('+','.join(alanlar)+') VALUES('+','.join('?'*len(alanlar))+')',list(alanlar.values())).lastrowid
         if not onayli:db.bildirim_uret(c,kid,haric=kad)  # onaylı eklenen kayıt için onay bildirimi gerekmez
         db.denetim_yaz(c,kad,'panel_kanit_ekle',proje,anahtar,
-                       yeni=json.dumps({'kayit':kid,'kategori':kat['label'],'personel':degerler['personel'],'onayli':onayli,'link_turu':degerler['link_tur']},ensure_ascii=False),
+                       yeni=json.dumps({'kayit':kid,'kategori':kat['label'],'personel':degerler['personel'],'onayli':onayli,'link_turu':degerler.get('link_tur')},ensure_ascii=False),
                        ip=ip(),hedef_turu='kayit',hedef_id=kid)
         db.degisti(c)
     _ekleme_jetonu_dus(jeton)
@@ -2534,7 +2571,7 @@ def _cikti_degeri(r,name,yorumlar):
     if name=='soru_ozet':return '\n'.join(x['label']+': '+str(x['value']) for x in _question_answers(r))
     if name=='durum_metni':return 'Silindi' if r['silindi'] else ('Onaylı' if r['kt'] else 'Bekliyor')
     if name=='tl_onay':return 'Silindi' if r['silindi'] else ('Onaylı' if r['kt'] else 'YOK')
-    if name=='giris_tipi_metni':return GIRIS_TIPI_ADLARI.get(r['giris_tipi'] or '',r['giris_tipi'] or '')
+    if name=='giris_tipi_metni':return giris_tipi_metni(r)
     if name=='kaynak_metni':return KAYNAK_ADLARI.get(r['kaynak'] or '',r['kaynak'] or '')
     if name=='gorsel_dosya_adi':return os.path.basename(str(r['gorsel_dosya'])) if r['gorsel_dosya'] else ''
     if name=='yorum_sayisi':return (yorumlar.get(r['id']) or {}).get('adet',0)

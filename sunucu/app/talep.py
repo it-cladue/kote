@@ -45,7 +45,7 @@ TURLER = {
     'kategori': 'Kategoriyi düzelt',
     'bilgi': 'Bilgileri düzelt',
     'mukerrer': 'Mükerrer kayıt',
-    'gorsel': 'Görseli değiştir',
+    'gorsel': 'Görseli değiştir / ekle',  # 2.5.4 (K1): görselsiz kayda görsel de bu türle eklenir
     'sil': 'Kaydı sil',
     'diger': 'Diğer',
 }
@@ -54,7 +54,7 @@ TUR_ACIKLAMALARI = {
     'kategori': 'Kayıt doğru projede ama kategorisi yanlış.',
     'bilgi': 'Personel kodu, üye ID, ana üye ID, lead ID ya da sessiz/telesekreter bilgisi yanlış.',
     'mukerrer': 'Aynı kanıt daha önce kaydedilmiş; bu kayıt silinir, asıl kayıt kalır.',
-    'gorsel': 'Görsel yanlış; yeni Gyazo / Snappark / Teamzone bağlantısı verilir.',
+    'gorsel': 'Görsel yanlış ya da hiç yok; yeni Gyazo / Snappark / Teamzone bağlantısı verilir.',  # 2.5.4 (K1): görselsiz kayda görsel de eklenir
     'sil': 'Kayıt tamamen yanlış; silinenlere taşınır.',
     'diger': 'Listede olmayan bir düzeltme; süperadmin elle yapar ve "Yapıldı" der.',
 }

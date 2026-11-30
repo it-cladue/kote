@@ -69,9 +69,11 @@ async function masaustu(browser) {
   await ekran(page, 'ekle-masaustu-acik');
   // Boş gönderim: satır içi hatalar, kayıt yok.
   await page.click('[data-ekle-gonder]');
-  dogrula(/zorunludur/.test(await page.locator('#ekle-link-hata').textContent()), 'bağlantı hatası yok');
+  // 2.5.4 (K1): görsel bağlantısı isteğe bağlı; boş gönderimde yalnız Personel hatası çıkar.
+  dogrula((await page.locator('#ekle-link-hata').textContent()).trim() === '', 'boş bağlantı hata sayıldı');
   dogrula(/zorunludur/.test(await page.locator('#ekle-personel-hata').textContent()), 'personel hatası yok');
-  dogrula(await page.evaluate(() => document.activeElement && document.activeElement.id) === 'ekle-link', 'odak ilk hatalı alana gitmedi');
+  dogrula(await page.evaluate(() => document.activeElement && document.activeElement.id) === 'ekle-personel', 'odak ilk hatalı alana gitmedi');
+  dogrula(!(await page.locator('#ekle-link').evaluate((e) => e.required)), 'bağlantı alanı hâlâ zorunlu');
   await page.fill('#ekle-link', 'http://gyazo.com/0123456789abcdef0123456789abcdef');
   await page.click('[data-ekle-gonder]');
   dogrula(/https:\/\//.test(await page.locator('#ekle-link-hata').textContent()), 'http hatası yok');

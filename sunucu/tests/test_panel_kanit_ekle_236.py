@@ -157,7 +157,7 @@ def test_csrf_zorunlu(web):
 # ---------------------------------------------------------------- 2. doğrulama
 
 HATALI = [
-    (dict(link=''), 'link', 'zorunludur'),
+    # 2.5.4 (K1): boş görsel bağlantısı artık hata değil (tests/test_v254_k1_gorselsiz.py).
     (dict(link='https://evil.example.com/0123456789abcdef0123456789abcdef'), 'link', 'Yalnız şu adreslerin'),
     (dict(link='http://gyazo.com/0123456789abcdef0123456789abcdef'), 'link', 'https://'),
     (dict(link='ftp://gyazo.com/0123456789abcdef0123456789abcdef'), 'link', 'https://'),

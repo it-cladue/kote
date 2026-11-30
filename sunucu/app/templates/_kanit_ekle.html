@@ -22,9 +22,9 @@
       <span class="kategori-rozet" aria-describedby="ekle-kategori-etiket" data-ekle-kategori>{{ e.ekleme_kategori }}</span>
       <small class="alan-ipucu">Panelden eklenen kanıtlar her zaman bu kategoriye yazılır.</small>
     </div>
-    <label class="ekle-alan genis" for="ekle-link">Görsel bağlantısı <span class="zorunlu" aria-hidden="true">*</span>
-      <input id="ekle-link" name="link" type="url" inputmode="url" required maxlength="2048" spellcheck="false" autocapitalize="off" value="{{ d.link or '' }}" placeholder="https://gyazo.com/…" aria-describedby="ekle-link-ipucu ekle-link-hata"{% if h.link %} aria-invalid="true" class="hatali"{% endif %}>
-      <small class="alan-ipucu" id="ekle-link-ipucu">Gyazo, Snappark veya Teamzone bağlantısını olduğu gibi yapıştırın; https:// ile başlamalı. Kabul edilen adresler: {{ e.ekleme_hostlari|join(', ') }}.</small>
+    <label class="ekle-alan genis" for="ekle-link">Görsel bağlantısı <span class="kucukyazi">(isteğe bağlı)</span>{# 2.5.4 (K1): zorunlu değil #}
+      <input id="ekle-link" name="link" type="url" inputmode="url" maxlength="2048" spellcheck="false" autocapitalize="off" value="{{ d.link or '' }}" placeholder="https://gyazo.com/…" aria-describedby="ekle-link-ipucu ekle-link-hata"{% if h.link %} aria-invalid="true" class="hatali"{% endif %}>
+      <small class="alan-ipucu" id="ekle-link-ipucu">{{ e.ekleme_kategori }} kanıtında görsel isteğe bağlıdır; varsa Gyazo, Snappark veya Teamzone bağlantısını olduğu gibi yapıştırın (https:// ile başlamalı; kabul edilen adresler: {{ e.ekleme_hostlari|join(', ') }}).</small>
       <small class="alan-hata" id="ekle-link-hata" data-hata="link">{{ h.link or '' }}</small>
     </label>
     <label class="ekle-alan genis" for="ekle-gorsel2">2. görsel bağlantısı <span class="kucukyazi">(isteğe bağlı)</span>

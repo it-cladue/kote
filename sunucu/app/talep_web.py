@@ -153,6 +153,8 @@ def _uygula_tur(c, t, r):
         if hata:
             raise kayit_islem.IslemHatasi(400, hata)
         yeni = kayit_islem.gorsel_link_degistir(c, r, sonuc[0], sonuc[1], alan, kim, ip_, aciklama=aciklama)
+        if 'link' in yeni:
+            alan = 'link'  # 2.5.4 (K1): görselsiz kayda istenen "2. görsel" ana görsel olarak yazıldı
         return dict(alan=alan, link=sonuc[0], degisti=bool(yeni))
     if tur == 'sil':
         degisti = kayit_islem.silme_durumu(c, r, 1, kim, ip_, 'Talep #%d: %s' % (t['id'], t['sebep']))

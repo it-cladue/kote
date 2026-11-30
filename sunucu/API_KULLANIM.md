@@ -445,7 +445,7 @@ kayıtla dakikada ~60.000 kayıt çekilir.
 | `onaylayan`, `onay_zamani` | `kt_kim`, `kt_zaman` | Onaylayan panel kullanıcısı ve zamanı. |
 | `ekleyen_id`, `ekleyen_ad` | aynı | Kanıtı ekleyen Telegram kullanıcısı (kimlik ve ad). Panelden eklenen kayıtta `ekleyen_id` = `panel:<kullanıcı>`, `ekleyen_ad` = panel kullanıcı adı. |
 | `kaynak` | `kaynak` | Kaydın geldiği yer: `telegram` (bot), `panel` (2.3.6: panelden **Kanıt ekle**, kategori SMS), `legacy_excel` / `excel` (eski Excel aktarımı). |
-| `link`, `link_turu` | aynı | Kanıt bağlantısı ve türü (ör. gyazo). |
+| `link`, `link_turu` | aynı | Kanıt bağlantısı ve türü (ör. gyazo). Alan her kayıtta vardır ama boş olabilir: Telegram yazılı kaydında ve 2.5.4 sonrası panelden görselsiz eklenen SMS kaydında ikisi de `null` gelir; `/gorsel/<id>` bu kayıtlar için 404 döner. |
 | `aciklama` | `aciklama` | Açıklama metni. |
 | `yorum_sayisi` | — | Kayıttaki yorum sayısı. |
 | `guncelleme` | `guncelleme` | 2.5.0: kaydın son değiştiği zaman (düzenleme, onay, silme, yeni yorum); `/degisiklikler` imleci bu alana göredir. |

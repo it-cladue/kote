@@ -171,12 +171,16 @@ def kategori_duzelt(c, r, kategori_code, kim, ip=None, aciklama=None):
 
 
 def gorsel_link_degistir(c, r, link, link_turu, alan, kim, ip=None, aciklama=None):
-    """Görsel bağlantısını değiştirir (doğrulama çağıranda: panel._ekleme_linki). alan: 'link' (ana) ya da 'gorsel2'.
+    """Görsel bağlantısını değiştirir ya da görselsiz kayda ekler (doğrulama çağıranda: panel._ekleme_linki). alan: 'link' (ana) ya da 'gorsel2'.
     Ana bağlantı değişince kayıtlı yerel dosya adı (gorsel_dosya) boşaltılır ki yeni bağlantı gösterilsin;
     eski değer işlem geçmişine yazılır, dosyanın kendisi diskte kalır."""
     _kilit(c, r, kim)
     if r['silindi']:
         raise IslemHatasi(400, 'Silinen kaydın görseli değiştirilemez; önce geri alın.')
+    # 2.5.4 (K1): ana görseli olmayan kayda (ör. panelden görselsiz eklenen SMS) "2. görsel" istenirse ana görsel olarak yazılır;
+    # ikinci görsel tek başına kalmaz.
+    if alan == 'gorsel2' and not any(str(r[k] or '').strip() for k in ('link', 'gorsel_dosya', 'file_id')):
+        alan = 'link'
     if alan == 'gorsel2':
         eski = {'gorsel2': r['gorsel2'], 'gorsel2_dosya': r['gorsel2_dosya']}
         yeni = {'gorsel2': link, 'gorsel2_dosya': None}
