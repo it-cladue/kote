@@ -22,7 +22,7 @@ from . import db, yetki, kullanicilar, gorsel, bot_yonetim, api, api_anahtarlari
 from . import iki_adim, qr_svg, teknik_yuzey
 from .settings import AYAR, ROOT
 
-SURUM = '2.5.3'
+SURUM = '2.5.4'
 secret_path = Path(AYAR['BOT_KLASOR']) / 'session.key'
 secret = os.getenv('SESSION_SECRET')
 if not secret:
@@ -1345,7 +1345,7 @@ def kayitlar():
         counts[s]=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]
     # 2.4.0: "Onay bekleyen" sayısı yalnız onay yetkisi olan projeleri sayar; yalnız görüntüleyebildiği projelerdeki bekleyenler ayrı notta.
     bekleyen_disi=None
-    a=args.to_dict(flat=False); a['durum']=['bekleyen']; _,_,fb=_filtre_sql(MultiDict(a),allowed,bekleyen_kapsam=True)
+    a=_donem_sekme_args(args,donem,'bekleyen').to_dict(flat=False); _,_,fb=_filtre_sql(MultiDict(a),allowed,bekleyen_kapsam=True)  # 2.5.4: sekme kuralı (varsayılan ay + onay ölçütü → eklenme tarihi)
     if fb.get('bekleyen_disi'):
         a['proje']=list(fb['bekleyen_disi']); w,p,_=_filtre_sql(MultiDict(a),allowed)
         n=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]
@@ -1563,11 +1563,10 @@ def kayit_gyazo(kid):
     from . import donusum_isleri
     c=baglanti();record=_kayit_al(kid,'kt');version_check(record)
     if not kayit_izin(record,'gorsel') or record['silindi']:_json_hata(403,'Bu kayıt için görsel dönüştürme yetkiniz yok.')
+    if gorselsiz_mi(record):return jsonify(ok=False,hata='Bu kayıtta görsel yok; dönüştürülecek bir görsel bulunmuyor. Görseli önce "Düzenle" ya da düzeltme talebiyle ekleyin.'),400  # 2.5.4 (K1): anahtar denetiminden önce
     if not os.environ.get('GYAZO_TOKEN','').strip():return jsonify(ok=False,hata='Gyazo anahtarı yapılandırılmadı. Süperadmin sunucudaki gizli ayardan eklemeli.'),400
     path,_=COZUCU.yerel_dosya(dict(record))
-    if not path:
-        if gorselsiz_mi(record):return jsonify(ok=False,hata='Bu kayıtta görsel yok; dönüştürülecek bir görsel bulunmuyor. Görseli önce "Düzenle" ya da düzeltme talebiyle ekleyin.'),400  # 2.5.4 (K1)
-        return jsonify(ok=False,hata='Bu kaydın eşleşmiş yerel görseli yok.'),400
+    if not path:return jsonify(ok=False,hata='Bu kaydın eşleşmiş yerel görseli yok.'),400
     fingerprint=hashlib.sha256()
     with open(path,'rb') as image:
         for part in iter(lambda:image.read(1048576),b''):fingerprint.update(part)

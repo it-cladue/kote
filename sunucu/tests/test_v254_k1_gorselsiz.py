@@ -458,3 +458,14 @@ def test_tarayicida_gorselsiz_kanit_ve_duzenle(web, tmp_path):
     kid = int(re.search(r'KAYIT (\d+)', r.stdout).group(1))
     k_ = kayit(a, kid)
     assert (k_['personel'], k_['link'], k_['link_turu']) == ('GORSELSIZ.TARAYICI', 'https://gyazo.com/fedcba9876543210fedcba9876543210', 'gyazo')
+
+
+def test_gyazo_anahtarsiz_sunucuda_da_gorsel_yok_der(web, monkeypatch):
+    """GYAZO_TOKEN tanımlı olmayan sunucuda görselsiz kayda dönüştürme isteği 'anahtar yok' değil 'bu kayıtta görsel yok' der."""
+    c, a = web
+    monkeypatch.delenv('GYAZO_TOKEN', raising=False)
+    k = istemci()
+    kid = gorselsiz(k)
+    d = k.get('/kayit/%d' % kid, headers=XHR).json
+    r = k.post('/kayit/%d/gyazo' % kid, data=dict(csrf=csrf(k), surum=d['surum']), headers=XHR)
+    assert r.status_code == 400 and 'Bu kayıtta görsel yok' in r.json['hata']

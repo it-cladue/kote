@@ -83,7 +83,7 @@ kayıtlar da zaten böyleydi; hepsi aynı şekilde gösterilir.
 
 ## Testler
 
-`tests/test_v254_k1_gorselsiz.py` (25 test, biri tarayıcı): bağlantısız JSON ve düz form gönderimi, yalnız Personel dolu
+`tests/test_v254_k1_gorselsiz.py` (26 test, biri tarayıcı): bağlantısız JSON ve düz form gönderimi, yalnız Personel dolu
 form, verilen bağlantının yine denetlenmesi (http, izinsiz adres, kimliksiz Gyazo), yalnız 2. alan dolu, form
 işaretleri, mükerrer uyarısı (bağlantıyla / bağlantısız / aynı üye ID), kayıt penceresi JSON'u ve liste / galeri / kart
 (üç yetki düzeyi; 'None' ve boş dış bağlantı yok; `/gorsel` ve `/kucuk` 404), konuşma, Bekleyen onaylar ve ana sayfa,
@@ -116,7 +116,7 @@ Diğer bütün beklentiler aynen duruyor.
   yapıştırıp Kaydet deyince bağlantı pencerede görünmeli. Excel çıktısında bu kaydın görsel hücreleri boş olmalı."
 - **TEST_SONUCLARI satırı** (mevcut satırların biçiminde, en üste): "2.5.4-K1 panelden görselsiz SMS kanıtı (30 Kasım,
   K1 dalında `python3 -m pytest -q -p no:cacheprovider tests --deselect tests/test_paket_manifesti.py` → **1059 passed**,
-  2 deselected, 0 failed; 2.5.3 tabanındaki 1035 teste ek: yeni `tests/test_v254_k1_gorselsiz.py` 25 test — bağlantısız
+  2 deselected, 0 failed; 2.5.3 tabanındaki 1035 teste ek: yeni `tests/test_v254_k1_gorselsiz.py` 26 test — bağlantısız
   JSON / düz form ekleme, yalnız Personel, verilen bağlantının denetimi, yalnız 2. alan → birinci görsel (hatalı formda
   alanında kalır), mükerrer uyarısı bağlantılı / bağlantısız, pencere JSON'u + liste / galeri / kart 'None'suz, konuşma,
   Bekleyen, Excel / CSV / API null, 'Panel (görselsiz)' giriş tipi, veri aktarımı, Gyazo kibar ret, profil, talep ve

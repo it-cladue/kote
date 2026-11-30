@@ -99,7 +99,7 @@ Bir sayı gösteren bağlantı, tıklanınca aynı sayıda kaydı açar:
   kayıt sayısının yanında "Dönem: Bu ay · 1–… <ay>" yazmalı ve ilk satır en yeni kayıt olmalı; **Tümü**'ne basınca
   sayılar ana sayfadaki proje kartlarıyla aynı olmalı; ana sayfadan bir proje kartının **Bekleyen** sayısına tıklayın,
   açılan listenin sayısı karttaki sayıyla aynı olmalı."
-- **TEST_SONUCLARI satırı**: "2.5.4-K2: `tests/test_v254_k2_bu_ay.py` 19 test geçti (varsayılan bu ay, ay sınırı ve
+- **TEST_SONUCLARI satırı**: "2.5.4-K2: `tests/test_v254_k2_bu_ay.py` 21 test geçti (varsayılan bu ay, ay sınırı ve
   İstanbul gece yarısı, dönem kodları, `hepsi`, açık tarihler ve tarihsiz, arama tüm tarihlerde, `?ac=` dönem dışındaki
   kaydı açar, her sekmede yeni → eski ve `sirala=eski`, sayaçlar, 'Bu ay dışında N' notu, çip / Tümü / 'N etkin',
   ana sayfa–Bekleyen onaylar–bildirim bağlantıları `donem=hepsi`, Excel (bu görünüm) dönemi izler, 'Onay zamanı' ölçütünde Onay bekleyen sekmesi boşalmaz, ayın 1'i / pazartesi Hızlı

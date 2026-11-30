@@ -542,3 +542,43 @@ def test_tarayicida_hizli_pazartesi(kasim, tmp_path, monkeypatch):
             sunucu.close()
         except Exception:
             pass
+
+
+# =============================================================== 5c. son kontrol düzeltmeleri (koordinatör)
+def test_yalniz_goruntulenen_bekleyen_notu_sekme_kuralina_uyar(web, monkeypatch):
+    """Varsayılan ay + 'Onay zamanı' ölçütünde "N kayıt yalnız görüntüleyebildiğiniz projelerde" notu da eklenme tarihine
+    göre sayar (önceden onay zamanına göre süzüp bekleyenleri hiç saymıyordu)."""
+    c, a = web
+    saat(monkeypatch, 2026, 12, 1, 0, 30)
+    hesap(a, 'karma', 'OF:oku,kt;PA:oku')
+    ekle(a, 'PABEK', '2026-12-01 00:10:00', proje='PA')
+    ekle(a, 'PAESKI', '2026-11-20 00:10:00', proje='PA')
+    ekle(a, 'OFBEK', '2026-12-01 00:12:00')
+    login(c, 'karma')
+    html = sayfa(c, '/kayitlar', durum='bekleyen', tarih_alani='onay')
+    assert sayac(html, 'bekleyen') == 1 and var(html, 'OFBEK')
+    assert 'id="bekleyen-disi-not"' in html and '+1 görüntüleyebildiğiniz projelerde' in html, re.findall(r'bekleyen-disi[^<]*', html)[:3]
+    # Ölçütsüz varsayılan ay da aynı sayıyı verir; tüm tarihlerde PA'nın iki bekleyeni sayılır.
+    html = sayfa(c, '/kayitlar', durum='bekleyen')
+    assert '+1 görüntüleyebildiğiniz projelerde' in html
+    html = sayfa(c, '/kayitlar', durum='bekleyen', donem='hepsi')
+    assert '+2 görüntüleyebildiğiniz projelerde' in html
+
+
+def test_excel_bu_gorunum_sekmenin_durumunu_tasir(kasim):
+    """"Excel (bu görünüm)" açık sekmenin durumunu da taşır: Onay bekleyen sekmesinden alınan dosyada yalnız bekleyenler olur
+    (önceden bağlantı durum taşımıyor, çıktı varsayılan 'hepsi' ile onaylı ve silinenleri de içeriyordu)."""
+    c, a, ids = kasim
+    beklenen = {'bekleyen': {'KAS01', 'KAS15'}, 'onayli': {'KAS10'}, 'silinen': {'KAS14'}, 'hepsi': {'KAS01', 'KAS10', 'KAS14', 'KAS15'}}
+    for durum, kisiler in beklenen.items():
+        html = sayfa(c, '/kayitlar', durum=durum) if durum != 'bekleyen' else sayfa(c, '/kayitlar')  # varsayılan sekme bekleyen
+        m = re.search(r'<a class="btn" href="([^"]+)"[^>]*>Excel \(bu görünüm\)', html)
+        assert m, durum
+        url = m.group(1).replace('&amp;', '&')
+        assert sorgu(url).get('durum') == durum and sorgu(url).get('donem') == 'bu_ay', (durum, url)
+        r = c.get(url)
+        assert r.status_code == 200, durum
+        wb = openpyxl.load_workbook(io.BytesIO(r.data))
+        personeller = {row[3] for row in wb['Kayıtlar'].iter_rows(min_row=2, values_only=True)}
+        assert personeller == kisiler, (durum, personeller)
+        assert len(personeller) == sayac(html, durum), durum
