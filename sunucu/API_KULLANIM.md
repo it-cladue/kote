@@ -410,8 +410,8 @@ Kurallar:
 Bu betik imleci `imlec.json` dosyasında saklar; zamanlayıcıyla (cron / Görev Zamanlayıcı) 5 dakikada bir çalıştırın. `kaydet`,
 `sil` ve `yorum_kaydet` işlevlerini kendi veritabanınıza yazacak biçimde doldurun (birincil anahtar: `id`; "ekle ya da güncelle").
 Yorumlar kayıtla birlikte geldiği için ayrı bir yorum imleci gerekmez. Yalnız bazı kişileri izliyorsanız (2.5.5) aynı betikte
-`iste(...)` çağrısına `personel="210,280"` ekleyin ve imleci o süzgece ait bir anahtarda saklayın (ör. `imlec["kayit:210,280"]`);
-tek süzgeçli akış kuralı için yukarıya bakın.
+`iste(...)` çağrısına `personel="210,280"` ekleyin ve imleci o süzgece ait bir anahtarda saklayın (ör. `imlec["kayit:210,280"]`;
+başlangıç sözlüğüne de bu anahtarı ekleyin ya da `imlec.get("kayit:210,280", "")` kullanın); tek süzgeçli akış kuralı için yukarıya bakın.
 
 ```python
 import json, os, time
