@@ -1,9 +1,14 @@
-# Kanıt Paneli API (2.3.2) — kullanım belgesi
+# Kanıt Paneli API (2.3.2 – 2.5.5) — kullanım belgesi
 
 Başka bir panel ya da sistem, Kanıt Paneli verisini **salt okunur** olarak bu API ile çeker. API kayıt ekleyemez,
 değiştiremez, silemez; onay veremez. Tüm adresler `/api/v1/` ile başlar ve JSON döner.
 
 Aşağıdaki örneklerde `https://panel.ornek` yerine kendi panel adresinizi, `kp_…` yerine size verilen anahtarı yazın.
+
+**2.5.5:** başka bir panel personel bazında veri çekebilir: `GET /api/v1/personeller` kapsamdaki personel kodlarını ve
+sayılarını verir (§3.8); `GET /api/v1/kayitlar?personel=210` bir kişinin kayıtlarını tam eşleşmeyle verir (§3.2);
+`GET /api/v1/degisiklikler?personel=210` yalnız seçilen kişilerin değişikliklerini izler (§3.7). Eski parametreler ve yanıt
+alanları aynen çalışır.
 
 ## 1. Anahtar oluşturma (süperadmin)
 
@@ -82,6 +87,27 @@ Katalogda olmayan başka bir değer sıfır kayıt döndürür. **Dikkat:** `/ap
 sayının kayıtlarını çekmek için `kategori=` değil `kategori_basligi=` kullanın. `kategori=` yalnız kayıttaki yazıma eşit olanları
 verdiği için sayılar farklı çıkabilir (ör. `kategori=DDS` kodu `dds` olan "Eski Sessiz" kaydını almaz, `kategori_basligi=DDS` alır).
 Bir kaydın `ETag`'i (`/api/v1/kayit/<id>`) başlığı da içerir: katalogda kategori adı değişince eski önbellek yeniden yüklenir.
+
+(2.5.5) **Tam eşleşen süzgeçler** — `q` parça aramasıdır (`q=21` personeli 210 ya da 2100 olanı, üye ID'si 4421 olanı da
+bulur); aşağıdakiler ise yalnız değeri **birebir aynı** olan kayıtları verir. Hepsi birbiriyle ve diğer süzgeçlerle (`proje`,
+`durum`, `tarih1`/`tarih2`/`tarihsiz`, `kategori`, `kategori_basligi`, `q`, `ekleyen`) **VE** ile birleşir. Değerin baş/son
+boşluğu (istekte de kayıtta da) yok sayılır. Verilen süzgeçler yanıttaki `suzgec` içinde geri yazılır.
+
+| Parametre | Anlamı |
+|---|---|
+| `personel` | Personel kodu. Birden çok kişi için tekrarlayın (`personel=210&personel=280`) ya da **tek** parametrede virgülle ayırın (`personel=210,280`); en çok **50** değer (fazlası 400). Parametre tekrarlanırsa değerler **olduğu gibi** alınır, virgülden bölünmez: virgül içeren bir kod (ör. `Ali, Veli`) yalnız böyle istenir, tek kod için boş ikinci parametreyle: `personel=Ali%2C%20Veli&personel=`. En kolayı `/personeller` satırındaki hazır `sorgu` alanını kullanmaktır (§3.8). Değer kesilmez (uzun kodlar da birebir aranır). Büyük/küçük harf **ayrıdır** (panelin Kayıtlar süzgeci ve `/personel-ozet` satırlarıyla aynı: `Ali` ve `ali` iki ayrı satırdır). `__bos__` = personeli boş kayıtlar. `suzgec.personel` liste olarak döner. |
+| `uye_id`, `ana_uye_id`, `lead_id` | Tek değer, tam eşleşme, büyük/küçük harf duyarsız; `__bos__` = alanı boş kayıtlar. |
+| `tip` | `sessiz` ya da `telesekreter` (harf duyarsız; kayıttaki `Sessiz` / `SESSIZ` yazımları da). Başka değer → 400. |
+| `kaynak` | `telegram`, `panel` ya da `excel` (`excel` eski Excel aktarımının iki yazımını, `legacy_excel` ve `excel`, kapsar). Başka değer → 400. |
+
+```bash
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?personel=210&adet=500"
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?personel=210&personel=280&proje=OF&durum=onayli&tip=sessiz&tarih1=2026-11-01"
+```
+
+Harf duyarsızlık (`uye_id`, `ana_uye_id`, `lead_id`, `tip`) Unicode kuralına göredir, Türkçe kurala göre değil: `İ` (noktalı büyük
+İ) ile `i` aynı sayılmaz (`uye_id=id1` kayıttaki `İD1`'i bulmaz; `tip=SESSİZ` 400 döner). Değeri kayıttaki yazımıyla ya da Türkçe
+harfsiz (`SESSIZ`, `sessiz`) gönderin.
 
 ```bash
 curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?proje=OF&kategori_basligi=__manuel__&adet=200"
@@ -320,7 +346,7 @@ Başka bir panel / veritabanı bu paneldeki kayıtları kendi tablosunda **günc
 
 | Uç | Ne verir | Parametre |
 |---|---|---|
-| `GET /api/v1/degisiklikler` | Son çekimden bu yana eklenen / değişen kayıtlar (tam kayıt, **bütün yorumlarıyla**), silinenler ve kapsam dışına çıkanlar | `sonra` (bir önceki yanıttaki `sonraki_imlec`; boş = baştan), `limit` (1–500, varsayılan 200), `proje` |
+| `GET /api/v1/degisiklikler` | Son çekimden bu yana eklenen / değişen kayıtlar (tam kayıt, **bütün yorumlarıyla**), silinenler ve kapsam dışına çıkanlar | `sonra` (bir önceki yanıttaki `sonraki_imlec`; boş = baştan), `limit` (1–500, varsayılan 200), `proje`, `personel` (2.5.5; aşağıya bakın) |
 | `GET /api/v1/yorumlar` | Yorumlar, numara sırasıyla (yorumlar yalnız eklenir; değişmez, silinmez). Yalnız şu an kapsamdaki kayıtların yorumları: eşitleme için değil, toplu okuma için | `sonra_id` (son alınan yorum no; 0 = baştan), `limit` (1–1000, varsayılan 500), `proje` |
 | `GET /api/v1/projeler` | Kapsamdaki projeler: `kod`, `ad`, `renk`, `sira`, `aktif` | — (ETag'li; değişmediyse 304) |
 | `GET /api/v1/kategoriler` | Kategoriler: `kod`, `ad`, `mod`, `aktif`, `projeler` (açık olduğu proje kodları) | — (ETag'li) |
@@ -355,17 +381,37 @@ Kurallar:
   yorumlarını verir ve imleci geçtiği yorumlara geri dönmez; eşitlemede onu kullanmayın.
 - **Silinenler** (`silinenler`): panelde silinen kayıt (yumuşak silme). Kendi tablonuzda silin ya da "silindi" diye işaretleyin. Geri
   alınan kayıt yeniden `eklenen_guncellenen` içinde (`silindi: false`) gelir.
-- **Kapsam dışı** (`kapsam_disi`): yalnız "yalnız onaylı" anahtarda, onayı kaldırılan kayıt. Kendi tablonuzdan çıkarın. Hiç onaylanmamış
-  bekleyen kayıtlar bu anahtara hiç görünmez.
+- **Kapsam dışı** (`kapsam_disi`): yalnız "yalnız onaylı" anahtarda, onayı kaldırılan kayıt (`neden: "onay_kaldirildi"`). Kendi
+  tablonuzdan çıkarın. Hiç onaylanmamış bekleyen kayıtlar bu anahtara hiç görünmez. (2.5.5) `personel` süzgeciyle ayrıca
+  `neden: "personel_disi"` gelir (aşağıya bakın); aşağıdaki (§3.7.1) Python örneği ikisini de siler.
 - Kayıt başka bir projeye taşınır ve anahtarın kapsamından çıkarsa artık gelmez; böyle bir durum için ara sıra (ör. haftada bir) tam
   karşılaştırma yapın ya da sunucuda `disa-aktar` paketini alın.
+- **(2.5.5) Personel süzgeci** (`personel`, `/kayitlar`'daki gibi: tekrarlanabilir ya da virgüllü, en çok 50, tam eşleşme,
+  `__bos__` = personelsiz): yalnız bazı kişileri tutan bir panel içindir. Seçilen kişilerin kayıtları her zamanki gibi
+  `eklenen_guncellenen` / `silinenler` / `kapsam_disi` içinde gelir. Aynı dönemde değişen **başka kişilerin** kayıtları yalnız
+  numarayla `kapsam_disi` içinde `neden: "personel_disi"` olarak gelir (içerikleri verilmez). Bu sayede bir kaydın personeli
+  sizin süzgecinizden başka birine değiştirilirse de haberiniz olur: tablonuzda o numara **varsa silin, yoksa yok sayın**.
+  Personeli sizin kişinize değiştirilen kayıt da tam kayıt olarak gelir. (Panel kayıtların eski personelini saklamadığı için
+  "personeli değişti" ile "hiç sizin kişiniz değildi" ayrılamaz; ikisi de `personel_disi` gelir.) Süzgeçli istekte
+  yanıtta ayrıca `suzgec: {"personel": [...]}` döner; `limit` bu satırları da sayar.
+- **Süzgeçli akış kendi imlecini tutar.** `personel` (ya da `proje`) süzgeciyle çeken istemci `sonraki_imlec`'i o süzgeç için ayrı
+  saklamalıdır: süzgeçli ve süzgeçsiz çekimler aynı imleci paylaşırsa, süzgeçli turda geçilen başka kişilerin kayıtları süzgeçsiz
+  kopyada hiç gelmez.
+- **Kişi başına ayrı akış açmayın: tek süzgeçli akış kullanın.** İzlediğiniz **bütün** kişileri tek bir akışa koyun
+  (`personel=210,280,…`, en çok 50) ve o akış için **tek** imleç tutun. 50'den fazla kişi ya da herkes izleniyorsa süzgeçsiz
+  akışı kullanın. İki ayrı süzgeçli akış (ör. biri `personel=210`, biri `personel=280`) **asla aynı tabloya** yazmamalıdır: her
+  akış ötekinin kayıtlarını `personel_disi` olarak bildirir ve yukarıdaki "varsa silin" kuralıyla birbirinin kayıtlarını siler;
+  ayrıca her akış sistemdeki bütün değişiklikleri baştan tarar. Kişi listesini değiştirdiğinizde (yeni kişi eklediğinizde ya da
+  çıkardığınızda) o tek akışı boş imleçle (`sonra=`) baştan başlatın ya da süzgeçsiz akışa geçin. `proje` süzgecinde başka projelerin kayıtları hiç gelmez (yukarıdaki proje taşıma notu geçerlidir).
 - Saatler sunucunun yerel saatidir (İstanbul), `YYYY-AA-GG SS:DD:ss`.
 
 #### 3.7.1 Örnek: 5 dakikada bir çekim (Python)
 
 Bu betik imleci `imlec.json` dosyasında saklar; zamanlayıcıyla (cron / Görev Zamanlayıcı) 5 dakikada bir çalıştırın. `kaydet`,
 `sil` ve `yorum_kaydet` işlevlerini kendi veritabanınıza yazacak biçimde doldurun (birincil anahtar: `id`; "ekle ya da güncelle").
-Yorumlar kayıtla birlikte geldiği için ayrı bir yorum imleci gerekmez.
+Yorumlar kayıtla birlikte geldiği için ayrı bir yorum imleci gerekmez. Yalnız bazı kişileri izliyorsanız (2.5.5) aynı betikte
+`iste(...)` çağrısına `personel="210,280"` ekleyin ve imleci o süzgece ait bir anahtarda saklayın (ör. `imlec["kayit:210,280"]`);
+tek süzgeçli akış kuralı için yukarıya bakın.
 
 ```python
 import json, os, time
@@ -427,7 +473,71 @@ yükleyebilirsiniz; ardından API çekimini **boş imleçle** başlatın. İlk t
 sayesinde yalnız güncellenir, çoğalmaz; sonraki turlar yalnız değişenleri getirir. Hız: dakikada 120 istek sınırında sayfa başına 500
 kayıtla dakikada ~60.000 kayıt çekilir.
 
+### 3.8 `GET /api/v1/personeller` (2.5.5)
+
+Kapsamdaki **personel kodlarının listesi** ve sayıları. Başka bir panel kişileri buradan bulur, sonra her kişinin kayıtlarını
+`/api/v1/kayitlar?personel=<kod>` ile çeker. Silinmiş kayıtlar sayılmaz; anahtarın proje kapsamı uygulanır.
+
+| Parametre | Değerler (varsayılan kalın) |
+|---|---|
+| `proje` | Proje kodu; birden çok için tekrarlayın ya da virgülle ayırın. Kapsam dışı → 403. Boş = anahtarın tüm projeleri. |
+| `durum` | **`hepsi`** \| `onayli` \| `bekleyen`. "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). |
+| `tarih1`, `tarih2`, `tarihsiz=1` | `/kayitlar` ile aynı (kanıt tarihi; iki uç dahil). |
+| `personel` | İsteğe bağlı: yalnız bu kişilerin satırları (`/kayitlar` ile aynı kural: tekrarlanabilir ya da virgüllü, en çok 50, `__bos__`). |
+| `sayfa`, `adet` | Sayfa (1'den) ve sayfa başına kişi (1–1000, varsayılan **500**). |
+
+Bu uç yalnız yukarıdaki parametreleri uygular. `/kayitlar`'a özgü süzgeçler (`kategori`, `kategori_basligi`, `q`, `ekleyen`,
+`uye_id`, `ana_uye_id`, `lead_id`, `tip`, `kaynak`) burada **uygulanmaz**; verilirse liste süzülmeden döner ve `uyari` hangi
+parametrelerin yok sayıldığını söyler. O süzgeçlerle sayı için `/api/v1/kayitlar` kullanın.
+
+```bash
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/personeller?proje=OF&durum=onayli"
+```
+
+Örnek yanıt:
+
+```json
+{"ok": true, "toplam_kisi": 3, "sayfa": 1, "adet": 500, "sayfa_sayisi": 1,
+ "suzgec": {"proje": ["OF"], "durum": "onayli", "tarih1": "", "tarih2": ""},
+ "personeller": [
+   {"personel": "210", "bos": false, "sorgu": "personel=210", "toplam": 15, "onayli": 15, "bekleyen": 0,
+    "ilk_tarih": "2026-10-02 09:14:00", "son_tarih": "2026-11-27 16:40:12", "projeler": ["OF"],
+    "kategoriler": {"CVPS": 12, "DDS": 2, "Manuel kayıt": 1}},
+   {"personel": "280", "bos": false, "sorgu": "personel=280", "toplam": 4, "onayli": 4, "bekleyen": 0,
+    "ilk_tarih": "2026-11-03 10:00:00", "son_tarih": "2026-11-20 11:30:00", "projeler": ["OF"],
+    "kategoriler": {"DDT": 4}},
+   {"personel": "(boş)", "bos": true, "sorgu": "personel=__bos__", "toplam": 1, "onayli": 1, "bekleyen": 0,
+    "ilk_tarih": null, "son_tarih": null, "projeler": ["OF"], "kategoriler": {"(boş)": 1}}
+ ]}
+```
+
+- Sıra: `toplam` çoktan aza, eşitse koda göre; personeli boş kayıtlar (`"personel": "(boş)"`, `"bos": true`) her zaman **en
+  sonda**. O grubun kayıtlarını `/kayitlar?personel=__bos__` verir.
+- **`sorgu`**: satırın kayıtlarını birebir veren hazır sorgu parçası; `/api/v1/kayitlar?` + `sorgu` (gerekirse `&adet=500&sayfa=…`
+  ekleyin). Kodu kendiniz URL'e yazmak yerine bunu kullanın: virgül içeren kodu (`"Ali, Veli"` →
+  `personel=Ali%2C%20Veli&personel=`), boş grubu (`personel=__bos__`) ve özel karakterleri doğru verir. Satırları kendi
+  tablonuzda `personel` ile değil (`personel`, `bos`) ikilisiyle (ya da `sorgu` ile) ayırın: personeli gerçekten `(boş)` yazılmış bir
+  kişi de `"personel": "(boş)"`, `"bos": false` olarak görünebilir.
+- Kodlar `/personel-ozet` satırlarıyla aynı gruplanır: baş/son boşluk yok sayılır, büyük/küçük harf ayrıdır. `donem=hepsi`
+  ile `/personel-ozet` satırlarının `toplam` / `onayli` / `bekleyen` değerleri ve sıfır olmayan sütunları buradakiyle aynıdır.
+- Bir satırdaki `toplam`, aynı süzgeçlerle `/api/v1/kayitlar?personel=<kod>` yanıtının `toplam`'ına eşittir; `kategoriler`
+  içindeki her sayı `kategori_basligi=<başlık>` ile çekilen kayıtların sayısıdır (`Manuel kayıt` → `__manuel__`, `(boş)` →
+  `__bos__`). Kategori anahtarları panelin başlığıdır (katalog adı, `Manuel kayıt` ya da `(boş)`); yalnız kaydı olanlar yazılır.
+- `ilk_tarih` / `son_tarih`: kişinin en eski ve en yeni kanıt tarihi (tarihsiz kayıtlar katılmaz; hiç tarihli kaydı yoksa `null`).
+  `projeler`: kişinin kaydı olan proje kodları.
+- `toplam_kisi` bütün kişilerin sayısıdır (boş grup dahil); `sayfa_sayisi` kadar sayfa vardır.
+
+**Başka panel için önerilen akış:** (1) `/api/v1/personeller` ile kodları alın; (2) her kişi için
+`/api/v1/kayitlar?<sorgu>&adet=500&sayfa=1…` ile kayıtları çekin (birkaç kişiyi tek istekte de alabilirsiniz:
+`personel=210,280`); (3) güncel tutmak için izlediğiniz **bütün** kişileri **tek** bir akışa koyun:
+`/api/v1/degisiklikler?personel=210,280,…` (en çok 50 kişi, tek imleç, §3.7); herkesi ya da 50'den fazla kişiyi izliyorsanız
+süzgeçsiz `/api/v1/degisiklikler` kullanın. Kişi başına ayrı akış açıp aynı tabloya yazmayın (§3.7: akışlar birbirinin kayıtlarını
+siler).
+
 ## 4. Alan sözlüğü
+
+(2.5.5) Alanlar değişmedi. `personel`, `uye_id`, `ana_uye_id`, `lead_id`, `tip` ve `kaynak` alanları artık `/kayitlar`'da aynı
+adlı tam eşleşen süzgeçlerle de sorgulanabilir (§3.2).
 
 | Alan (`/kayitlar` JSON) | SQL sütunu | Anlamı |
 |---|---|---|
@@ -458,7 +568,7 @@ Tüm hatalar `{"ok": false, "hata": "<Türkçe açıklama>", "kod": <HTTP kodu>}
 
 | Kod | Ne zaman |
 |---|---|
-| 400 | Geçersiz parametre (tarih, `durum`, `adet`), hatalı JSON gövde, SQL söz dizimi/süre/parametre hatası. |
+| 400 | Geçersiz parametre (tarih, `durum`, `adet`, `tip`, `kaynak`, 50'den fazla `personel`), hatalı JSON gövde, SQL söz dizimi/süre/parametre hatası. |
 | 401 | Anahtar yok, biçimi yanlış, geçersiz, iptal edilmiş ya da süresi dolmuş. |
 | 403 | Kapsam dışı proje istendi; SQL ya da görsel izni yok; SQL sorgusu izin verilmeyen bir tabloya/işleme erişiyor. |
 | 404 | Kayıt yok ya da kapsam dışı; görsel yok; bilinmeyen uç; API kapalı (`API_ACIK=0`). |

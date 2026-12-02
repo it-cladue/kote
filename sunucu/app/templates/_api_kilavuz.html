@@ -9,6 +9,7 @@
     {% for u in kilavuz.uclar %}<tr><td><span class="durum-etiket notr tek-satir">{{ u.yontem }}</span></td><td><code data-api-uc="{{ u.yontem }} {{ u.yol }}">{{ u.yol }}</code></td><td>{{ u.amac }}{% if u.izin %}<br><small>Anahtarda "{{ u.izin }}" izni gerekir</small>{% endif %}</td><td><small>{{ u.parametreler }}</small></td></tr>{% endfor %}
     </tbody></table></div>
     <p class="kucukyazi">Her istekte başlık: <code>Authorization: Bearer {{ kilavuz.anahtar }}</code>. Tarihler <code>YYYY-AA-GG</code>. Birden çok proje: <code>proje=OF&amp;proje=PA</code>. Silinmiş kayıtlar hiçbir uçta görünmez; "yalnız onaylı" anahtar yalnız onaylıları görür.</p>
+    <p class="kucukyazi" data-api-personel-notu>Başka bir panel kişi kişi çekecekse: önce <code>/api/v1/personeller</code> ile personel kodlarını ve sayılarını alın, sonra her kişi için <code>/api/v1/kayitlar?personel=210&amp;adet=500</code> (birden çok kişi: <code>personel=210&amp;personel=280</code>; virgül içeren kodlar için satırdaki hazır <code>sorgu</code> alanını kullanın). Güncel tutmak için izlenen bütün kişileri tek <code>/api/v1/degisiklikler?personel=…</code> akışına koyun (tek imleç). <code>personel</code>, <code>uye_id</code>, <code>tip</code>, <code>kaynak</code> tam eşleşir; <code>q</code> ise parça aramasıdır (<code>q=21</code> 210'u da bulur).</p>
   </details>
 
   <details class="api-kilavuz-bolum" open>

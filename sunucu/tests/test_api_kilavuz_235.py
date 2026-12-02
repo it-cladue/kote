@@ -83,7 +83,8 @@ def test_kilavuz_karti_bes_ornek_gercek_adresle(web):
     assert 'UrlFetchApp.fetch' in b['sheets']['kod'] and 'IMPORTDATA' in b['sheets']['govde']
     # Uç tablosu personel-ozet dahil; hata tablosu ve istek sınırı
     uclar = re.findall(r'data-api-uc="([A-Z]+) ([^"]+)"', html)
-    assert ('GET', '/api/v1/personel-ozet') in uclar and ('POST', '/api/v1/sorgu') in uclar and len(uclar) == 10
+    assert ('GET', '/api/v1/personel-ozet') in uclar and ('POST', '/api/v1/sorgu') in uclar and len(uclar) == 11
+    assert ('GET', '/api/v1/personeller') in uclar  # 2.5.5 (L): dış panelin kişi listesi
     assert ('GET', '/api/v1/degisiklikler') in uclar and ('GET', '/api/v1/yorumlar') in uclar  # 2.5.0 (E): sürekli çekim uçları
     assert re.findall(r'data-api-hata="(\d+)"', html) == ['400', '401', '403', '404', '429']
     assert '<b data-api-dakika>%d</b>' % api.dakika_siniri() in html
@@ -121,6 +122,7 @@ def test_orneklerdeki_uclar_var_ve_calisir(web):
     adresler.add('/api/v1/kayitlar?durum=onayli&adet=500&sayfa=1')
     assert {'/api/v1/ozet', '/api/v1/personel-ozet?donem=ay&grup=personel&sutun=kategori'} <= adresler
     assert any(u.startswith('/api/v1/kayitlar?durum=onayli&tarih1=') for u in adresler)
+    assert {'/api/v1/personeller', '/api/v1/kayitlar?personel=210&adet=500'} <= adresler  # 2.5.5 (L): kişi başı çekim örneği
     for url in sorted(adresler):
         r = c.get(url, headers=B(k))
         assert r.status_code == 200 and r.get_json()['ok'] is True, (url, r.status_code, r.data[:200])
@@ -205,12 +207,15 @@ def test_curl_ve_python_ornekleri_canli_sunucuda_calisir(canli):
     r = subprocess.run([sys.executable, '-c', o['python']], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     assert 'Toplam: 2' in r.stdout and '1 kayıt' in r.stdout  # durum=onayli → 1 kayıt
+    assert '210: 0 kayıt' in r.stdout  # 2.5.5 (L): tek personel örneği çalışır
     if not shutil.which('curl'):
         pytest.skip('curl yok')
     r = subprocess.run(['bash', '-c', o['curl']], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     yanitlar = [json.loads(s) for s in r.stdout.splitlines() if s.strip()]
-    assert len(yanitlar) == 3 and all(y['ok'] for y in yanitlar)
+    assert len(yanitlar) == 5 and all(y['ok'] for y in yanitlar)
+    # 2.5.5 (L): kişi listesi ve tek kişinin (210; örnek veride yok) kayıtları
+    assert [x['personel'] for x in yanitlar[3]['personeller']] == ['P123', 'P124'] and yanitlar[4]['suzgec']['personel'] == ['210']
     assert yanitlar[0] == api_kilavuz.ORNEK_OZET
     if shutil.which('pwsh'):
         r = subprocess.run(['pwsh', '-NoProfile', '-Command', o['powershell'].replace('Export-Csv -Path kayitlar.csv', 'Out-Null #')],

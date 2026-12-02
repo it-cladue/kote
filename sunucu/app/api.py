@@ -284,7 +284,71 @@ def _tarih_suzgeci(kosul, par):
     return dict(tarih1=t1, tarih2=t2), uyari
 
 
-def _suzgec(durum_kullan=True):
+PERSONEL_EN_COK = 50  # 2.5.5 (L): tek istekte en çok bu kadar personel kodu
+TIP_DEGERLERI = ('sessiz', 'telesekreter')
+# 2.5.5 (L): kaynak süzgecinin değerleri → veritabanındaki yazımlar ('excel' eski Excel aktarımının iki yazımını kapsar)
+KAYNAK_DEGERLERI = {'telegram': ('telegram',), 'panel': ('panel',), 'excel': ('legacy_excel', 'excel')}
+
+
+def _personel_listesi():
+    """2.5.5 (L): ``personel`` parametresi. Tek kez verilirse virgülle bölünür (``personel=210,280``); tekrarlanırsa her değer
+    OLDUĞU GİBİ alınır, bölünmez (``personel=210&personel=Ali, Veli``) — personel serbest metindir, virgül içeren kod ancak
+    böyle istenebilir (tek kod için boş ikinci parametre: ``personel=Ali, Veli&personel=``; /personeller satırındaki ``sorgu``
+    bunu hazır verir). Baş/son kırpılır (uzunluk kesilmez), boşlar atılır, tekrarlar tek sayılır (ilk sıra korunur);
+    '__bos__' = personeli boş kayıtlar. En çok PERSONEL_EN_COK değer, aşan istek 400."""
+    from . import personel_ozeti as po
+    ham = request.args.getlist('personel')
+    parcalar = str(ham[0]).split(',') if len(ham) == 1 else ham
+    liste = []
+    for p in parcalar:
+        p = po.kirp(p)
+        if p:
+            liste.append(p)
+    liste = list(dict.fromkeys(liste))
+    if len(liste) > PERSONEL_EN_COK:
+        raise _Red(400, 'personel en çok %d değer olabilir (%d verildi); listeyi bölüp ayrı isteklerle çekin.' % (PERSONEL_EN_COK, len(liste)))
+    return liste
+
+
+def _personel_kosulu(liste):
+    """Panelin Kayıtlar süzgeciyle aynı kural: kırpılmış değere tam eşitlik (büyük/küçük harf ayrı; /personel-ozet satırlarıyla
+    aynı gruplama). '__bos__' → boş ya da NULL."""
+    from . import personel_ozeti as po
+    degerler = ['' if p == po.BOS_DEGER else p for p in liste]
+    return po.kirp_sql('personel') + ' IN (%s)' % ','.join('?' * len(degerler)), degerler
+
+
+def _tam_suzgecler(kosul, par, meta):
+    """2.5.5 (L): /kayitlar için tam eşleşen süzgeçler (q= parça aramasından ayrı). Yanıttaki ``suzgec``e yalnız verilenler yazılır."""
+    from . import personel_ozeti as po
+    personel = _personel_listesi()
+    if personel:
+        ks, kp = _personel_kosulu(personel)
+        kosul.append(ks); par.extend(kp)
+        meta['personel'] = personel
+    for ad in ('uye_id', 'ana_uye_id', 'lead_id'):
+        deger = po.kirp(request.args.get(ad))  # kesilmez: kesilen değer başka bir koda denk düşebilirdi
+        if deger:
+            kosul.append(po.kirp_sql(ad) + ' COLLATE UNICODE_NOCASE=?'); par.append('' if deger == po.BOS_DEGER else deger)
+            meta[ad] = deger
+    tip = po.kirp(request.args.get('tip')).lower()
+    if tip:
+        if tip not in TIP_DEGERLERI:
+            raise _Red(400, 'tip yalnız sessiz ya da telesekreter olabilir (büyük/küçük harf fark etmez).')
+        kosul.append(po.kirp_sql('tip') + ' COLLATE UNICODE_NOCASE=?'); par.append(tip)
+        meta['tip'] = tip
+    kaynak = po.kirp(request.args.get('kaynak')).lower()
+    if kaynak:
+        if kaynak not in KAYNAK_DEGERLERI:
+            raise _Red(400, 'kaynak yalnız telegram, panel ya da excel olabilir (excel = eski Excel aktarımı: legacy_excel ve excel).')
+        yazimlar = KAYNAK_DEGERLERI[kaynak]
+        kosul.append(po.kirp_sql('kaynak') + ' COLLATE UNICODE_NOCASE IN (%s)' % ','.join('?' * len(yazimlar))); par.extend(yazimlar)
+        meta['kaynak'] = kaynak
+
+
+def _suzgec(durum_kullan=True, liste=True):
+    """durum_kullan: durum süzgeci (/ozet'te yok). liste: /kayitlar'a özgü süzgeçler (kategori, kategori_basligi, q, ekleyen ve
+    2.5.5 tam eşleşenler); /personeller yalnız proje + durum + tarih kullanır."""
     kosul, par = _kapsam_sql()
     secili = _secili_projeler()
     if secili:
@@ -306,7 +370,7 @@ def _suzgec(durum_kullan=True):
     if durum_uyari:
         uyari = durum_uyari + (' ' + uyari if uyari else '')
     meta = dict(proje=secili, durum=durum, **tarihler)
-    if durum_kullan:
+    if durum_kullan and liste:
         kategori = (request.args.get('kategori') or '').strip()[:120]
         if kategori:
             kosul.append('kategori COLLATE UNICODE_NOCASE=?'); par.append(kategori)
@@ -329,6 +393,7 @@ def _suzgec(durum_kullan=True):
         if ekleyen:
             kosul.append('(ekleyen_ad LIKE ? OR ekleyen_id=?)'); par += ['%' + ekleyen + '%', ekleyen]
         meta.update(kategori=kategori, q=q, ekleyen=ekleyen)
+        _tam_suzgecler(kosul, par, meta)
     return ' AND '.join(kosul), par, meta, uyari
 
 
@@ -454,6 +519,73 @@ def kayitlar():
     return jsonify(sonuc)
 
 
+# 2.5.5 (L): /kayitlar'a özgü süzgeçler; /personeller bunları uygulamaz ve verilirse uyari ile söyler (sessizce yok saymaz).
+PERSONELLER_UYGULANMAYAN = ('kategori', 'kategori_basligi', 'q', 'ekleyen', 'uye_id', 'ana_uye_id', 'lead_id', 'tip', 'kaynak')
+
+
+def _personel_sorgusu(x):
+    """/personeller satırının kayıtlarını birebir veren hazır sorgu parçası (``/api/v1/kayitlar?`` + sorgu). Virgül içeren kod
+    bölünmesin diye tekrarlı biçimle (boş ikinci parametre) yazılır; personeli boş grup '__bos__'."""
+    from urllib.parse import quote, urlencode
+    from . import personel_ozeti as po
+    if x['bos']:
+        return 'personel=' + po.BOS_DEGER
+    ciftler = [('personel', x['personel'])] + ([('personel', '')] if ',' in x['personel'] else [])
+    return urlencode(ciftler, quote_via=quote, safe='')
+
+
+@bp.route('/personeller')
+def personeller():
+    """2.5.5 (L): kapsamdaki personel kodları ve sayıları (dış panel kişi listesini buradan bulur). Süzgeç: proje, durum, tarih1/2,
+    tarihsiz (/kayitlar ile aynı anlam). Gruplama /personel-ozet ile aynı: kırpılmış personel, büyük/küçük harf ayrı; kategoriler
+    panel başlığıyla (katalog adı, 'Manuel kayıt', '(boş)'). Sıra: toplam çoktan aza, sonra ada göre; personeli boş grup en sonda."""
+    from . import kategori_baslik as kb
+    from . import personel_ozeti as po
+    c = _panel().baglanti()
+    where, par, meta, uyari = _suzgec(liste=False)
+    personel = _personel_listesi()
+    if personel:
+        ks, kp = _personel_kosulu(personel)
+        where += ' AND ' + ks; par = list(par) + kp
+        meta['personel'] = personel
+    yok = [ad for ad in PERSONELLER_UYGULANMAYAN if (request.args.get(ad) or '').strip()]
+    if yok:
+        not_ = ('Bu uç şu parametreleri uygulamaz, yok sayıldı: %s. Kişi listesi yalnız proje, durum, tarih1/tarih2/tarihsiz ve '
+                'personel ile süzülür; bu süzgeçlerle sayı için /api/v1/kayitlar kullanın.' % ', '.join(yok))
+        uyari = (uyari + ' ' + not_) if uyari else not_
+    sayfa = _tam_sayi('sayfa', 1, 1, 1000000)
+    adet = _tam_sayi('adet', 500, 1, 1000)
+    harita = kb.baslik_haritasi(c)
+    kisiler = {}
+    sql = ("SELECT %s g,%s kat,%s kod,proje,COUNT(*) n,COALESCE(SUM(kt=1),0) o,MIN(NULLIF(tarih,'')) ilk,MAX(NULLIF(tarih,'')) son "
+           'FROM kayitlar WHERE %s GROUP BY 1,2,3,4' % (po.kirp_sql('personel'), po.kirp_sql('kategori'), po.kirp_sql('kategori_code'), where))
+    for r in c.execute(sql, par):
+        ad = r['g'] or ''
+        x = kisiler.setdefault(ad, dict(personel=ad or po.BOS, bos=not ad, toplam=0, onayli=0, bekleyen=0, ilk_tarih=None, son_tarih=None,
+                                        projeler=set(), kategoriler={}))
+        x['toplam'] += r['n']; x['onayli'] += r['o']; x['bekleyen'] += r['n'] - r['o']
+        x['projeler'].add(r['proje'])
+        if r['ilk'] and (x['ilk_tarih'] is None or r['ilk'] < x['ilk_tarih']):
+            x['ilk_tarih'] = r['ilk']
+        if r['son'] and (x['son_tarih'] is None or r['son'] > x['son_tarih']):
+            x['son_tarih'] = r['son']
+        baslik = harita.baslik(r['kat'], r['kod'])
+        x['kategoriler'][baslik] = x['kategoriler'].get(baslik, 0) + r['n']
+    liste = sorted(kisiler.values(), key=lambda x: (x['bos'], -x['toplam'], x['personel'].casefold(), x['personel']))
+    for x in liste:
+        x['projeler'] = sorted(x['projeler'])
+        x['sorgu'] = _personel_sorgusu(x)
+    toplam_kisi = len(liste)
+    bas = (sayfa - 1) * adet
+    secilen = liste[bas:bas + adet]
+    g.api_satir = len(secilen)
+    sonuc = dict(ok=True, toplam_kisi=toplam_kisi, sayfa=sayfa, adet=adet, sayfa_sayisi=max(1, math.ceil(toplam_kisi / adet)),
+                 suzgec=meta, personeller=secilen)
+    if uyari:
+        sonuc['uyari'] = uyari
+    return jsonify(sonuc)
+
+
 def _kapsamdaki_kayit(kid):
     if not isinstance(kid, int) or kid < 0 or kid > 2 ** 63 - 1:  # 2.5.2: SQLite sınırı dışı → 404 (OverflowError → 500 değil)
         raise _Red(404, 'Kayıt bulunamadı ya da bu anahtarın kapsamında değil.')
@@ -532,6 +664,11 @@ def degisiklikler():
     c = _panel().baglanti()
     limit = _tam_sayi('limit', 0, 1, 500) or _tam_sayi('adet', 200, 1, 500)
     imlec = _imlec_coz(request.args.get('sonra'))
+    # 2.5.5 (L): personel süzgeci SQL'de değil burada uygulanır: penceredeki süzgeç dışı kayıtlar kapsam_disi ('personel_disi')
+    # olarak yalnız numarayla bildirilir. Böylece personeli süzgeçten çıkan kayıt da istemciye ulaşır (geçmiş tutulmadan).
+    personel = _personel_listesi()
+    from . import personel_ozeti as po
+    personel_kumesi = {'' if p == po.BOS_DEGER else p for p in personel}
     projeler, tumu, yalniz = _kapsam()
     kosul, par = ['guncelleme IS NOT NULL', 'guncelleme <= ?'], [_ufuk()]
     if not tumu:
@@ -553,7 +690,9 @@ def degisiklikler():
     rows = rows[:limit]
     eklenen, silinen, kapsam_disi = [], [], []
     for r in rows:
-        if r['silindi']:
+        if personel and po.kirp(_metin(r['personel'])) not in personel_kumesi:
+            kapsam_disi.append({'id': r['id'], 'guncelleme': r['guncelleme'], 'neden': 'personel_disi'})
+        elif r['silindi']:
             silinen.append({'id': r['id'], 'silme_zamani': r['silme_zamani'], 'guncelleme': r['guncelleme'], 'surum': r['surum']})
         elif yalniz and not r['kt']:
             kapsam_disi.append({'id': r['id'], 'guncelleme': r['guncelleme'], 'neden': 'onay_kaldirildi'})
@@ -574,8 +713,11 @@ def degisiklikler():
             sira[r['kayit_id']]['yorumlar'].append({k: _metin(r[k]) for k in r.keys()})
     sonraki = _imlec_yap(rows[-1]['guncelleme'], rows[-1]['id']) if rows else (request.args.get('sonra') or '').strip()
     g.api_satir = len(rows)
-    return jsonify(ok=True, eklenen_guncellenen=eklenen, silinenler=silinen, kapsam_disi=kapsam_disi, sonraki_imlec=sonraki,
-                   devam=devam, adet=len(rows), gecikme_sn=DEGISIKLIK_GECIKME_SN)
+    sonuc = dict(ok=True, eklenen_guncellenen=eklenen, silinenler=silinen, kapsam_disi=kapsam_disi, sonraki_imlec=sonraki,
+                 devam=devam, adet=len(rows), gecikme_sn=DEGISIKLIK_GECIKME_SN)
+    if personel:
+        sonuc['suzgec'] = dict(personel=personel)
+    return jsonify(sonuc)
 
 
 @bp.route('/yorumlar')

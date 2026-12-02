@@ -16,25 +16,32 @@ UCLAR = (
      'proje, tarih1, tarih2, tarihsiz=1', ''),
     ('GET', '/api/v1/kayitlar', 'Kayıt listesi, sayfalı (kanıt tarihi yeni → eski)',
      'proje, durum (onayli | bekleyen | hepsi), kategori (harf duyarsız tam eşleşme), kategori_basligi (panel başlığı; '
-     '__manuel__ = Manuel kayıt, __bos__ = kategorisiz; personel-ozet sütunlarıyla aynı), ekleyen, q, tarih1, tarih2, tarihsiz=1, '
-     'sayfa (1…), adet (1–500, varsayılan 100)', ''),
+     '__manuel__ = Manuel kayıt, __bos__ = kategorisiz; personel-ozet sütunlarıyla aynı), ekleyen, q (parça araması), tarih1, tarih2, '
+     'tarihsiz=1, sayfa (1…), adet (1–500, varsayılan 100). Tam eşleşme (2.5.5): personel (tekrarlanabilir ya da virgüllü, en çok 50; '
+     '__bos__ = personelsiz), uye_id, ana_uye_id, lead_id, tip (sessiz | telesekreter), kaynak (telegram | panel | excel)', ''),
     ('GET', '/api/v1/kayit/<id>', 'Tek kayıt ve yorumları', '—', ''),
     ('GET', '/api/v1/personel-ozet', 'Personel (ya da ekleyen) × kategori (ya da tip) sayım tablosu',
      'proje (tek), donem (bugun | hafta | gecen_hafta | ay | gecen_ay | son30 | hepsi | ozel), tarih1, tarih2, durum, grup (personel | ekleyen), '
      'sutun (kategori | tip)', ''),
+    # 2.5.5 (L): dış panel kişi listesini buradan bulur; her kişinin kayıtları /api/v1/kayitlar?personel=<kod> ile çekilir
+    ('GET', '/api/v1/personeller', 'Kapsamdaki personel kodları: toplam / onaylı / bekleyen, ilk-son tarih, projeler ve kategori sayıları',
+     'proje, durum, tarih1, tarih2, tarihsiz=1, personel, sayfa (1…), adet (1–1000, varsayılan 500). Her satırdaki sorgu alanı '
+     'o kişinin /api/v1/kayitlar sorgusudur', ''),
     ('GET', '/api/v1/gorsel/<id>', 'Kanıt görseli (dosya olarak)', 'ikinci=1 (ikinci görsel)', 'Görsel indirme'),
     ('POST', '/api/v1/sorgu', 'Salt okunur SQL (yalnız tek SELECT; en çok 1000 satır, 5 saniye)',
      'JSON gövde: {"sql": "SELECT …", "parametreler": [ … ]}', 'SQL sorgusu'),
     # 2.5.0 (E): dış panelin sürekli çekimi (5 dakikada bir; API_KULLANIM.md "Dış panel için 5 dakikalık çekim döngüsü")
     ('GET', '/api/v1/degisiklikler', 'Son çekimden bu yana eklenen / değişen kayıtlar (bütün yorumlarıyla), silinenler ve kapsam dışına çıkanlar',
-     'sonra (bir önceki yanıttaki sonraki_imlec; boş = baştan), limit (1–500, varsayılan 200), proje', ''),
+     'sonra (bir önceki yanıttaki sonraki_imlec; boş = baştan), limit (1–500, varsayılan 200), proje, personel (2.5.5; izlenen bütün '
+     'kişiler tek akışta, tek imleçle; kişi başına ayrı akış aynı tabloya yazmamalı)', ''),
     ('GET', '/api/v1/yorumlar', 'Yeni yorumlar (yalnız eklenir), numara sırasıyla', 'sonra_id (son alınan yorum no; 0 = baştan), limit (1–1000)', ''),
     ('GET', '/api/v1/projeler', 'Kapsamdaki projeler (kod, ad, renk, etkin)', '—', ''),
     ('GET', '/api/v1/kategoriler', 'Kategoriler ve açık oldukları projeler', '—', ''),
 )
 
 HATALAR = (
-    (400, 'İstek geçersiz', 'Yanlış tarih biçimi (YYYY-AA-GG olmalı), adet 1–500 dışında, tanınmayan donem / grup / sutun değeri, '
+    (400, 'İstek geçersiz', 'Yanlış tarih biçimi (YYYY-AA-GG olmalı), adet sınır dışında, tanınmayan donem / grup / sutun / tip / kaynak '
+          'değeri, 50\'den fazla personel, '
           'tanınmayan durum (yalnız onaylı olmayan anahtarda; yalnız onaylı anahtarda durum yok sayılır ve uyari döner), '
           'personel-ozet\'te birden çok proje, SQL kuralına uymayan sorgu.'),
     (401, 'Anahtar yok ya da geçersiz', 'Authorization başlığı yok, anahtar eksik kopyalanmış, iptal edilmiş ya da süresi dolmuş. '
@@ -85,6 +92,9 @@ def ornekler(taban, bugun=None):
     ozet_url = taban + '/api/v1/ozet'
     liste_url = taban + '/api/v1/kayitlar?durum=onayli&tarih1=' + ay_basi + '&adet=100&sayfa=1'
     po_url = taban + '/api/v1/personel-ozet?donem=ay&grup=personel&sutun=kategori'
+    # 2.5.5 (L): başka panel için kişi listesi ve tek kişinin kayıtları
+    kisiler_url = taban + '/api/v1/personeller'
+    kisi_url = taban + '/api/v1/kayitlar?personel=210&adet=500'
     curl = '\n'.join([
         '# Windows PowerShell\'de bu blok çalışmaz (orada curl başka komuttur): yukarıdaki "Windows PowerShell" örneğini kullanın',
         '# ya da her satırda curl yerine curl.exe yazın. Linux / Mac / cmd için olduğu gibi kopyalayın.',
@@ -96,6 +106,10 @@ def ornekler(taban, bugun=None):
         '',
         '# Bu ay personel × kategori tablosu',
         'curl -s -H "Authorization: Bearer %s" "%s"' % (k, po_url),
+        '',
+        '# Personel kodları ve sayıları; ardından tek personelin (210) kayıtları',
+        'curl -s -H "Authorization: Bearer %s" "%s"' % (k, kisiler_url),
+        'curl -s -H "Authorization: Bearer %s" "%s"' % (k, kisi_url),
     ])
     powershell = '\n'.join([
         '$basliklar = @{ Authorization = "Bearer %s" }' % k,
@@ -110,6 +124,10 @@ def ornekler(taban, bugun=None):
         '',
         '# CSV dosyasına kaydet (Excel ile açılır)',
         '$liste.kayitlar | Export-Csv -Path kayitlar.csv -NoTypeInformation -Encoding UTF8',
+        '',
+        '# Tek personelin (210) kayıtları',
+        '$kisi = Invoke-RestMethod -Uri "%s" -Headers $basliklar' % kisi_url,
+        '$kisi.toplam',
     ])
     python = '\n'.join([
         'import requests',
@@ -133,6 +151,12 @@ def ornekler(taban, bugun=None):
         '        break',
         '    sayfa += 1',
         'print(len(kayitlar), "kayıt")',
+        '',
+        '# Tek personelin (210) kayıtları; kodları /api/v1/personeller verir',
+        'r = requests.get(TABAN + "/api/v1/kayitlar", headers=BASLIK, timeout=60,',
+        '                 params={"personel": "210", "adet": 500})',
+        'r.raise_for_status()',
+        'print("210:", r.json()["toplam"], "kayıt")',
     ])
     excel = '\n'.join([
         'let',
