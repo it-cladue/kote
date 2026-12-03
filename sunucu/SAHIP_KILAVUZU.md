@@ -50,6 +50,9 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
 
 ## Teslimden sonra
 
+- Bir proje kullanıcısını yalnız bazı kategorilerle sınırlamak için (2.5.6): panelde Kullanıcılar → Düzenle → Kategoriler: Seçili; sunucudan
+  `runuser -u kanit -- .venv/bin/python -m app.cli kullanici-rol <ad> --kategori PROJE=KAT1,KAT2` (geri: `--kategori-temizle PROJE`).
+
 - "Sistem" bildirimleri yalnız size gelir. Zildeki "Sistem: …" satırı, Sistem durumu kartını açar.
 - İşlem Geçmişi'nde IP adreslerini ve teknik olayları (erişim engeli, CSRF, sunucu hatası, ayar, yedek, API anahtarı,
   Telegram yönetici girişi) yalnız siz görürsünüz. Firma yöneticisinin CSV indirmeleri de size "İşlem Geçmişi CSV"

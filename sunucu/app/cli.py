@@ -25,9 +25,10 @@ class _TurkceParser(argparse.ArgumentParser):
         elif 'required' in message: message='eksik değer: '+message.split(':')[-1].strip()
         self.print_usage(sys.stderr); raise SystemExit('Hata: '+message+" ('--help' ile kullanım bilgisi)")
 
-def _kategori_kapsami_cli(ad,ekle,temizle):
+def _kategori_kapsami_cli(ad,ekle,temizle,yetki_metni=None,yaz=True):
     """2.5.6 (M): kullanici-rol --kategori OF=CVPS,DDS / --kategori-temizle OF. Mevcut kapsam okunur, verilen projeler değişir,
-    tamamı doğrulanıp tek işlemde yazılır (bilinmeyen kategori → hata, hiçbir şey yazılmaz). Dönüş: yeni kapsam."""
+    tamamı doğrulanıp tek işlemde yazılır (bilinmeyen kategori → hata, hiçbir şey yazılmaz). Dönüş: yeni kapsam.
+    yetki_metni + yaz=False: rol değişikliğinden ÖNCE yeni role göre yalnız doğrulama (rol yazılıp kapsam reddedilmesin)."""
     c=db.baglan(AYAR['DB'])
     try:
         with db.transaction(c):
@@ -37,6 +38,8 @@ def _kategori_kapsami_cli(ad,ekle,temizle):
                 if '=' not in madde: raise ValueError('--kategori biçimi PROJE=KAT1,KAT2 olmalı (ör. OF=CVPS,DDS).')
                 p,degerler=madde.split('=',1)
                 kapsam[p.strip().upper()]=[x.strip() for x in degerler.split(',') if x.strip()]
+            if yetki_metni is not None: kullanicilar.kategori_kapsami_dogrula(c,yetki_metni,kapsam)
+            if not yaz: return kapsam
             kullanicilar.kategori_kapsami_yaz(c,ad,kapsam,'sunucu-cli')
             return kullanicilar.kategori_kapsami_oku(c,ad)
     finally:
@@ -143,6 +146,9 @@ def main():
         try:
             u=kullanicilar.bul(AYAR,args.ad)
             if not u: raise ValueError('Kullanıcı bulunamadı: '+args.ad)
+            if args.rol and (args.kategori or args.kategori_temizle):
+                # Önce yeni role göre kapsamı doğrula: kapsam reddedilirse rol de yazılmasın (tek sonuç: ya ikisi ya hiçbiri).
+                _kategori_kapsami_cli(u['kullanici_adi'],args.kategori,args.kategori_temizle,yetki_metni=args.rol,yaz=False)
             if args.rol:
                 u=kullanicilar.guncelle(AYAR,args.ad,islem_yapan='sunucu-cli',yetki=args.rol)
             if args.kategori or args.kategori_temizle:

@@ -660,3 +660,36 @@ def test_duzenle_hatasinda_secili_kapsam_korunur(web):
     assert r.status_code == 400
     panel_ = r.data.decode().split('id="duzenle-pp1"')[1].split('</tr>')[0]
     assert re.search(r'name="kapsam_OF" value="secili"[^>]*checked', panel_)
+
+
+def test_cli_rol_ve_kapsam_birlikte_ya_ikisi_ya_hicbiri(web, monkeypatch, capsys):
+    """kullanici-rol <ad> <rol> --kategori …: kapsam reddedilirse rol de yazılmaz ('Hata' = hiçbir şey değişmedi)."""
+    from app import cli
+    c, a = web
+    monkeypatch.setattr(cli, 'AYAR', a)
+    hesap(a, 'pp2', 'OF:oku')
+
+    def calistir(*argv):
+        monkeypatch.setattr(sys, 'argv', ['app.cli', *argv])
+        cli.main()
+        return capsys.readouterr().out
+
+    once = kullanicilar.bul(a, 'pp2')['yetki']  # saklanan (kanonik) biçim
+    with pytest.raises(SystemExit, match='Hata'):
+        calistir('kullanici-rol', 'pp2', 'OF:oku,kt;PA:oku', '--kategori', 'PA=YOKBOYLE')
+    assert kullanicilar.bul(a, 'pp2')['yetki'] == once and 'PA' not in once  # rol değişmedi
+    con = db.baglan(a['DB'])
+    try:
+        assert kullanicilar.kategori_kapsami_oku(con, 'pp2') == {}
+    finally:
+        con.close()
+    # Geçerli birleşim: ikisi birden yazılır (PA yeni rolle birlikte kapsama girebilir).
+    out = calistir('kullanici-rol', 'pp2', 'OF:oku,kt;PA:oku', '--kategori', 'PA=manuel')
+    assert 'Rol güncellendi' in out and 'Kategori kapsamı' in out
+    yeni = kullanicilar.bul(a, 'pp2')['yetki']
+    assert 'PA' in yeni and 'kt' in yeni
+    con = db.baglan(a['DB'])
+    try:
+        assert kullanicilar.kategori_kapsami_oku(con, 'pp2') == {'PA': {'__manuel__'}}
+    finally:
+        con.close()
