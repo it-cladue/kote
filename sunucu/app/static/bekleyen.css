@@ -91,3 +91,7 @@
 .bo-bilgi > span.bo-kilit { white-space: normal; overflow: visible; margin-top: 3px; }
 /* Kilitli satırın Onayla düğmesi soluk görünür (tıklanırsa sunucu yine denetler; kilit kalktıysa onaylar, yoksa iletisini gösterir) */
 .bekleyen-sayfa .bo-onayla.kilitli { opacity: .55; filter: grayscale(.5); }
+
+/* 2.5.6 (N): yaş süzgeci çipleri Kayıtlar süzgecindeki proje seçicileriyle aynı boyda (bilgisayarda 32 px, telefonda 40 px). */
+.bo-cip { min-height: var(--filtre-cip-yukseklik, 32px); box-sizing: border-box; }
+@media (max-width: 700px) { .bo-cip { min-height: var(--dokunma-yukseklik, 40px); } }

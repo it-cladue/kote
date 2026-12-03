@@ -5,7 +5,8 @@
 .talep-sekmeler > a.aktif .sayi-rozet { background: rgba(255,255,255,.2); color: #fff; border-color: transparent; }
 .talep-suzgec { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .talep-suzgec select { min-width: 160px; }
-.sayi-rozet { display: inline-block; min-width: 18px; padding: 1px 7px; border-radius: 999px; background: var(--yuzey-2, #f1f5f9); color: var(--yazi); font-size: 11px; font-weight: 700; text-align: center; border: 1px solid var(--cizgi); }
+/* 2.5.6 (N): ölçü (yükseklik, dolgu, yazı boyu) stil.css "çip ve rozet sistemi"nden gelir. */
+.sayi-rozet { background: var(--yuzey-2, #f1f5f9); color: var(--yazi); font-weight: 700; text-align: center; border: 1px solid var(--cizgi); }
 .gizli-etiket { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .talep-liste { display: grid; gap: 10px; }
 .talep-satir { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; background: var(--kart); border: 1px solid var(--cizgi); border-radius: var(--yuvarlak); box-shadow: var(--golge); padding: 12px 14px; }
@@ -16,8 +17,8 @@
 .talep-govde { min-width: 0; }
 .talep-govde p { margin: 4px 0; overflow-wrap: anywhere; }
 .talep-ust { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
-.talep-tur { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--birincil-yumusak); color: var(--birincil); }
-.talep-durum { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--yuzey-2); color: var(--soluk); }
+.talep-tur { font-weight: 700; background: var(--birincil-yumusak); color: var(--birincil); }
+.talep-durum { font-weight: 700; background: var(--yuzey-2); color: var(--soluk); }
 .talep-durum.durum-acik { background: var(--sari-yumusak); color: var(--sari); }
 .talep-durum.durum-yapildi { background: var(--yesil-yumusak); color: var(--yesil); }
 .talep-durum.durum-reddedildi { background: var(--kirmizi-yumusak); color: var(--kirmizi); }

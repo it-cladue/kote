@@ -14,6 +14,11 @@
   --golge-2: 0 10px 30px rgba(15,23,42,.12);
   --yuvarlak: 10px; --yuvarlak-kucuk: 7px; --yuvarlak-buyuk: 14px;
   --b1: 8px; --b2: 16px; --b3: 24px; --b4: 32px;
+  /* 2.5.6 (N): aralık ölçeği 4/8/12/16/24 (--b05, --b1, --b15, --b2, --b3) ve tek ölçü: çip/rozet, düğme ve girdi yükseklikleri */
+  --b05: 4px; --b15: 12px;
+  --cip-yukseklik: 24px; --cip-dolgu: 0 10px; --cip-yazi: 12px; --cip-satir: 1.2; --cip-bosluk: 6px;
+  --dugme-yukseklik: 40px; --dugme-kucuk-yukseklik: 30px; --girdi-yukseklik: 40px;
+  --dokunma-yukseklik: 40px; --ust-kontrol-yukseklik: 36px; --filtre-cip-yukseklik: 32px;
   --tipografi: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -499,8 +504,7 @@ pre.log { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius
 .kullanici-listesi .tablo { min-width: 0; }
 .kullanici-satir-ad { display: flex; flex-direction: column; }
 .kullanici-satir-ad b { font-size: 14.5px; }
-.kapsam-listesi { display: flex; flex-wrap: wrap; gap: 4px; }
-.kapsam-listesi .rozet { font-size: 11px; }
+.kapsam-listesi { display: flex; flex-wrap: wrap; gap: var(--b05); align-items: center; }
 .kapsam-listesi small { flex-basis: 100%; }
 .kullanici-duzenle { display: none; }
 .kullanici-duzenle[open] { display: block; }
@@ -671,7 +675,7 @@ pre.log { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius
   /* Sözcükler ortadan bölünmesin (anywhere yerine break-word); dar hücre boşluğu sütunlara yer açar. */
   .kullanici-listesi .tablo th, .kullanici-listesi .tablo td { padding: 8px 7px; }
   .kullanici-listesi .tablo td { overflow-wrap: break-word; }
-  .kullanici-listesi .tablo .durum-etiket { white-space: normal; padding: 3px 8px; }
+  .kullanici-listesi .tablo .durum-etiket { white-space: normal; }
   .yalniz-telefon { display: inline-flex; margin-top: 6px; min-height: 40px; }
   .modal-kontrol { position: sticky; top: 0; justify-content: flex-end; padding: 8px; background: var(--kart); margin-left: auto; width: max-content; }
   .modal-bilgi, .yorum-genis { padding: 16px; }
@@ -1093,14 +1097,17 @@ pre.api-kod code { background: none; color: inherit; padding: 0; font-size: inhe
 .talep-sayi-rozet { position: relative; display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--sari); color: #1f1a05; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; vertical-align: 1px; }
 
 /* ---------- 2.5.1 (I): Kullanıcılar — sade liste, Düzenle paneli, Yeni kullanıcı sayfası ---------- */
-.kullanici-tablosu td { vertical-align: top; }
+.kullanici-tablosu td { vertical-align: middle; }
 .kullanici-tablosu td small { display: block; }
-.kullanici-tablosu .kapsam-listesi { gap: 5px; }
+.kullanici-tablosu .kapsam-listesi { gap: var(--b05) 6px; }
 .kullanici-tablosu .iki-adim-hucre .durum-etiket { white-space: normal; }
 .kullanici-tablosu .islem-hucre { text-align: right; white-space: nowrap; }
 .durum-etiket.rol-etiket { background: var(--birincil-yumusak); color: var(--birincil-koyu); }
 :root[data-theme="dark"] .durum-etiket.rol-etiket { color: var(--birincil); }
-.proje-cip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 7px; border: 1px solid var(--cizgi); border-radius: 999px; background: var(--yuzey-2); color: var(--yazi-2); font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* 2.5.6 (N): ölçü (yükseklik, dolgu, yazı) aşağıdaki "çip ve rozet sistemi" bölümünde; burada yalnız renk. Metin kesilmez ('…' yok). */
+.proje-cip { border: 1px solid var(--cizgi); background: var(--yuzey-2); color: var(--yazi-2); font-weight: 600; }
+.proje-cip.tum-cip { background: var(--birincil-yumusak); border-color: color-mix(in srgb, var(--birincil) 35%, var(--cizgi)); color: var(--birincil-koyu); }
+:root[data-theme="dark"] .proje-cip.tum-cip { color: var(--birincil); }
 .proje-nokta { width: 9px; height: 9px; border-radius: 50%; background: var(--renk, var(--soluk)); flex: none; }
 .duzenle-satiri > td { background: var(--yuzey-2); padding: 0 !important; }
 .duzenle-paneli { padding: var(--b2) var(--b3) var(--b3); border-left: 3px solid var(--birincil); }
@@ -1175,7 +1182,7 @@ fieldset.form-grup, .kullanici-formu-govde fieldset { border: 1px solid var(--ci
   .kullanici-listesi .tablo td[data-etiket]::before { content: attr(data-etiket); display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--soluk); margin-bottom: 2px; }
   .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Kullanıcı"], .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Projeler"] { grid-column: 1 / -1; }
   .kullanici-listesi .tablo tr.kullanici-satiri > td.islem-hucre { grid-column: 1 / -1; text-align: left; }
-  .kullanici-listesi .tablo tr.kullanici-satiri > td.islem-hucre .btn { width: 100%; min-height: 44px; justify-content: center; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td.islem-hucre .btn { width: 100%; min-height: var(--dokunma-yukseklik); justify-content: center; }
   .kullanici-listesi .tablo tr.duzenle-satiri { display: block; }
   .kullanici-listesi .tablo tr.duzenle-satiri[hidden] { display: none !important; }
   .kullanici-listesi .tablo tr.duzenle-satiri > td { display: block; }
@@ -1184,7 +1191,78 @@ fieldset.form-grup, .kullanici-formu-govde fieldset { border: 1px solid var(--ci
   .proje-cip { white-space: normal; }
   .islemler .islem-girdi, .islemler .islem-girdi input, .islemler .islem-satiri > .btn { width: 100%; }
   .islemler .islem-girdi .btn { flex: 1 1 auto; }
-  .sifre-satiri .btn { flex: 1 1 auto; min-height: 44px; }
+  .sifre-satiri .btn { flex: 1 1 auto; min-height: var(--dokunma-yukseklik); }
   .basari-bilgi { gap: var(--b1); flex-direction: column; }
   #gecici-sifre { scroll-margin-top: 72px; }
+}
+
+/* ---------- çip ve rozet sistemi (2.5.6 N) ----------
+   Tüm küçük kutucuklar (proje çipi, durum/rol etiketi, proje rozeti, sayı rozeti, kategori rozeti, talep türü/durumu,
+   Telegram kişisinin proje çipi, bekleme süresi) aynı yükseklik, dolgu, köşe, yazı boyu ve satır yüksekliğini kullanır.
+   Genişlik metne göre büyür: daha uzun metinli (daha çok yetkili) çip hiçbir zaman daha küçük ya da kesik görünmez.
+   Renkler sınıfların kendi kurallarında kalır. Bilerek büyük tutulan birkaç yer (proje kartı başlığı, Liste karşılaştırma
+   sayaçları) kendi, daha özgül kurallarıyla ayrışır. */
+.proje-cip, .durum-etiket, .rozet, .sayi-rozet, .kategori-rozet, .etiket-kucuk, .kisi-proje, .talep-tur, .talep-durum, .bekleme-rozet {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--cip-bosluk); box-sizing: border-box;
+  min-height: var(--cip-yukseklik); padding: var(--cip-dolgu); border-radius: 999px; margin: 0;
+  font-size: var(--cip-yazi); line-height: var(--cip-satir); letter-spacing: .01em; white-space: nowrap; vertical-align: middle;
+  flex-shrink: 0; max-width: 100%;
+}
+/* Proje çipi uzun olabilir (Özel: Onay, Düzenleme, Silme): dar hücrede kesilmek yerine alt satıra geçer. */
+.proje-cip { white-space: normal; text-align: left; justify-content: flex-start; flex-shrink: 0; overflow-wrap: break-word; }
+.rozet, .sayi-rozet { min-width: var(--cip-yukseklik); text-align: center; }
+.durum-etiket::before { flex: none; }
+.kisi-proje { border-width: 1.5px; }
+/* Yan yana duran çip ve rozetler arasında tek boşluk ölçüsü */
+.kapsam-listesi, .talep-ust, .proje-cipleri { row-gap: var(--b05); }
+td > .durum-etiket + .durum-etiket, td > .rozet + .rozet, td > .kisi-proje + .kisi-proje { margin-left: var(--b05); }
+
+/* ---------- düğme, girdi ve tablo hizası (2.5.6 N) ----------
+   Her boy sınıfının tek yüksekliği var: .btn ve tek satırlık girdi/seçim 40 px, .btn.kucuk 30 px. Böylece aynı satırdaki
+   arama kutusu ile "Ara/Uygula" düğmesi, seçim kutusu ile "Süz" düğmesi aynı boyda durur. */
+.btn { min-height: var(--dugme-yukseklik); }
+.btn.kucuk { min-height: var(--dugme-kucuk-yukseklik); }
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):not([type=range]):not([type=hidden]), select { min-height: var(--girdi-yukseklik); }
+.talep-suzgec .btn, .talep-suzgec .btn.kucuk { min-height: var(--girdi-yukseklik); }
+.talep-sekmeler > a { display: inline-flex; align-items: center; gap: var(--cip-bosluk); min-height: var(--dugme-yukseklik); }
+/* Kullanıcılar tablosu: hücreler ortada; ad, çipler, etiketler ve Düzenle düğmesi aynı yatay eksende. */
+.kullanici-tablosu td > .durum-etiket + small, .kullanici-tablosu td > .durum-etiket + .kapsam-notu { margin-top: var(--b05); }
+/* Düzenle paneli: alanlar ve kutular arasında tek aralık (16 px); Görünen ad ile Durum kutusu iki eşit sütun. */
+.kullanici-formu-govde fieldset, .kullanici-formu-govde .form-iki { margin: 0; }
+.kullanici-formu-govde > .form-grup.form-iki { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--b15) var(--b2); }
+.kullanici-formu-govde > .form-grup.form-iki > label { margin: 0; }
+.kullanici-formu-govde legend, fieldset.form-grup legend { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--soluk); }
+/* Proje satırı: çip, seviye seçimi ve "Ayrıntılı yetkiler" üstten hizalı ve aynı 40 px satır yüksekliğinde (açılan ayrıntı aşağı uzar). */
+.proje-yetki-satiri .proje-sec, .ayrinti-yetki summary { min-height: var(--girdi-yukseklik); }
+@media (max-width: 700px) {
+  .kullanici-formu-govde > .form-grup.form-iki { grid-template-columns: minmax(0, 1fr); }
+  /* Telefon kartı: Kullanıcı; Rol + Durum yan yana; Projeler, 2FA ve Düzenle tam genişlik (uzun 2FA etiketi sığar). */
+  .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Kullanıcı"] { order: 1; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Rol"] { order: 2; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Durum"] { order: 3; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td[data-etiket="Projeler"] { order: 4; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td.iki-adim-hucre { order: 5; grid-column: 1 / -1; }
+  .kullanici-listesi .tablo tr.kullanici-satiri > td.islem-hucre { order: 6; }
+}
+
+/* ---------- 2.5.6 N: inceleme sonrası hizalar ----------
+   Rapor / Ana sayfa "Personel bazında" süzgeci: seçim kutuları, tarih kutuları, Uygula düğmesi ve seçim grupları (Dönem,
+   Grupla, Sütun) aynı 40 px boyda. Seçim grubunun dış yüksekliği = 3 px iç boşluk × 2 + seçenek (34 px) = 40 px. */
+.po-alan select, .po-tarihler input { min-height: var(--girdi-yukseklik); }
+.po-segment span { min-height: calc(var(--girdi-yukseklik) - 6px); box-sizing: border-box; }
+/* Kullanıcılar: "Projeler" sütununda proje yetkisi olmayan hesap da kutucukla görünür (soluk, kesik çizgili). */
+.proje-cip.bos-cip { background: transparent; border-style: dashed; color: var(--soluk); font-weight: 500; }
+/* Kullanıcılar (geniş ekran): kısa notlar ("hesap ayarı: zorunlu değil", rol notu) tek satırda; satırlar eşit yükseklikte. */
+@media (min-width: 1200px) {
+  .kullanici-tablosu .iki-adim-hesap, .kullanici-tablosu .kapsam-notu { white-space: nowrap; }
+}
+/* Üst çubuk: menü bağlantıları, Yönetim menüsü, zil ve küçük düğmeler (tema, Şifre, Çıkış) aynı yükseklikte. */
+@media (min-width: 901px) {
+  .ust .menu > a, .ust .menu .menu-baglanti, .ust .zil, .ust .kullanici .btn { min-height: var(--ust-kontrol-yukseklik); box-sizing: border-box; }
+  .ust .zil { height: var(--ust-kontrol-yukseklik); }
+}
+/* Telefon: her düğme (küçük düğmeler dahil) en az 40 px dokunma yüksekliğinde. Bilerek daha büyük tutulanlar (Bekleyen'deki
+   Onayla, 44 px) ve satır içindeki dönem çipi düğmesi (çip yüksekliği) kendi kurallarıyla ayrışır. */
+@media (max-width: 700px) {
+  .btn, .btn.kucuk { min-height: var(--dokunma-yukseklik); }
 }

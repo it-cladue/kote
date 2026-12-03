@@ -1,12 +1,14 @@
 /* 2.5.0 (Takım C): Kişiler dizini ve kişi sayfası. Renkler stil.css değişkenlerinden; koyu tema kendiliğinden uyar. */
 .kisi-ozet, .kisi-sayac { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 12px; font-size: 14px; color: var(--soluk); }
 .kisi-ozet b, .kisi-sayac b { color: var(--yazi); font-variant-numeric: tabular-nums; }
-.kisi-tablo td { vertical-align: top; }
+.kisi-tablo td { vertical-align: middle; } /* 2.5.6 (N): rozet, sayı ve düğmeler aynı yatay eksende */
 .kisi-filtre input[name=q] { min-width: 300px; }
 .kisi-tablo .soluk { color: var(--soluk); }
 .kisi-ad { overflow-wrap: anywhere; }
 .kisi-eylem { white-space: nowrap; text-align: right; }
-.kisi-proje { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 2px solid var(--renk, var(--cizgi-koyu)); font-size: 12px; font-weight: 700; line-height: 1.5; margin: 1px 0; }
+/* 2.5.6 (N): ölçü (yükseklik, dolgu, yazı boyu) stil.css "çip ve rozet sistemi"nden gelir. */
+.kisi-proje { border: 1.5px solid var(--renk, var(--cizgi-koyu)); font-weight: 700; }
+.kisi-proje.tum { border-color: color-mix(in srgb, var(--birincil) 35%, var(--cizgi)); background: var(--birincil-yumusak); color: var(--birincil); }
 .kisi-proje.yasak { text-decoration: line-through; color: var(--soluk); border-style: dashed; }
 .kisi-dolu { color: var(--kirmizi); font-weight: 700; }
 .kisi-izgara { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--b3, 18px); align-items: start; }
