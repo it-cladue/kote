@@ -1254,7 +1254,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):
 .proje-cip.bos-cip { background: transparent; border-style: dashed; color: var(--soluk); font-weight: 500; }
 /* Kullanıcılar (geniş ekran): kısa notlar ("hesap ayarı: zorunlu değil", rol notu) tek satırda; satırlar eşit yükseklikte. */
 @media (min-width: 1200px) {
-  .kullanici-tablosu .iki-adim-hesap, .kullanici-tablosu .kapsam-notu { white-space: nowrap; }
+  .kullanici-tablosu .iki-adim-hesap, .kullanici-tablosu .kapsam-notu, .kullanici-tablosu td[data-etiket="Durum"] small { white-space: nowrap; }  /* 2.5.6: 'Son giriş' notu da tek satır, satır boyları eşit */
 }
 /* Üst çubuk: menü bağlantıları, Yönetim menüsü, zil ve küçük düğmeler (tema, Şifre, Çıkış) aynı yükseklikte. */
 @media (min-width: 901px) {
