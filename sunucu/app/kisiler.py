@@ -96,10 +96,17 @@ def _gorunur_mu(c, tg_id, kapsam):
     if not kapsam:
         return False
     yer = _yer(len(kapsam))
+    k_sql, k_par = _kategori_kosulu()
     return bool(c.execute(
-        "SELECT 1 FROM kayitlar WHERE ekleyen_id=? AND anahtar LIKE 'tg:%' AND proje IN (" + yer + ") "
+        "SELECT 1 FROM kayitlar WHERE ekleyen_id=? AND anahtar LIKE 'tg:%' AND proje IN (" + yer + ")" + k_sql + " "
         "UNION SELECT 1 FROM tg_kisi_proje WHERE tg_id=? AND proje IN (" + yer + ") LIMIT 1",
-        (tg_id, *kapsam, tg_id, *kapsam)).fetchone())
+        (tg_id, *kapsam, *k_par, tg_id, *kapsam)).fetchone())
+
+
+def _kategori_kosulu():
+    """2.5.6 (M): proje kullanıcısının kategori kapsamı (' AND …', parametreler); kişi sayıları yalnız kapsamdaki kanıtları sayar."""
+    k_sql, k_par = _panel()._kapsam_kayit_sql()
+    return (' AND ' + k_sql, list(k_par)) if k_sql else ('', [])
 
 
 # ---- yardımcılar ----------------------------------------------------------------------------
@@ -162,6 +169,8 @@ def liste():
     kapsam_sql, kapsam_par = ('', [])
     if not yonetici:
         kapsam_sql, kapsam_par = ' AND proje IN (' + _yer(len(kapsam)) + ')', list(kapsam)
+        k_sql, k_par = _kategori_kosulu()
+        kapsam_sql += k_sql; kapsam_par += k_par
     # Tek GROUP BY: kişi başına bu ay, bugün ve son gönderim (proje admininde yalnız kendi projeleri).
     sayim = ("SELECT ekleyen_id, SUM(CASE WHEN tarih>=? THEN 1 ELSE 0 END) ay, SUM(CASE WHEN tarih>=? THEN 1 ELSE 0 END) bugun, "
              "MAX(tarih) son FROM kayitlar WHERE anahtar LIKE 'tg:%' AND ekleyen_id IS NOT NULL" + kapsam_sql + " GROUP BY ekleyen_id")
@@ -418,9 +427,10 @@ def duzenle(tg_id):
     d = kisi_kisit.durum(c, tg_id)
     bugun = kisi_kisit.bugunku_sayi(c, tg_id)
     kapsam_sql = '' if yonetici else ' AND proje IN (' + _yer(len(kapsam)) + ')'
+    k_sql, k_par = ('', []) if yonetici else _kategori_kosulu()
     sayi = c.execute("SELECT SUM(CASE WHEN tarih>=? THEN 1 ELSE 0 END) ay, SUM(CASE WHEN tarih>=? THEN 1 ELSE 0 END) bugun, MAX(tarih) son, COUNT(*) toplam "
-                     "FROM kayitlar WHERE ekleyen_id=? AND anahtar LIKE 'tg:%'" + kapsam_sql,
-                     (kisi_kisit.gun_baslangici(ay_basi=True), kisi_kisit.gun_baslangici(), tg_id, *([] if yonetici else kapsam))).fetchone()
+                     "FROM kayitlar WHERE ekleyen_id=? AND anahtar LIKE 'tg:%'" + kapsam_sql + k_sql,
+                     (kisi_kisit.gun_baslangici(ay_basi=True), kisi_kisit.gun_baslangici(), tg_id, *([] if yonetici else kapsam), *k_par)).fetchone()
     proje_satirlari = [dict(code=p, aktif=p in aktif, kural=d.kurallar.get(p), izinli_mi=d.proje_izinli(p),
                      duzenlenebilir=yonetici or p in kapsam) for p in grid if yonetici or p in kapsam]
     beklenen = str(u.get('ana_proje') or '').upper() or None

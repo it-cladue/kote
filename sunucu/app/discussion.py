@@ -11,11 +11,14 @@ def _kayit_degisti(conn,kid):
     conn.execute('UPDATE kayitlar SET guncelleme=? WHERE id=?',(db.simdi(),kid))
 
 
-def recipients(conn,project,exclude=''):
+def recipients(conn,project,exclude='',kayit=None):
+    """2.5.6 (M): kayit verilirse kategori kapsamı dışındaki hesaplar alıcı olarak sunulmaz."""
+    from . import kullanicilar
     result=[]
     for u in conn.execute('SELECT kullanici_adi,ad,yetki FROM panel_kullanicilari WHERE aktif=1 ORDER BY kullanici_adi'):
         role=yetki.coz(u['yetki'])
-        if u['kullanici_adi']!=exclude and yetki.izin(role,project,'oku') and yetki.izin(role,project,'kt'):
+        if u['kullanici_adi']!=exclude and yetki.izin(role,project,'oku') and yetki.izin(role,project,'kt') and (
+                kayit is None or role['admin'] or kullanicilar.kayit_kapsamda(conn,u['kullanici_adi'],kayit)):
             result.append({'kullanici_adi':u['kullanici_adi'],'ad':u['ad'] or u['kullanici_adi']})
     return result
 
@@ -27,7 +30,7 @@ def add(conn,kid,author,text,recipient='',parent_id=None):
     sender=conn.execute('SELECT * FROM panel_kullanicilari WHERE kullanici_adi=? AND aktif=1',(author,)).fetchone()
     if not record or not sender or not yetki.izin(yetki.coz(sender['yetki']),record['proje'],'oku') or not yetki.izin(yetki.coz(sender['yetki']),record['proje'],'kt'):
         raise PermissionError('Bu kayıtta yorum yetkiniz yok.')
-    valid={u['kullanici_adi'] for u in recipients(conn,record['proje'],author)}
+    valid={u['kullanici_adi'] for u in recipients(conn,record['proje'],author,record)}
     kind='soru' if recipient else 'yorum';pid=None
     if parent_id:
         try:pid=int(parent_id)
@@ -56,7 +59,7 @@ def add(conn,kid,author,text,recipient='',parent_id=None):
 
 def approval_notice(conn,record,author,value,version):
     text='Kanıt onaylandı.' if value else 'Kanıtın onayı kaldırıldı.'
-    for recipient in recipients(conn,record['proje'],author):
+    for recipient in recipients(conn,record['proje'],author,record):
         db.mesaj_bildir(conn,record['id'],recipient['kullanici_adi'],'onay',author,text,'onay:'+str(record['id'])+':'+str(version))
 
 

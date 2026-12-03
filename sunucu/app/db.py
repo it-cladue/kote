@@ -194,7 +194,8 @@ def _ready(conn):
                 and ayar_al(conn, 'core_schema_250_aktarim') == '1'
                 and ayar_al(conn, 'core_schema_250_bekleyen') == '1'  # 2.5.0 (D): bekleyen_tercih + eski hatırlatmalar okundu
                 and ayar_al(conn, 'core_schema_251_kilit') == '1'  # 2.5.1 (G): kayit_kilitleri (inceleme kilidi; app/kilit.py)
-                and ayar_al(conn, 'core_schema_251_iki_adim_herkes') == '1')  # 2.5.1 (I): mevcut hesaplar 2FA zorunlu
+                and ayar_al(conn, 'core_schema_251_iki_adim_herkes') == '1'  # 2.5.1 (I): mevcut hesaplar 2FA zorunlu
+                and ayar_al(conn, 'core_schema_256_kategori') == '1')  # 2.5.6 (M): panel_kullanici_kategori (kategori kapsamı)
     except sqlite3.OperationalError:
         return False
 
@@ -258,6 +259,11 @@ def baglan(yol):
             bekleyen.ensure_schema(conn)  # 2.5.0 (D): bayrağı (core_schema_250_bekleyen) kendisi yazar
             from . import kilit
             kilit.ensure_schema(conn)  # 2.5.1 (G): inceleme kilidi; bayrağı (core_schema_251_kilit) kendisi yazar
+            # 2.5.6 (M): proje kullanıcısının proje başına kategori kapsamı. (hesap, proje) için satır yoksa o projede bütün
+            # kategoriler görünür (eski davranış; mevcut hesaplar değişmez). 'kategori': katalog kodu ya da '__manuel__' / '__bos__'.
+            conn.execute('CREATE TABLE IF NOT EXISTS panel_kullanici_kategori (kullanici_adi TEXT NOT NULL,proje TEXT NOT NULL,'
+                         'kategori TEXT NOT NULL,PRIMARY KEY(kullanici_adi,proje,kategori))')
+            ayar_yaz(conn, 'core_schema_256_kategori', '1')
             # 2.5.1 (I): "politikaya göre" (NULL) hesaplar bir kez "zorunlu" olur; bayrağı (core_schema_251_iki_adim_herkes) kendisi yazar.
             from . import iki_adim
             if ayar_al(conn, 'core_schema_251_iki_adim_herkes') != '1':
@@ -288,25 +294,28 @@ def degisti(conn):
 def bildirim_uret(conn, kayit_id, haric=None):
     """Yeni kanıt bildirimi: projede onay (kt) yetkisi olan etkin panel kullanıcılarına. 2.3.6: haric = kaydı panelden
     ekleyen kullanıcı (kendi eklediği kayıt için bildirim almaz)."""
-    from . import yetki
-    row = conn.execute('SELECT proje FROM kayitlar WHERE id=?', (kayit_id,)).fetchone()
+    from . import yetki, kullanicilar
+    row = conn.execute('SELECT proje,kategori,kategori_code FROM kayitlar WHERE id=?', (kayit_id,)).fetchone()
     if not row:
         return
     for user in conn.execute('SELECT kullanici_adi,yetki FROM panel_kullanicilari WHERE aktif=1').fetchall():
         if haric and user['kullanici_adi'] == haric:
             continue
-        if yetki.izin(yetki.coz(user['yetki']), row['proje'], 'kt'):
+        # 2.5.6 (M): kategori kapsamı olan hesap kapsam dışı kayıt için bildirim almaz.
+        if yetki.izin(yetki.coz(user['yetki']), row['proje'], 'kt') and kullanicilar.kayit_kapsamda(conn, user['kullanici_adi'], row):
             conn.execute('INSERT OR IGNORE INTO bildirimler(kullanici_adi,kayit_id,proje,zaman) VALUES(?,?,?,?)',
                          (user['kullanici_adi'], kayit_id, row['proje'], simdi()))
 
 
 def mesaj_bildir(conn, kayit_id, alici, tur, kim, metin, olay):
-    from . import yetki
+    from . import yetki, kullanicilar
     if not alici or alici == kim:
         return
-    record = conn.execute('SELECT proje FROM kayitlar WHERE id=?', (kayit_id,)).fetchone()
+    record = conn.execute('SELECT proje,kategori,kategori_code FROM kayitlar WHERE id=?', (kayit_id,)).fetchone()
     user = conn.execute('SELECT yetki FROM panel_kullanicilari WHERE kullanici_adi=? AND aktif=1', (alici,)).fetchone()
     if not record or not user or not yetki.izin(yetki.coz(user['yetki']), record['proje'], 'oku'):
+        return
+    if not kullanicilar.kayit_kapsamda(conn, alici, record):  # 2.5.6 (M): kapsam dışı kayıt için bildirim yok
         return
     conn.execute('INSERT OR IGNORE INTO mesaj_bildirimleri(kullanici_adi,kayit_id,proje,olay,tur,kim,metin,zaman) VALUES(?,?,?,?,?,?,?,?)',
                  (alici, kayit_id, record['proje'], olay, tur, kim, metin_temizle(metin, 300), simdi()))

@@ -150,14 +150,58 @@ def _selected_projects(args,allowed):
 def _gizli_kayit_sql(alias='',projeler_listesi=None,sol_birlesim=False):
     """2.3.1 ONAYSIZ_GORUNUM=gizle: kullanıcının kt yetkisi olmayan projelerde onaysız/silinmiş kayıtları dışlayan ortak koşul.
     (sql, params) döndürür; kural uygulanmıyorsa ('', []). Liste, sayaçlar, kategori, denetim/son işlemler ve bildirim akışı aynı yardımcıyı kullanır.
-    sol_birlesim=True: LEFT JOIN'de kayıt satırı olmayan (k NULL) satırlar korunur."""
-    if _onaysiz_modu()!='gizle':return '',[]
-    kt_yok=_kt_yok(projeler_listesi if projeler_listesi is not None else _allowed())
-    if not kt_yok:return '',[]
-    a=(alias+'.') if alias else ''
-    sql='NOT (%sproje IN (%s) AND (%skt=0 OR %ssilindi=1))' % (a,','.join('?'*len(kt_yok)),a,a)
-    if sol_birlesim:sql='(%sid IS NULL OR %s)' % (a,sql)
-    return sql,list(kt_yok)
+    sol_birlesim=True: LEFT JOIN'de kayıt satırı olmayan (k NULL) satırlar korunur.
+    2.5.6 (M): proje kullanıcısının kategori kapsamı (_kapsam_kayit_sql) da bu koşula eklenir; böylece bu yardımcıyı kullanan
+    her yer (liste, sayaçlar, kategori seçenekleri, rapor, bildirimler, son işlemler, zil damgası) kapsam dışı kaydı görmez."""
+    parcalar,par=[],[]
+    if _onaysiz_modu()=='gizle':
+        kt_yok=_kt_yok(projeler_listesi if projeler_listesi is not None else _allowed())
+        if kt_yok:
+            a=(alias+'.') if alias else ''
+            sql='NOT (%sproje IN (%s) AND (%skt=0 OR %ssilindi=1))' % (a,','.join('?'*len(kt_yok)),a,a)
+            if sol_birlesim:sql='(%sid IS NULL OR %s)' % (a,sql)
+            parcalar.append(sql);par.extend(kt_yok)
+    k_sql,k_par=_kapsam_kayit_sql(alias,sol_birlesim)
+    if k_sql:parcalar.append(k_sql);par.extend(k_par)
+    return ' AND '.join(parcalar),par
+
+def _kapsam_kayit_sql(alias='',sol_birlesim=False):
+    """2.5.6 (M): TEK kategori kapsamı yardımcısı — (sql, params); kapsamı olmayan hesapta ('', []). Kural
+    kategori_baslik.kapsam_sql'dedir (Kayıtlar süzgeciyle aynı başlık eşlemesi). Bekleyen onaylar, ekleyen profili, Excel kontrolü
+    ve kişiler sayfası bunu doğrudan; diğer her yer _gizli_kayit_sql üzerinden kullanır."""
+    yk=g.get('yk')
+    if not yetki.kapsamli_mi(yk):return '',[]
+    from . import kategori_baslik as _kb
+    return _kb.kapsam_sql(yk,_kb.baslik_haritasi(baglanti()),alias,sol_birlesim)
+
+def _kayit_kapsamda(r):
+    """2.5.6 (M): kayıt (proje, kategori, kategori_code) hesabın kategori kapsamında mı? Kapsamsız hesapta her zaman True."""
+    yk=g.get('yk')
+    if not yetki.kapsamli_mi(yk):return True
+    try:kayit=dict(r)
+    except (TypeError,ValueError):kayit=r
+    kapsam=yetki.kategori_kapsami(yk,kayit.get('proje'))
+    if kapsam is None:return True
+    from . import kategori_baslik as _kb
+    return _kb.baslik_haritasi(baglanti()).baslik(kayit.get('kategori'),kayit.get('kategori_code')) in kapsam
+
+def _kapsam_notu(projeler_listesi):
+    """2.5.6 (M): Kayıtlar sayfasındaki tek satırlık bilgi: kapsamı olan her gösterilen proje için 'OF projesinde yalnız şu
+    kategorileri görüyorsunuz: DDS, Manuel kayıt.' (kapsamsız hesapta ya da gösterilen projelerde kapsam yoksa None)."""
+    from . import kategori_baslik as _kb
+    if not yetki.kapsamli_mi(g.get('yk')): return None
+    sira={_kb.MANUEL:1,_kb.BOS:2}
+    parcalar=[]
+    for p in projeler_listesi or ():
+        k=yetki.kategori_kapsami(g.yk,p)
+        if k is None: continue
+        adlar=sorted(k,key=lambda x:(sira.get(x,0),str(x).casefold()))
+        parcalar.append('%s projesinde %s' % (p,('yalnız şu kategorileri görüyorsunuz: '+', '.join(adlar)+'.') if adlar else 'hiçbir kategoriyi görmüyorsunuz (kategori yetkinizdeki kategoriler pasif).'))
+    return ' '.join(parcalar) or None
+
+def _kapsam_basligi_izinli(projeler_listesi,baslik):
+    """2.5.6 (M): başlık (katalog adı / 'Manuel kayıt' / '(boş)') verilen projelerden en az birinde kapsamda mı?"""
+    return any(yetki.kategori_izinli(g.yk,p,baslik) for p in projeler_listesi) if projeler_listesi else True
 
 def _scoped_categories(codes):
     from . import katalog
@@ -175,12 +219,23 @@ def _kategori_secenekleri(codes):
     kayıtlarda geçen diğer katalog başlıkları, 'Manuel kayıt' ve '(boş)'. Ham yazımlar ayrı seçenek değildir (app/kategori_baslik.py)."""
     from . import kategori_baslik as _kb
     if not codes: return []
-    return _kb.secenekler(baglanti(),list(codes),_gizli_kayit_sql('',list(codes)),_kb.baslik_haritasi(baglanti()))
+    out=_kb.secenekler(baglanti(),list(codes),_gizli_kayit_sql('',list(codes)),_kb.baslik_haritasi(baglanti()))
+    return _kapsam_secenek_suz(out,codes)
+
+def _kapsam_secenek_suz(secenekler,codes):
+    """2.5.6 (M): kategori süzgeci seçeneklerinden ({deger, ad, ...}) kapsam dışı başlıkları çıkarır (kapsamsız hesapta aynen)."""
+    from . import kategori_baslik as _kb
+    if not yetki.kapsamli_mi(g.get('yk')): return secenekler
+    return [s for s in secenekler if _kapsam_basligi_izinli(list(codes),_kb.deger_adi(s['deger']))]
 
 def _kategori_secili(secenekler,deger,codes=()):
     """Seçili değer seçeneklerde yoksa (eski bağlantıdaki ham yazım) gösterilecek ad; varsa ya da değer boşsa None."""
     from . import kategori_baslik as _kb
     if not deger or any(s['deger']==deger for s in secenekler): return None
+    if yetki.kapsamli_mi(g.get('yk')) and codes:
+        # 2.5.6 (M): eski bağlantıdaki kategori hesabın kapsamı dışındaysa "yok" değil "yetkiniz dışında" denir.
+        baslik=_kb.deger_adi(deger) if deger in (_kb.BOS_DEGER,_kb.MANUEL_DEGER) else _kb.baslik_haritasi(baglanti()).baslik(deger,None)
+        if not _kapsam_basligi_izinli(list(codes),baslik): return (baslik if deger in (_kb.BOS_DEGER,_kb.MANUEL_DEGER) else deger)+' (kategori yetkiniz dışında)'
     if deger in (_kb.BOS_DEGER,_kb.MANUEL_DEGER): return _kb.deger_adi(deger)
     if any(_kb.anahtar(k)==_kb.anahtar(deger) for k in _scoped_categories(list(codes))):
         return deger+' (kayıttaki yazım · '+_kb.MANUEL+')'
@@ -284,6 +339,8 @@ def before():
     elif session.get('dustu'):
         g.oturum_dustu=True
     g.yk=yetki.coz(g.k['yetki'] if g.k else '')
+    # 2.5.6 (M): proje kullanıcısının kategori kapsamı her istekte veritabanından yüklenir (değişiklik oturumu düşürmeden geçerli).
+    if g.k and not g.yk.get('admin'):kullanicilar.kategori_kapsami_yukle(baglanti(),g.k['kullanici_adi'],g.yk)
     session.setdefault('csrf',secrets.token_hex(24))
     # 2.4.1: politika iki adımlı doğrulamayı zorunlu kılıyor ve hesap henüz kurmadıysa yalnız kurulum sayfası açılır
     # (geçici şifre önce değiştirilir). Sahip kendi kurulum sayfasına her zaman ulaşır; acil durumda sunucuda 2fa-sifirla.
@@ -626,9 +683,10 @@ def _acik_sorular(allowed):
     """Bana yöneltilmiş ve henüz yanıtlanmamış soru sayısı (yalnız izinli projeler)."""
     if not allowed:return 0
     places=','.join('?' for _ in allowed)
+    k_sql,k_par=_kapsam_kayit_sql('k')  # 2.5.6 (M)
     return baglanti().execute('''SELECT COUNT(*) FROM yorumlar y JOIN kayitlar k ON k.id=y.kayit_id
-        WHERE y.tur='soru' AND y.alici=? AND k.proje IN ('''+places+''')
-        AND NOT EXISTS (SELECT 1 FROM yorumlar r WHERE r.yanit_id=y.id)''',(g.k['kullanici_adi'],*allowed)).fetchone()[0]
+        WHERE y.tur='soru' AND y.alici=? AND k.proje IN ('''+places+''')'''+(' AND '+k_sql if k_sql else '')+'''
+        AND NOT EXISTS (SELECT 1 FROM yorumlar r WHERE r.yanit_id=y.id)''',(g.k['kullanici_adi'],*allowed,*k_par)).fetchone()[0]
 
 def _son_islemler(allowed,limit=10):
     """İşlem Geçmişi ile aynı kapsam kuralı: süperadmin her şeyi, admin yalnız izinli kayıt hareketlerini görür."""
@@ -699,7 +757,8 @@ def ana():
     # "Bekleyen onaylar" kartı (bekleyen.ozet: aynı ölçü, /bekleyen sayfasıyla aynı sayılar).
     from . import bekleyen as _bekleyen
     cards=[];allowed=_allowed();kpi=dict(bugun=0,bugun_onay=0,toplam=0,onayli=0)
-    gizli_sql,gizli_par=_gizli_kayit_sql('',allowed);gizli_projeler=set(gizli_par)  # gizle: kt'siz projelerde yalnız onaylılar sayılır
+    gizli_sql,gizli_par=_gizli_kayit_sql('',allowed)
+    gizli_projeler=set(_kt_yok(allowed)) if _onaysiz_modu()=='gizle' else set()  # gizle: kt'siz projelerde yalnız onaylılar sayılır
     satirlar={}
     if allowed:
         for row in baglanti().execute('''SELECT proje,SUM(kt=0 AND silindi=0) bekleyen,
@@ -718,7 +777,7 @@ def ana():
         for key in kpi: kpi[key]+=card[key]
     kpi['acik_soru']=_acik_sorular(allowed)
     kapsam=_bekleyen.kapsam(g.yk,allowed)
-    bo=dict(_bekleyen.ozet(baglanti(),kapsam,_su_an()),bantlar_sirali=[(k,ad) for k,ad,_,_ in _bekleyen.BANTLAR]) if kapsam else None
+    bo=dict(_bekleyen.ozet(baglanti(),kapsam,_su_an(),_kapsam_kayit_sql()),bantlar_sirali=[(k,ad) for k,ad,_,_ in _bekleyen.BANTLAR]) if kapsam else None
     if bo: bo['en_eski_metni']=_bekleyen.sure_metni(bo['en_eski_sn']) if bo['en_eski_sn'] is not None else None
     po=_personel_ozet_hazirla(allowed,ana_sayfa=True) if allowed else None
     return render_template('ana.html',kartlar=cards,durum=durum_bilgisi(),kpi=kpi,son_islemler=_son_islemler(allowed),islem_adlari=ISLEM_ADLARI,bo=bo,
@@ -739,7 +798,7 @@ def _personel_ozet_filtre(allowed):
     f['gizli_onaysiz']=gizle and bool(kt_yok)
     gizli=_gizli_kayit_sql('',secili)
     # 2.3.5: kategori seçenekleri seçili kapsamdan (proje seçiliyse yalnız o proje) gelir; yazılan değer katalogdaki harf biçimine eşlenir.
-    f['kategori_secenekleri']=personel_ozeti.kategori_secenekleri(baglanti(),secili,gizli)
+    f['kategori_secenekleri']=_kapsam_secenek_suz(personel_ozeti.kategori_secenekleri(baglanti(),secili,gizli),secili)  # 2.5.6 (M): kapsam
     f['kategori']=personel_ozeti.kategori_kanonik(f['kategori_secenekleri'],f.get('kategori') or '')
     return f,hatalar+uyarilar,gizli
 
@@ -787,6 +846,11 @@ PO_KART_ADIM=12
 def _personel_ozet_hazirla(allowed,ana_sayfa=False):
     f,uyarilar,gizli=_personel_ozet_filtre(allowed)
     o=personel_ozeti.personel_ozeti(baglanti(),allowed,gizli,f)
+    if yetki.kapsamli_mi(g.yk) and f.get('sutun')=='kategori':
+        # 2.5.6 (M): kapsam dışı katalog kategorileri boş sütun olarak da gösterilmez (kayıtları zaten sayılmaz).
+        secili=[f['proje']] if f.get('proje') else list(allowed)
+        o['sutun_bilgi']=[b for b in o['sutun_bilgi'] if b.get('toplam') or _kapsam_basligi_izinli(secili,b['ad'])]
+        o['sutunlar']=[b['ad'] for b in o['sutun_bilgi']]
     bilgi=o['sutun_bilgi']
     if ana_sayfa:
         # Ana sayfa kartı: sıfır toplamlı sütunlar gizlenir, ilk 10 satır gösterilir.
@@ -1003,6 +1067,9 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
             where.append('proje IN (%s)' % ','.join('?'*len(kt_li))); par.extend(kt_li)
     if gizle and kt_yok and not yalniz_onayli:
         gizli_sql,gizli_par=_gizli_kayit_sql('',selected); where.append(gizli_sql); par.extend(gizli_par)
+    else:
+        k_sql,k_par=_kapsam_kayit_sql()  # 2.5.6 (M): kategori kapsamı (gizle kolunda _gizli_kayit_sql zaten ekler)
+        if k_sql: where.append(k_sql); par.extend(k_par)
     bekleme=0 if yalniz_onayli else _bekleme_gun(args)  # onaylıya sabitlenen listede 'gündür bekleyen' süzgeci anlamsız: yok sayılır
     # 2.5.0 (D): "Bekleme süresi" bantları (bugun | 1-2 | 3-6 | 7+ | 3+); eski 'bekleme=N' bağlantıları da geçen süreyle çalışır.
     from . import bekleyen as _bekleyen
@@ -1099,7 +1166,8 @@ def bekleme_bilgisi(d,an=None):
     return dict(etiket=bekleme_etiketi(sn),seviye=seviye,sn=sn,baslangic=bas.strftime('%d.%m.%Y %H:%M'))
 
 def kayit_izin(r,eylem):
-    return yetki.izin(g.yk,r['proje'],eylem)
+    # 2.5.6 (M): proje izni + kategori kapsamı (kapsam dışı kayıtta hiçbir işlem yok).
+    return yetki.izin(g.yk,r['proje'],eylem) and _kayit_kapsamda(r)
 
 def kilit_olur(proje):
     """2.5.1 (G): kayıt penceresini açınca inceleme kilidi alınır mı? Projede onay, düzenleme ya da silme hakkı olan
@@ -1385,6 +1453,7 @@ def kayitlar():
     etkin=_etkin_suzgec_sayisi(f)
     return render_template('kayitlar.html',donem_disi=donem_disi,bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
                            kategori_secili=_kategori_secili(cats,f.get('kategori'),f.get('proje_etkin') or allowed),
+                           kapsam_notu=_kapsam_notu(f.get('proje_etkin') or allowed),
                            gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(etkin),bos_deger=personel_ozeti.BOS_DEGER)
 
 @app.route('/kayit/<int:kid>')
@@ -1401,7 +1470,7 @@ def kayit_json(kid):
         d['kucuk2_url']=url_for('kucuk_goster',kid=kid,ikinci=1) if can_view and d['gorsel2_var'] else None
         from . import discussion
         d['yorumlar']=[{k:_metin(v) for k,v in dict(x).items()} for x in baglanti().execute('SELECT id,kullanici,metin,zaman,yanit_id,alici,tur FROM yorumlar WHERE kayit_id=? ORDER BY id',(kid,))]
-        try: d['yorum_alicilari']=discussion.recipients(baglanti(),r['proje'],g.k['kullanici_adi']) if d['izin_yorum'] else []
+        try: d['yorum_alicilari']=discussion.recipients(baglanti(),r['proje'],g.k['kullanici_adi'],r) if d['izin_yorum'] else []
         except Exception: d['yorum_alicilari']=[]
         from . import bot_bildirim; d['tg_ekleyen']=bool(d['izin_yorum'] and bot_bildirim.tg_hedef(r) and bot_bildirim.soru_acik())  # 2.4.0: "Ekleyene sor (Telegram)"
         from .guvenli_log import log_row
@@ -1435,6 +1504,10 @@ def _kayit_al(kid,action):
     if not isinstance(kid,int) or kid<0 or kid>SQLITE_EN_BUYUK_TAMSAYI: _json_hata(404,'Kayıt bulunamadı; silinmiş veya taşınmış olabilir.')
     r=baglanti().execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
     if not r: _json_hata(404,'Kayıt bulunamadı; silinmiş veya taşınmış olabilir.')
+    if yetki.izin(g.yk,r['proje'],action) and not _kayit_kapsamda(r):
+        # 2.5.6 (M): kategori kapsamı dışındaki kayıt: görüntülemede varlığı bile söylenmez (404); işlemlerde 403.
+        if action in ('oku','gorsel'): _json_hata(404,'Kayıt bulunamadı; silinmiş veya taşınmış olabilir.')
+        _json_hata(403,'Bu kayıt kategori yetkinizin dışında.',proje=r['proje'])
     if not kayit_izin(r,action): _json_hata(403,'Bu kayıt için yetkiniz yok; kayıt '+str(r['proje'] or '?')+' projesine ait.',proje=r['proje'])
     # 2.3.1 'gizle': kt yetkisi olmayan kullanıcıya onaysız (ya da silinmiş) kayıt ayrıntı/görsel olarak da verilmez (404 değil 403).
     if _onaysiz_modu()=='gizle' and not kayit_izin(r,'kt') and (not r['kt'] or r['silindi']):
@@ -1622,9 +1695,14 @@ def kayit_duzenle(kid):
             if r['kaynak']!='panel':_json_hata(400,'Düzenle ile görsel yalnız panelden eklenen görselsiz kayda eklenir; bu kayıt için kayıt penceresinden düzeltme talebi açın.')
             sonuc,hata=_ekleme_linki(yeni_link,True)
             if hata:_json_hata(400,hata)
+        # 2.5.6 (M): kategori kapsamı olan kişi kategoriyi boşaltarak ('— Kategori yok —') kaydı '(boş)' başlığına, yani kendi
+        # kapsamı dışına taşıyamaz ('(boş)' kapsamında değilse). Dolu değerler aşağıda kapsamla süzülmüş katalog adlarıyla denetlenir.
+        if ('kategori' in request.form and not str(request.form.get('kategori') or '').strip() and str(r['kategori'] or '').strip()
+                and not yetki.kategori_izinli(g.yk,r['proje'],_kb.BOS)):
+            _json_hata(403,'Bu kategori sizin kategori yetkinizin dışında: kaydı kategorisiz bırakamazsınız; listeden bir kategori seçin.')
         try:
             vals=kayit_islem.duzenle(c,r,{k:request.form[k] for k in DUZENLE_ALANLARI if k in request.form},g.k['kullanici_adi'],ip(),
-                                     kategori_adlari=_kb.proje_katalog_adlari(c,[r['proje']]) if request.form.get('kategori') else None,admin=g.yk['admin'])
+                                     kategori_adlari=[x for x in _kb.proje_katalog_adlari(c,[r['proje']]) if yetki.kategori_izinli(g.yk,r['proje'],x)] if request.form.get('kategori') else None,admin=g.yk['admin'])
             if yeni_link:
                 r=c.execute('SELECT * FROM kayitlar WHERE id=?',(kid,)).fetchone()
                 vals=dict(vals,**kayit_islem.gorsel_link_degistir(c,r,sonuc[0],sonuc[1],'link',g.k['kullanici_adi'],ip(),aciklama='Görselsiz kayda görsel eklendi.'))
@@ -1648,7 +1726,13 @@ def _ekleme_projeleri():
     """Kullanıcının panelden kanıt ekleyebileceği etkin projeler (proje sırasıyla)."""
     if not g.get('k'):return []
     aktif={p['code'] for p in _all_project_info() if p.get('aktif')}
-    return [p for p in _allowed() if p in aktif and (g.yk['admin'] or yetki.izin(g.yk,p,'kt') or yetki.izin(g.yk,p,'duzenle'))]
+    uygun=[p for p in _allowed() if p in aktif and (g.yk['admin'] or yetki.izin(g.yk,p,'kt') or yetki.izin(g.yk,p,'duzenle'))]
+    if yetki.kapsamli_mi(g.yk):
+        # 2.5.6 (M): panelden eklenen kanıtın kategorisi (SMS) kapsam dışıysa o projeye eklenmez (eklediğini göremezdi).
+        from . import kategori_baslik as _kb
+        baslik=_kb.baslik_haritasi(baglanti()).baslik(_ekleme_kategori_adi())
+        uygun=[p for p in uygun if yetki.kategori_izinli(g.yk,p,baslik)]
+    return uygun
 
 def _ekleme_jetonu():
     jeton=uuid.uuid4().hex
@@ -1935,6 +2019,29 @@ def _role_from_form():
         rules.append(code+':'+','.join(a for a in yetki.EYLEMLER if a in actions))
     return yetki.kanonikle(';'.join(rules),projeler())
 
+def _kapsam_from_form(rol):
+    """2.5.6 (M): Kullanıcılar formundaki kategori kapsamı. Her seçili projede 'kapsam_<KOD>' = tumu | secili; 'Seçili' ise
+    'kategori_<KOD>' kutuları (katalog kodu, '__manuel__', '__bos__'). Dönüş: {KOD: değerler} (Tümü olan projeler yok) ya da
+    None (eski form / API istemcisi: kapsam alanı hiç gönderilmedi; mevcut kapsam korunur). Süperadmin/sahip rolünde {} (kapsam
+    kalkar). Geçersiz seçim kullanicilar.KapsamHatasi (400); kod doğrulaması kullanicilar.kategori_kapsami_dogrula'dadır."""
+    f=request.form
+    if not any(k.startswith('kapsam_') for k in f.keys()):return None
+    if yetki.coz(rol)['admin']:return {}
+    sonuc={}
+    for kod in dict.fromkeys(f.getlist('projeler')):
+        secim=(f.get('kapsam_'+kod) or 'tumu').strip()
+        if secim not in ('tumu','secili'):raise kullanicilar.KapsamHatasi('Geçersiz kategori seçimi (%s): Tümü ya da Seçili olmalı.' % kod)
+        if secim=='secili':sonuc[kod]=[x for x in f.getlist('kategori_'+kod) if str(x).strip()] or []
+    return sonuc
+
+def _kapsam_ozetleri(c,kapsam):
+    """2.5.6 (M): {KOD: saklanan değerler} → {KOD: [{ad, aktif}]} (liste çipindeki 'N kategori' ve başlık metni için)."""
+    from . import kategori_baslik as _kb
+    out={}
+    for p,degerler in (kapsam or {}).items():
+        out[p]=[dict(ad=x['ad'],aktif=x['aktif']) for x in _kb.kapsam_secenekleri(c,p,degerler) if x['secili']]
+    return out
+
 GECICI_SIFRE_OMRU_DK=10        # üretilen geçici parola sunucuda en çok bu kadar kalır (admin görmese de)
 GECICI_SIFRE_TEMIZLIK_SN=600   # dönüşüm işçisi döngüsünde süresi geçen kayıtların periyodik temizliği
 
@@ -1986,11 +2093,15 @@ def _onay_kontrol(gerekce,beklenen):
 IKI_ADIM_SIFIRLA_YASAK='İki adımlı doğrulamayı sıfırlamayı ve güvenilen cihazları iptal etmeyi yalnız süperadmin ve sahip yapabilir.'
 SAHIP_2FA_YASAK='Sahibin 2FA’sını yalnız sahip sıfırlar: sahip hesabının iki adımlı doğrulamasını ve güvenilen cihazlarını yalnız sahip değiştirir.'
 
-def _proje_satirlari(mevcut=None,secili=None):
+def _proje_satirlari(mevcut=None,secili=None,kapsam=None):
     """2.5.1 (I): Yeni kullanıcı / Düzenle formundaki proje tablosu. Etkin projeler ve (düzenlemede) hesabın şu anki
     projeleri; her satırda seçili mi, hazır seviye (goruntuleyici / duzenleyici / proje_admini / ozel) ve ek eylemler.
-    mevcut: {KOD: eylem kümesi} (hesabın yetkisi); secili: hata sonrası yeniden çizimde formdan gelen değerler."""
+    mevcut: {KOD: eylem kümesi} (hesabın yetkisi); secili: hata sonrası yeniden çizimde formdan gelen değerler.
+    2.5.6 (M): kapsam: {KOD: saklanan değerler} (hesabın kategori kapsamı); her satıra kapsam ('tumu' | 'secili') ve
+    kategori_secenekleri (kategori_baslik.kapsam_secenekleri) eklenir. secili['kapsam'] hata sonrası formdan gelen kapsamdır."""
+    from . import kategori_baslik as _kb
     mevcut=mevcut or {};bilgi={p['code']:p for p in _all_project_info()}
+    kapsam=(secili or {}).get('kapsam') if secili and secili.get('kapsam') is not None else (kapsam or {})
     kodlar=[p['code'] for p in _all_project_info() if p.get('aktif',1)]
     kodlar+=[k for k in sorted(mevcut) if k not in kodlar and k in bilgi]
     if secili:kodlar+=[k for k in secili['projeler'] if k not in kodlar and k in bilgi]
@@ -2004,7 +2115,9 @@ def _proje_satirlari(mevcut=None,secili=None):
         else:
             sec=kod in mevcut;ek=set(mevcut.get(kod,()))&set(yetki.EK_EYLEMLER);seviye=yetki.proje_seviyesi(ek) if sec else 'goruntuleyici'
         p=bilgi.get(kod,{})
-        satirlar.append(dict(kod=kod,ad=p.get('label') or kod,secili=sec,seviye=seviye,eylemler=sorted(ek),aktif=bool(p.get('aktif',1))))
+        kk=set(kapsam.get(kod) or ()) if kod in kapsam else set()
+        satirlar.append(dict(kod=kod,ad=p.get('label') or kod,secili=sec,seviye=seviye,eylemler=sorted(ek),aktif=bool(p.get('aktif',1)),
+                             kapsam='secili' if kod in kapsam else 'tumu',kategori_secenekleri=_kb.kapsam_secenekleri(baglanti(),kod,kk)))
     return satirlar
 
 def _yeni_form_degerleri():
@@ -2016,7 +2129,8 @@ def _yeni_form_degerleri():
                 sifre_kaynak='elle' if f.get('sifre_kaynak')=='elle' else 'uretildi',
                 iki_adim=not (f.get('iki_adim_alan')=='1' and (f.get('iki_adim_zorunlu') or '0').strip() in ('0','hayir')),
                 proje_satirlari=_proje_satirlari(secili=dict(projeler=secilen,seviye={p:f.get('seviye_'+p) for p in secilen},
-                                                              eylemler={p:f.getlist('eylemler_'+p) for p in secilen})))
+                                                              eylemler={p:f.getlist('eylemler_'+p) for p in secilen},
+                                                              kapsam={p:f.getlist('kategori_'+p) for p in secilen if f.get('kapsam_'+p)=='secili'})))
 
 def _kullanici_ekle(ad,gorunen,actor):
     """Yeni hesap (Kullanıcılar → Yeni kullanıcı sayfası ve eski islem=ekle gönderimi). Dönüş: mesaj; hata ValueError / Yasak."""
@@ -2035,7 +2149,7 @@ def _kullanici_ekle(ad,gorunen,actor):
     # Kutu kaldırılırsa 0 = zorunlu değil; bu sayfa zaten yalnız süperadmin/sahibe açık. Alan işareti (iki_adim_alan)
     # olmayan eski/önbellekteki form da 1 kaydeder.
     zorunlu=0 if request.form.get('iki_adim_alan')=='1' and (request.form.get('iki_adim_zorunlu') or '0').strip() in ('0','hayir') else 1
-    kullanicilar.ekle(AYAR,ad,rol,password,gorunen or ad,actor,ip=ip(),iki_adim_zorunlu=zorunlu)
+    kullanicilar.ekle(AYAR,ad,rol,password,gorunen or ad,actor,ip=ip(),iki_adim_zorunlu=zorunlu,kategoriler=_kapsam_from_form(rol))
     _gecici_sifre_sakla(ad,password,uretildi,yeni=True,iki_adim_zorunlu=zorunlu)
     return 'Hesap açıldı: '+ad+'. İlk girişte değiştirilecek şifre aşağıdaki kutuda.'
 
@@ -2051,6 +2165,7 @@ def yonetim_kullanici_yeni():
             mesaj=_kullanici_ekle(ad,db.metin_temizle(request.form.get('gorunen_ad') or '',120).strip(),g.k['kullanici_adi'])
             flash(mesaj);return redirect(url_for('yonetim_kullanicilar')+'#gecici-sifre')
         except kullanicilar.Yasak as e:mesaj='Hata: '+str(e);durum=403
+        except kullanicilar.KapsamHatasi as e:mesaj='Hata: '+str(e);durum=400  # 2.5.6 (M): kategori kapsamı doğrulaması
         except ValueError as e:mesaj='Hata: '+str(e)
         degerler=_yeni_form_degerleri()
     else:
@@ -2077,6 +2192,8 @@ def yonetim_kullanicilar():
                 fields=dict(yetki=_role_from_form(),aktif=1 if request.form.get('aktif')=='1' else 0,
                             sifre_degistir=1 if request.form.get('sifredegistir')=='1' else 0,
                             gorunen_ad=gorunen or ad)
+                kapsam=_kapsam_from_form(fields['yetki'])  # 2.5.6 (M): kategori kapsamı (None: alan yok, dokunma)
+                if kapsam is not None:fields['kategoriler']=kapsam
                 kullanicilar.yonetim_denetimi(g.yk,hedef,fields['yetki'])
                 if ad==actor and not fields['aktif']:raise ValueError('Kendi hesabınızı kapatamazsınız.')
                 _onay_kontrol(kullanicilar.onay_gerekli(hedef,fields['yetki'],fields['aktif']),ad)
@@ -2142,6 +2259,7 @@ def yonetim_kullanicilar():
             else:raise ValueError('Bilinmeyen işlem.')
             flash(mesaj);return redirect(url_for('yonetim_kullanicilar'))
         except kullanicilar.Yasak as e:mesaj='Hata: '+str(e);durum=403
+        except kullanicilar.KapsamHatasi as e:mesaj='Hata: '+str(e);durum=400  # 2.5.6 (M): kategori kapsamı doğrulaması
         except ValueError as e:mesaj='Hata: '+str(e);durum=200  # eski davranış: hata mesajıyla aynı sayfa (200)
         # 2.5.1 (I): hata, bir hesabın Düzenle panelinden geldiyse o panel açık gelir (yeniden açıp aramak gerekmez).
         if request.form.get('islem')!='ekle':acik_satir=(request.form.get('ad') or '').strip().lower()
@@ -2149,8 +2267,19 @@ def yonetim_kullanicilar():
     ben_sahip=bool(g.yk.get('sahip'))
     c_ia=baglanti();pol=iki_adim.politika(c_ia)
     cihaz_sayilari={r[0]:r[1] for r in c_ia.execute('SELECT kullanici_adi,COUNT(*) FROM iki_adim_cihazlar WHERE bitis>? GROUP BY kullanici_adi',(simdi(),))}
+    # 2.5.6 (M): Düzenle hatasından sonra açık panelde formda seçilen kategori kapsamı korunur (yoksa "Seçili" sessizce "Tümü"ye
+    # döner ve ikinci Kaydet kapsamı kaldırırdı). Yalnız işaretli projelerin "Seçili" seçimleri alınır.
+    kapsam_formdan=None
+    if request.method=='POST' and acik_satir and request.form.get('islem')=='guncelle':
+        f_=request.form
+        kapsam_formdan={p:[x for x in f_.getlist('kategori_'+p) if str(x).strip()] for p in dict.fromkeys(f_.getlist('projeler')) if f_.get('kapsam_'+p)=='secili'}
+    kapsamlar={}
+    for r in c_ia.execute('SELECT kullanici_adi,proje,kategori FROM panel_kullanici_kategori'):
+        kapsamlar.setdefault(r['kullanici_adi'],{}).setdefault(r['proje'],set()).add(r['kategori'])
     for user in kullanicilar.hepsi(AYAR):
         parsed=yetki.coz(user['yetki']);rol=yetki.rol_kodu(user['yetki'])
+        kapsam={p:v for p,v in kapsamlar.get(user['kullanici_adi'],{}).items() if p in parsed['projeler'] and not parsed['admin']}
+        kozet=_kapsam_ozetleri(c_ia,kapsam)
         safe={k:v for k,v in user.items() if k not in ('sifre_hash','iki_adim_sir')}
         safe.update(iki_adim=iki_adim.durum_etiketi(user,pol),iki_adim_cihaz=cihaz_sayilari.get(user['kullanici_adi'],0),
                     iki_adim_hesap=iki_adim.hesap_ayari(user))
@@ -2159,8 +2288,8 @@ def yonetim_kullanicilar():
                     iki_adim_duzenlenebilir=ben_sahip or rol=='proje' or user['kullanici_adi']==g.k['kullanici_adi'],
                     # 2.5.1 (I): 2FA sıfırlama / cihaz iptali: sahip herkeste, süperadmin sahip hesapları dışında
                     iki_adim_sifirlanabilir=ben_sahip or rol!='sahip',ben=user['kullanici_adi']==g.k['kullanici_adi'],
-                    proje_ozetleri=[dict(kod=p,seviye=yetki.proje_seviyesi(a),eylemler=sorted(a)) for p,a in sorted(parsed['projeler'].items())],
-                    proje_satirlari=_proje_satirlari(parsed['projeler']),
+                    proje_ozetleri=[dict(kod=p,seviye=yetki.proje_seviyesi(a),eylemler=sorted(a),kategoriler=kozet.get(p)) for p,a in sorted(parsed['projeler'].items())],
+                    proje_satirlari=_proje_satirlari(parsed['projeler'],kapsam=kapsam_formdan if user['kullanici_adi']==acik_satir and kapsam_formdan is not None else kapsam),
                     rol_aciklama=yetki.ROL_ACIKLAMALARI[rol],
                     parsed_yetkiler=dict(rol={'sahip':'sahip','superadmin':'superadmin'}.get(rol,'admin'),
                     projeler=list(parsed['projeler']),eylemler={p:list(a) for p,a in parsed['projeler'].items()}))
@@ -2463,7 +2592,9 @@ def _scoped_counts():
     for row in rows:
         counts[row['proje']]={key:row[key] or 0 for key in ('bekleyen','onayli','silinen','toplam','geciken')}
         stamp.append([row['proje'],row['toplam'],row['version_sum'],row['onayli'],row['silinen']])
-    comments=baglanti().execute('SELECT COUNT(*),MAX(y.id) FROM yorumlar y JOIN kayitlar k ON k.id=y.kayit_id WHERE k.proje IN ('+places+')',allowed).fetchone()
+    # 2.5.6 (M): kategori kapsamı olan hesapta kapsam dışı kayıtlardaki yorumlar damgayı değiştirmez ("Yeni değişiklik var" çıkmaz).
+    kapsam_sql,kapsam_par=_kapsam_kayit_sql('k')
+    comments=baglanti().execute('SELECT COUNT(*),MAX(y.id) FROM yorumlar y JOIN kayitlar k ON k.id=y.kayit_id WHERE k.proje IN ('+places+')'+(' AND '+kapsam_sql if kapsam_sql else ''),[*allowed,*kapsam_par]).fetchone()
     stamp.append(list(comments))
     return counts,json.dumps(stamp,separators=(',',':'))
 
@@ -2500,7 +2631,7 @@ def bildirim_json():
     from . import bildirim_gecmisi
     from . import bekleyen as _bekleyen  # 2.5.0 (D): zildeki tek sabit satır (onaylandıkça yenilenir)
     # Önce hesaplanır: bekleyen kalmadıysa eskiyen günlük / 2 saatlik özet satırı okundu sayılır, liste ve rozet ondan sonra okunur.
-    bk=_bekleyen.zil_satiri(baglanti(),g.yk,_allowed(),_su_an(),ad=g.k['kullanici_adi'])
+    bk=_bekleyen.zil_satiri(baglanti(),g.yk,_allowed(),_su_an(),ad=g.k['kullanici_adi'],ek=_kapsam_kayit_sql())
     data=bildirim_gecmisi.liste(baglanti(),g.k['kullanici_adi'],_allowed(),{'durum':'okunmamis'},20,gizli=_gizli_kayit_sql('k'),sistem=yetki.teknik_mi(g.yk))
     counts,stamp=_scoped_counts()
     alerts=[]
@@ -2929,7 +3060,7 @@ def excel_kontrol():
                     if workbook['format']=='id_list':
                         options.update(id_field=request.form.get('id_field') or (options['match_fields'][0] if options['match_fields'] else 'personel'))
                         options.update(match_fields=[options['id_field']],columns={})
-                    report=excel_check.check_source(path,baglanti(),allowed,options,onayli_zorunlu=_kt_yok(allowed) if _onaysiz_modu()=='gizle' else None)
+                    report=excel_check.check_source(path,baglanti(),allowed,options,onayli_zorunlu=_kt_yok(allowed) if _onaysiz_modu()=='gizle' else None,ek_kosul=_kapsam_kayit_sql())
                     (folder/'result.json').write_text(json.dumps({'report':report,'options':options},ensure_ascii=False))
                     db.denetim_yaz(baglanti(),g.k['kullanici_adi'],'dosya_kontrol',yeni={'format':workbook['format'],'satir':report['total'],'alanlar':options['match_fields']},ip=ip(),hedef_turu='kontrol')
                 else:
@@ -3026,7 +3157,7 @@ def telegram_kayitlari(tg_id):
             db.denetim_yaz(c,g.k['kullanici_adi'],'beklenen_proje',yeni=tg_id+':'+project,ip=ip());db.degisti(c)
         return redirect(url_for('telegram_kayitlari',tg_id=tg_id))
     onayli_zorunlu=_kt_yok(allowed) if _onaysiz_modu()=='gizle' else []
-    try:data=user_evidence.get_profile(c,tg_id,allowed,request.args.to_dict(),superadmin=g.yk['admin'],onayli_zorunlu=onayli_zorunlu)
+    try:data=user_evidence.get_profile(c,tg_id,allowed,request.args.to_dict(),superadmin=g.yk['admin'],onayli_zorunlu=onayli_zorunlu,ek_kosul=_kapsam_kayit_sql())
     except PermissionError:abort(403)
     except ValueError as e:return render_template('hata.html',kod=400,baslik='Geçersiz istek',mesaj=str(e)),400
     return render_template('telegram_kayitlari.html',profile=data,allowed=allowed,kisayollar=_profil_kisayollari(tg_id,data),
@@ -3234,7 +3365,12 @@ def kategori_secenekleri():
         r=_kayit_al(int(kid),'oku')
         if r['proje'] in selected:kayit=r
     adlar,secenekler=_kb.duzenle_secenekleri(baglanti(),list(selected),kayit)
-    return jsonify(kategoriler=adlar,secenekler=secenekler)
+    if yetki.kapsamli_mi(g.yk):  # 2.5.6 (M): kapsam dışı kategoriye düzenlenemez (kaydın kendi yazımı kalır)
+        adlar=[x for x in adlar if _kapsam_basligi_izinli(list(selected),x)]
+        secenekler=[x for x in secenekler if x['kayittaki'] or _kapsam_basligi_izinli(list(selected),x['baslik'])]
+    # 2.5.6 (M): bos_izinli=False ise Düzenle penceresi '— Kategori yok —' seçeneğini göstermez (sunucu da 403 verir).
+    bos_projeler=[kayit['proje']] if kayit else list(selected)
+    return jsonify(kategoriler=adlar,secenekler=secenekler,bos_izinli=all(yetki.kategori_izinli(g.yk,p,_kb.BOS) for p in bos_projeler))
 
 @app.route('/yonetim/katalog',methods=['GET','POST'])
 @admin_gerekli

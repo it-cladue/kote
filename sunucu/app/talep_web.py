@@ -65,7 +65,7 @@ def _gorunur(r):
         return False
     if P._onaysiz_modu() == 'gizle' and not yetki.izin(g.yk, r['proje'], 'kt') and (not r['kt'] or r['silindi']):
         return False
-    return True
+    return P._kayit_kapsamda(r)  # 2.5.6 (M): kategori kapsamı
 
 
 def _proje_listesi(c, haric=None):
@@ -73,7 +73,9 @@ def _proje_listesi(c, haric=None):
 
 
 def _kategori_listesi(c, proje):
-    return [dict(code=k['code'], label=k['label']) for k in katalog.list_categories(c, project_code=proje, active_only=True)]
+    # 2.5.6 (M): kategori kapsamı olan proje kullanıcısına yalnız kapsamdaki kategoriler sunulur (süperadmin/sahip: hepsi).
+    return [dict(code=k['code'], label=k['label']) for k in katalog.list_categories(c, project_code=proje, active_only=True)
+            if yetki.kategori_izinli(g.yk, proje, k['label'])]
 
 
 # ---------------------------------------------------------------- kayıt penceresi
@@ -101,6 +103,11 @@ def kayit_talep_ac(kid):
     if not talep.acabilir_mi(g.yk, r['proje']):
         return _hata_yaniti(403, 'Düzeltme talebi açmak için bu kaydın projesinde (%s) onay, düzenleme ya da silme yetkiniz olmalı.' % r['proje'])
     tur = str(request.form.get('tur') or '').strip()
+    if tur == 'kategori' and yetki.kapsamli_mi(g.yk):
+        # 2.5.6 (M): kategori kapsamı olan kişi kaydı kapsamı dışındaki bir kategoriye çevirme talebi açamaz.
+        kod = str(request.form.get('kategori_code') or '').strip().lower()
+        if kod and not any(str(k['code']).lower() == kod for k in _kategori_listesi(c, r['proje'])):
+            return _hata_yaniti(403, 'Bu kategori sizin kategori yetkinizin dışında; listeden seçin.')
     try:
         t = talep.ac(c, r, tur, request.form, _kim(), P.ip(), link_dogrula=P._ekleme_linki, asil_gorunur=_gorunur)
     except talep.TalepHatasi as hata:
@@ -296,7 +303,8 @@ def talepler():
         t = talep.satir(row)
         kayit = None
         if row['k_proje'] is not None:
-            kayit = dict(id=row['kayit_id'], proje=row['k_proje'], kt=row['k_kt'], silindi=row['k_silindi'], surum=row['k_surum'])
+            kayit = dict(id=row['kayit_id'], proje=row['k_proje'], kt=row['k_kt'], silindi=row['k_silindi'], surum=row['k_surum'],
+                         kategori=row['k_kategori'], kategori_code=row['k_kategori_code'])
         gorunur = bool(kayit) and (yonetici or _gorunur(kayit))
         t['kayit'] = kayit
         t['gorunur'] = gorunur

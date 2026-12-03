@@ -153,7 +153,8 @@ def _capraz_tablo(conn: Any, where: str, params: list[Any]) -> dict[str, Any]:
             "sutunlar": [dict(kod=code, etiket=label) for code, label in TIP_SUTUNLARI]}
 
 
-def _scope_where(identifier: str, allowed: list[str], onayli_zorunlu: list[str] | None = None) -> tuple[str, list[Any]]:
+def _scope_where(identifier: str, allowed: list[str], onayli_zorunlu: list[str] | None = None,
+                 ek_kosul: Any = None) -> tuple[str, list[Any]]:
     """Tüm profile sorgularında zorunlu olan ekleyen + proje kapsamı.
 
     2.3.1 ``onayli_zorunlu``: bu projelerde yalnız onaylı, silinmemiş kayıtlar kapsama girer (ONAYSIZ_GORUNUM=gizle,
@@ -166,6 +167,9 @@ def _scope_where(identifier: str, allowed: list[str], onayli_zorunlu: list[str] 
     if gizli:
         where += " AND (proje NOT IN ({}) OR (kt=1 AND silindi=0))".format(",".join("?" for _ in gizli))
         params.extend(gizli)
+    if ek_kosul and ek_kosul[0]:  # 2.5.6 (M): panelin kategori kapsamı koşulu
+        where += " AND " + ek_kosul[0]
+        params.extend(ek_kosul[1])
     return where, params
 
 
@@ -253,6 +257,7 @@ def get_profile(
     filters: Mapping[str, Any] | None,
     superadmin: bool = False,
     onayli_zorunlu: Sequence[str] | None = None,
+    ek_kosul: Any = None,
 ) -> dict[str, Any]:
     """Bir Telegram ekleyenin, yalnızca izinli projelerdeki kanıt profilini döndürür.
 
@@ -263,7 +268,7 @@ def get_profile(
     """
     identifier = _tg_id(tg_id)
     allowed = _allowed_projects(allowed_projects)
-    scope, scope_params = _scope_where(identifier, allowed, _allowed_projects(onayli_zorunlu))
+    scope, scope_params = _scope_where(identifier, allowed, _allowed_projects(onayli_zorunlu), ek_kosul)
 
     if not superadmin and not _has_eligible_evidence(conn, scope, scope_params):
         raise PermissionError("Bu kullanıcı için erişilebilir kanıt yok.")

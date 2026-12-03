@@ -216,9 +216,10 @@ def _row_value(row: Any, field: str) -> Any:
 
 def _candidate_rows(conn: Any, allowed: list[str], fixed_project: str | None, kt: str,
                     values: dict[str, str], match_fields: list[str], cache: dict[tuple[Any, ...], list[Any]],
-                    onayli_zorunlu: list[str] | None = None) -> list[Any]:
+                    onayli_zorunlu: list[str] | None = None, ek_kosul: Any = None) -> list[Any]:
     """Parametreli SELECT ile yalnız izinli, silinmemiş adayları getirir.
-    2.3.1 ``onayli_zorunlu``: bu projelerde yalnız onaylı kayıtlar aday olur (ONAYSIZ_GORUNUM=gizle)."""
+    2.3.1 ``onayli_zorunlu``: bu projelerde yalnız onaylı kayıtlar aday olur (ONAYSIZ_GORUNUM=gizle).
+    2.5.6 (M) ``ek_kosul``: (sql, parametreler) — panelin kategori kapsamı koşulu (kapsam dışı kayıt aday olmaz)."""
     projects = [fixed_project] if fixed_project else allowed
     if not projects:
         return []
@@ -235,6 +236,9 @@ def _candidate_rows(conn: Any, allowed: list[str], fixed_project: str | None, kt
     if gizli:
         where.append("(UPPER(proje) NOT IN (" + ",".join("?" for _ in gizli) + ") OR kt=1)")
         params.extend(gizli)
+    if ek_kosul and ek_kosul[0]:
+        where.append(ek_kosul[0])
+        params.extend(ek_kosul[1])
     for field in match_fields:
         if field in CATEGORICAL_FIELDS:
             where.append(f"KANIT_CASEFOLD(COALESCE({field},''))=?")
@@ -269,7 +273,7 @@ def _status_row(source_row: file_sources.SourceRow, values: dict[str, str], stat
 
 
 def check_source(path: str | Path, conn: Any, allowed_projects: Any,
-                 options: dict[str, Any] | None = None, onayli_zorunlu: Any = None) -> dict[str, Any]:
+                 options: dict[str, Any] | None = None, onayli_zorunlu: Any = None, ek_kosul: Any = None) -> dict[str, Any]:
     """Her desteklenen kaynağı tek snapshot'ta salt-okunur kontrol eder.
 
     ``yok`` yalnız güvenilir olarak ayrıştırılmış satırda üretilir. Biçim, formül,
@@ -335,7 +339,7 @@ def check_source(path: str | Path, conn: Any, allowed_projects: Any,
                 continue
 
             candidates = _candidate_rows(conn, parsed["allowed"], parsed["fixed_project"], parsed["kt"], values, match_fields, cache,
-                                         [str(p) for p in (onayli_zorunlu or ()) if isinstance(p, str)])
+                                         [str(p) for p in (onayli_zorunlu or ()) if isinstance(p, str)], ek_kosul)
             ids = [int(_row_value(candidate, "id")) for candidate in candidates if _matches(candidate, values, match_fields)]
             if len(ids) == 1:
                 status, reason = "bulundu", "Tek eşleşen kayıt bulundu."

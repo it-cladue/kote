@@ -203,16 +203,22 @@ def _yer(liste):
     return ','.join('?' for _ in liste)
 
 
-def ozet(conn, projeler, an=None):
+def _ek(ek):
+    """2.5.6 (M): isteğe bağlı ek koşul (sql, parametreler) — panelin kategori kapsamı (panel._kapsam_kayit_sql)."""
+    return (' AND ' + ek[0], list(ek[1])) if ek and ek[0] else ('', [])
+
+
+def ozet(conn, projeler, an=None, ek=None):
     """TEK GROUP BY (proje, bant). Dönüş: toplam, bantlar {kod: n}, eski (≥3 gün), en_eski_sn, en_eski_bant,
-    projeler {p: {toplam, bantlar, eski, yedi, en_eski_sn}}."""
+    projeler {p: {toplam, bantlar, eski, yedi, en_eski_sn}}. ek: kategori kapsamı koşulu (2.5.6)."""
     bos = {k: 0 for k in BANT_KODLARI}
     sonuc = dict(toplam=0, bantlar=dict(bos), eski=0, en_eski_sn=None, en_eski_bant=None, projeler={})
     if not projeler:
         return sonuc
+    ek_sql, ek_par = _ek(ek)
     sql = ('SELECT proje,' + bant_case() + ' bant,COUNT(*) n,MAX(yas) en_eski FROM (SELECT proje,' + yas_sql() + ' yas FROM kayitlar '
-           'WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + ')) GROUP BY proje,bant')
-    for r in conn.execute(sql, [an_metni(an), *projeler]):
+           'WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + ')' + ek_sql + ') GROUP BY proje,bant')
+    for r in conn.execute(sql, [an_metni(an), *projeler, *ek_par]):
         p = sonuc['projeler'].setdefault(r['proje'], dict(toplam=0, bantlar=dict(bos), eski=0, yedi=0, en_eski_sn=None))
         p['toplam'] += r['n']; p['bantlar'][r['bant']] += r['n']
         sonuc['toplam'] += r['n']; sonuc['bantlar'][r['bant']] += r['n']
@@ -231,16 +237,17 @@ def ozet(conn, projeler, an=None):
     return sonuc
 
 
-def liste(conn, projeler, an=None, sinir=None):
+def liste(conn, projeler, an=None, sinir=None, ek=None):
     """En eskiden yeniye bekleyen kayıtlar (tam satır + 'yas' saniye + 'bant').
     Sınır proje × bant başınadır (GRUP_SINIRI): her projenin her bandından en eski 'sinir' kayıt gelir."""
     if not projeler:
         return []
     sinir = GRUP_SINIRI if sinir is None else int(sinir)
+    ek_sql, ek_par = _ek(ek)
     return conn.execute('SELECT * FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY proje,bant ORDER BY yas IS NULL,yas DESC,id) bo_sira FROM '
                         '(SELECT *,' + bant_case() + ' bant FROM (SELECT *,' + yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 '
-                        'AND proje IN (' + _yer(projeler) + ')))) WHERE bo_sira<=? ORDER BY yas IS NULL,yas DESC,id',
-                        [an_metni(an), *projeler, sinir]).fetchall()
+                        'AND proje IN (' + _yer(projeler) + ')' + ek_sql + '))) WHERE bo_sira<=? ORDER BY yas IS NULL,yas DESC,id',
+                        [an_metni(an), *projeler, *ek_par, sinir]).fetchall()
 
 
 def suzgec_degeri(baslik):
@@ -252,7 +259,7 @@ def suzgec_degeri(baslik):
     return kb.MANUEL_DEGER if baslik == kb.MANUEL else baslik
 
 
-def gosterilmeyenler(conn, projeler, gosterilen, an=None, harita=None):
+def gosterilmeyenler(conn, projeler, gosterilen, an=None, harita=None, ek=None):
     """Sayfaya sığmayan bekleyenler: [{p, b, k, n}] (proje, bant, kategori başlığı, sayı). gosterilen: {(proje, bant, başlık): n}.
     Sayfa bu sayıları süzgece göre ekler; böylece çipler ve başlıklar hep gerçek toplamı gösterir.
     2.5.1 (H): k kategori başlığının süzgeç değeridir (katalog adı ya da '__manuel__'; kategorisiz ''), satırlardaki data-kategori
@@ -261,12 +268,13 @@ def gosterilmeyenler(conn, projeler, gosterilen, an=None, harita=None):
         return []
     from . import kategori_baslik as kb
     harita = harita or kb.baslik_haritasi(conn)
+    ek_sql, ek_par = _ek(ek)
     sql = ('SELECT proje,bant,kategori,kategori_code,COUNT(*) n FROM (SELECT proje,COALESCE(kategori,\'\') kategori,'
            'COALESCE(kategori_code,\'\') kategori_code,' + bant_case() + ' bant FROM '
-           '(SELECT proje,kategori,kategori_code,' + yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + '))) '
-           'GROUP BY proje,bant,kategori,kategori_code')
+           '(SELECT proje,kategori,kategori_code,' + yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + ')'
+           + ek_sql + ')) GROUP BY proje,bant,kategori,kategori_code')
     toplam = {}
-    for r in conn.execute(sql, [an_metni(an), *projeler]):
+    for r in conn.execute(sql, [an_metni(an), *projeler, *ek_par]):
         anahtar = (r['proje'], r['bant'], suzgec_degeri(harita.baslik(r['kategori'], r['kategori_code'])))
         toplam[anahtar] = toplam.get(anahtar, 0) + r['n']
     sonuc = []
@@ -299,13 +307,13 @@ def ozet_satirlarini_kapat(conn, ad):
                             "(olay LIKE 'gunluk:%' OR olay LIKE 'bekleyen-ozet:%')", (ad,)).rowcount
 
 
-def zil_satiri(conn, yk, izinli, an=None, ad=None):
+def zil_satiri(conn, yk, izinli, an=None, ad=None, ek=None):
     """Zildeki tek sabit satır (yoksa None): {toplam, eski, en_eski_gun, bantlar, metin, url}.
     ad verilirse ve kapsamda bekleyen kalmadıysa kişinin eskiyen özet satırları okundu sayılır (ozet_satirlarini_kapat)."""
     kps = kapsam(yk, izinli)
     if not kps:
         return None
-    o = ozet(conn, kps, an)
+    o = ozet(conn, kps, an, ek)
     if not o['toplam']:
         if ad:
             ozet_satirlarini_kapat(conn, ad)
@@ -361,8 +369,9 @@ def sayfa():
     panel = _panel()
     c = panel.baglanti(); yk = g.yk; an = panel._su_an()
     izinli = panel._allowed(); kps = kapsam(yk, izinli)
-    o = ozet(c, kps, an)
-    satirlar = liste(c, kps, an)
+    ek = panel._kapsam_kayit_sql()  # 2.5.6 (M): kategori kapsamı
+    o = ozet(c, kps, an, ek)
+    satirlar = liste(c, kps, an, ek=ek)
     etiketler = {p['code']: p['label'] for p in panel._all_project_info()}
     gruplar, kategoriler, sayilan = {}, set(), {}
     from . import kilit
@@ -401,7 +410,7 @@ def sayfa():
                         en_eski_sn=(o['projeler'].get(p) or {}).get('en_eski_sn'))
                    for p in kps]
         geciken.sort(key=lambda x: (-x['yedi'], -x['eski'], -x['toplam'], x['proje']))
-    gm = gosterilmeyenler(c, kps, sayilan, an) if o['toplam'] > len(satirlar) else []
+    gm = gosterilmeyenler(c, kps, sayilan, an, ek=ek) if o['toplam'] > len(satirlar) else []
     kategoriler.update(x['k'] for x in gm if x['k'])
     return render_template('bekleyen.html', kapsam=kps, ozet=o, gruplar=sirali, bantlar=BANTLAR, kategoriler=_kategori_secenekleri(c, kps, kategoriler),
                            geciken=geciken, eksik=max(0, o['toplam'] - len(satirlar)), sure_metni=sure_metni, grup_siniri=GRUP_SINIRI,
@@ -414,7 +423,7 @@ def sayfa():
 def ozet_json():
     panel = _panel()
     kps = kapsam(g.yk, panel._allowed())
-    o = ozet(panel.baglanti(), kps, panel._su_an())
+    o = ozet(panel.baglanti(), kps, panel._su_an(), panel._kapsam_kayit_sql())
     return jsonify(toplam=o['toplam'], bantlar=o['bantlar'], eski=o['eski'], en_eski_sn=o['en_eski_sn'],
                    projeler={p: dict(toplam=v['toplam'], bantlar=v['bantlar']) for p, v in o['projeler'].items()})
 
@@ -443,8 +452,9 @@ def _menu_sayisi():
                 g._bekleyen_menu = None
             else:
                 yer = _yer(kps)
-                g._bekleyen_menu = panel.baglanti().execute('SELECT COUNT(*) FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + yer + ')',
-                                                            kps).fetchone()[0]
+                ek_sql, ek_par = _ek(panel._kapsam_kayit_sql())
+                g._bekleyen_menu = panel.baglanti().execute('SELECT COUNT(*) FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + yer + ')'
+                                                            + ek_sql, [*kps, *ek_par]).fetchone()[0]
         except Exception:
             g._bekleyen_menu = None
     return g._bekleyen_menu

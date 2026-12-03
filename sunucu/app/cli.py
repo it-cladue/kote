@@ -25,6 +25,23 @@ class _TurkceParser(argparse.ArgumentParser):
         elif 'required' in message: message='eksik değer: '+message.split(':')[-1].strip()
         self.print_usage(sys.stderr); raise SystemExit('Hata: '+message+" ('--help' ile kullanım bilgisi)")
 
+def _kategori_kapsami_cli(ad,ekle,temizle):
+    """2.5.6 (M): kullanici-rol --kategori OF=CVPS,DDS / --kategori-temizle OF. Mevcut kapsam okunur, verilen projeler değişir,
+    tamamı doğrulanıp tek işlemde yazılır (bilinmeyen kategori → hata, hiçbir şey yazılmaz). Dönüş: yeni kapsam."""
+    c=db.baglan(AYAR['DB'])
+    try:
+        with db.transaction(c):
+            kapsam={p:set(v) for p,v in kullanicilar.kategori_kapsami_oku(c,ad).items()}
+            for p in temizle: kapsam.pop(str(p).strip().upper(),None)
+            for madde in ekle:
+                if '=' not in madde: raise ValueError('--kategori biçimi PROJE=KAT1,KAT2 olmalı (ör. OF=CVPS,DDS).')
+                p,degerler=madde.split('=',1)
+                kapsam[p.strip().upper()]=[x.strip() for x in degerler.split(',') if x.strip()]
+            kullanicilar.kategori_kapsami_yaz(c,ad,kapsam,'sunucu-cli')
+            return kullanicilar.kategori_kapsami_oku(c,ad)
+    finally:
+        c.close()
+
 def _alt(sub,ad,aciklama):
     return sub.add_parser(ad,help=aciklama,description=aciklama)
 
@@ -62,8 +79,10 @@ def main():
     kat.add_argument('--donustur',action='append',default=[],metavar='"ESKI=YENI"',help='ESKI değerini (harf duyarsız, baş/son boşluksuz) YENI katalog kategorisine (kod ya da görünen ad) çevir; (boş) yapmak için YENI yerine (boş). Birden çok kez verilebilir')
     kat.add_argument('--onizle',action='store_true',help='Yalnız kaç kaydın değişeceğini göster, hiçbir şey yazma')
     kat.add_argument('--kim',default='sunucu-cli',metavar='AD',help='İşlem Geçmişi\'ne yazılacak kullanıcı adı (varsayılan sunucu-cli)')
-    rol=_alt(sub,'kullanici-rol','Hesabın rolünü değiştir (2.4.0): sahip, admin (süperadmin) ya da proje yetki metni. Hesabın açık oturumları kapanır')
-    rol.add_argument('ad',help='Kullanıcı adı');rol.add_argument('rol',help="sahip | admin | 'OF:oku,kt;PA:oku' gibi yetki metni")
+    rol=_alt(sub,'kullanici-rol','Hesabın rolünü değiştir (2.4.0): sahip, admin (süperadmin) ya da proje yetki metni. Hesabın açık oturumları kapanır. 2.5.6: --kategori / --kategori-temizle ile proje başına kategori kapsamı (rol verilmeden de kullanılabilir; kapsam değişikliği oturumu kapatmaz)')
+    rol.add_argument('ad',help='Kullanıcı adı');rol.add_argument('rol',nargs='?',help="sahip | admin | 'OF:oku,kt;PA:oku' gibi yetki metni (yalnız kategori kapsamı değişecekse boş bırakın)")
+    rol.add_argument('--kategori',action='append',default=[],metavar='PROJE=KAT1,KAT2',help='Proje kullanıcısı o projede yalnız bu kategorileri görür (katalog kodu ya da adı; manuel = katalog dışı yazımlar, bos = kategorisiz). Ör. --kategori OF=CVPS,DDS. Birden çok kez verilebilir; verilen projenin kapsamı tümüyle değişir')
+    rol.add_argument('--kategori-temizle',action='append',default=[],metavar='PROJE',help='O projedeki kategori kapsamını kaldır (yeniden bütün kategoriler görünür); birden çok kez verilebilir')
     eri=_alt(sub,'erisim-izin','Erişim sınırı (IP izin listesi) acil durum aracı (2.4.0): göster, adres ekle ya da temizle')
     eri.add_argument('--goster',action='store_true',help='Panel ve API listelerini ve kaynağını göster (varsayılan)')
     eri.add_argument('--temizle',action='store_true',help='Listeyi boşalt: sınır kalkar (.env değeri de geçersiz olur)')
@@ -119,13 +138,22 @@ def main():
         except ValueError as e: raise SystemExit('Hata: '+str(e))
         print('Panel hesabı hazır:',args.ad,'(parola kalıcı)' if args.kalici or args.command=='admin-ekle' else '(ilk girişte parola değiştirilecek)');return
     if args.command=='kullanici-rol':
+        if not args.rol and not args.kategori and not args.kategori_temizle:
+            raise SystemExit('Hata: rol ya da --kategori / --kategori-temizle verin.')
         try:
             u=kullanicilar.bul(AYAR,args.ad)
             if not u: raise ValueError('Kullanıcı bulunamadı: '+args.ad)
-            u=kullanicilar.guncelle(AYAR,args.ad,islem_yapan='sunucu-cli',yetki=args.rol)
+            if args.rol:
+                u=kullanicilar.guncelle(AYAR,args.ad,islem_yapan='sunucu-cli',yetki=args.rol)
+            if args.kategori or args.kategori_temizle:
+                kapsam=_kategori_kapsami_cli(u['kullanici_adi'],args.kategori,args.kategori_temizle)
         except ValueError as e: raise SystemExit('Hata: '+str(e))
         from . import yetki
-        print('Rol güncellendi:',u['kullanici_adi'],'→',yetki.ozet(u['yetki']),'(hesabın açık oturumları kapandı)');return
+        if args.rol:
+            print('Rol güncellendi:',u['kullanici_adi'],'→',yetki.ozet(u['yetki']),'(hesabın açık oturumları kapandı)')
+        if args.kategori or args.kategori_temizle:
+            print(u['kullanici_adi']+':',kullanicilar.kapsam_aciklamasi(kapsam))
+        return
     c=db.baglan(AYAR['DB'])
     try:
         if args.command=='erisim-izin': _erisim_izin(c,args)

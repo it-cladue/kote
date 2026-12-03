@@ -97,6 +97,31 @@ def izinli_projeler(yk, tum_projeler):
     return [p for p in tum_projeler if izin(yk, p, 'oku')]
 
 
+# 2.5.6 (M): proje başına isteğe bağlı KATEGORİ KAPSAMI (yalnız proje kullanıcıları; sahip/süperadmin hiçbir zaman). Yetki metni
+# değişmez; kapsam panel_kullanici_kategori tablosundadır ve istek başında kullanicilar.kategori_kapsami_yukle ile yk'ye eklenir:
+#   yk['kategoriler']        = {PROJE: frozenset(saklanan değerler)}  (katalog kodları, '__manuel__', '__bos__')
+#   yk['kategori_basliklari'] = {PROJE: frozenset(başlıklar)}        (etkin kategorilerin görünen adları, 'Manuel kayıt', '(boş)')
+# Kapsamı olmayan projede (anahtar yok) bütün kategoriler görünür. Pasif / silinmiş kategori başlıklara girmez (etkisiz).
+def kategori_kapsami(yk, proje):
+    """Projede görülebilen kategori BAŞLIKLARI (frozenset) ya da None (kapsam yok: hepsi). Sahip / süperadmin: None."""
+    yk = yk or {}
+    if yk.get('admin'):
+        return None
+    return (yk.get('kategori_basliklari') or {}).get(str(proje or '').upper())
+
+
+def kategori_izinli(yk, proje, baslik):
+    """Kaydın kategori başlığı (kategori_baslik.Harita.baslik: katalog adı, 'Manuel kayıt' ya da '(boş)') kapsamda mı?"""
+    kapsam = kategori_kapsami(yk, proje)
+    return kapsam is None or baslik in kapsam
+
+
+def kapsamli_mi(yk):
+    """Hesabın en az bir projede kategori kapsamı var mı?"""
+    yk = yk or {}
+    return not yk.get('admin') and bool(yk.get('kategori_basliklari'))
+
+
 def _yk(yk_veya_metin):
     return coz(yk_veya_metin) if yk_veya_metin is None or isinstance(yk_veya_metin, str) else yk_veya_metin
 

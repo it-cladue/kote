@@ -54,7 +54,7 @@ def iki_adim_zorunlu_adi(deger):
     return {None: 'politikaya göre', 1: 'zorunlu', 0: 'zorunlu değil'}.get(deger, 'politikaya göre')
 
 
-def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None, iki_adim_zorunlu=None):
+def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None, iki_adim_zorunlu=None, kategoriler=None):
     """iki_adim_zorunlu (2.4.2): None = politikaya göre (CLI / ilk kurulum / doğrudan çağrılar), 0 = zorunlu değil,
     1 = zorunlu. Kullanıcılar sayfasındaki form varsayılan olarak 1 gönderir (kutu işaretli); 0 yalnız süperadmin/sahip
     kutuyu kaldırınca gelir."""
@@ -69,10 +69,15 @@ def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None,
         role = _canonical(conn, yetki_metni)
         if conn.execute('SELECT 1 FROM panel_kullanicilari WHERE kullanici_adi=?', (ad,)).fetchone():
             raise ValueError('Bu kullanıcı adı zaten var.')
+        kapsam = kategori_kapsami_dogrula(conn, role, kategoriler)  # 2.5.6 (M): isteğe bağlı kategori kapsamı
         conn.execute('INSERT INTO panel_kullanicilari(kullanici_adi,ad,sifre_hash,yetki,olusturma,sifre_degistir,iki_adim_zorunlu) VALUES(?,?,?,?,?,1,?)',
                      (ad, (gorunen_ad or ad)[:120], hash_value, role, db.simdi(), iki_adim_zorunlu))
+        yeni = {'ad': gorunen_ad or ad, 'yetki': role, 'aktif': 1, 'iki_adim_zorunlu': iki_adim_zorunlu}
+        if kapsam:
+            _kapsami_yaz_ham(conn, ad, kapsam)
+            yeni['kategoriler'] = _kapsam_json(kapsam)
         db.denetim_yaz(conn, olusturan or 'sunucu-cli', 'kullanici_ekle', anahtar=ad, ip=ip,
-                       yeni={'ad': gorunen_ad or ad, 'yetki': role, 'aktif': 1, 'iki_adim_zorunlu': iki_adim_zorunlu},
+                       yeni=yeni,
                        hedef_turu='hesap', hedef_id=ad,
                        aciklama='2FA zorunluluğu: ' + iki_adim_zorunlu_adi(iki_adim_zorunlu))
         db.degisti(conn)
@@ -83,6 +88,8 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
     if 'gorunen_ad' in alanlar:
         # 'ad' konumsal parametre kullanıcı adıdır; görünen ad alanı 'gorunen_ad' anahtarıyla gelir.
         alanlar['ad'] = str(alanlar.pop('gorunen_ad') or ad)[:120]
+    # 2.5.6 (M): kategoriler = {PROJE: değerler} (verilen haritadaki projeler kapsamlı, diğerleri kapsamsız); None = dokunma.
+    kategoriler = alanlar.pop('kategoriler', None)
     password_changed = 'sifre' in alanlar
     if password_changed:
         if len(alanlar['sifre'] or '') < 8:
@@ -117,6 +124,18 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
         if was_sahip and not will_sahip and aktif_sahip_sayisi(conn) <= 1:
             raise ValueError('Son sahip hesabı kapatılamaz veya rolü düşürülemez. Önce başka bir hesabı sahip yapın.')
         changed = {key: value for key, value in alanlar.items() if user[key] != value}
+        # 2.5.6 (M): kategori kapsamı. Verilmediyse eski kapsam korunur; ancak rol süperadmin/sahip olursa ya da proje yetkiden
+        # çıkarılırsa o projenin kapsamı da kalkar (satır kalmaz).
+        yeni_yetki = alanlar.get('yetki', user['yetki'])
+        eski_kapsam = kategori_kapsami_oku(conn, ad)
+        if kategoriler is not None:
+            yeni_kapsam = kategori_kapsami_dogrula(conn, yeni_yetki, kategoriler)
+        else:
+            yp = yetki.coz(yeni_yetki)
+            yeni_kapsam = {} if yp['admin'] else {p: v for p, v in eski_kapsam.items() if p in yp['projeler']}
+        kapsam_degisti = yeni_kapsam != eski_kapsam
+        if kapsam_degisti:
+            _kapsami_yaz_ham(conn, ad, yeni_kapsam)
         # 2.4.2: yalnız 2FA zorunluluğu gönderildiyse (ayrı küçük form / CLI) açık oturum düşmez ve giriş kilidi elenmez;
         # bir sonraki istekte kurulum kilidi yeni değere göre çalışır.
         yalniz_2fa = set(alanlar) == {'iki_adim_zorunlu'}
@@ -136,6 +155,8 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
             if 'iki_adim_zorunlu' in changed:
                 aciklama = '2FA zorunluluğu: %s → %s' % (iki_adim_zorunlu_adi(user['iki_adim_zorunlu']),
                                                         iki_adim_zorunlu_adi(changed['iki_adim_zorunlu']))
+            if kapsam_degisti:
+                before['kategoriler'] = _kapsam_json(eski_kapsam); after['kategoriler'] = _kapsam_json(yeni_kapsam)
             db.denetim_yaz(conn, islem_yapan or ad, 'kullanici_guncelle', anahtar=ad, ip=ip,
                            eski=before, yeni=after, hedef_turu='hesap', hedef_id=ad, aciklama=aciklama)
             # 2.4.1: parola, rol ya da etkinlik değişince iki adımlı doğrulamanın güvenilen cihazları da geçersiz olur.
@@ -143,7 +164,14 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
                 _guvenilen_cihazlari_kaldir(conn, ad, islem_yapan or ad, ip,
                                             'parola değişti' if 'sifre_hash' in changed else 'rol değişti' if 'yetki' in changed else 'hesap durumu değişti')
             db.degisti(conn)
-        elif kilit_acilir:
+        elif kapsam_degisti:
+            # Yalnız kategori kapsamı değişti: oturum düşmez (kapsam her istekte veritabanından okunur), hesap sürümü artar.
+            conn.execute('UPDATE panel_kullanicilari SET hesap_surumu=hesap_surumu+1 WHERE kullanici_adi=?', (ad,))
+            db.denetim_yaz(conn, islem_yapan or ad, 'kullanici_guncelle', anahtar=ad, ip=ip, eski={'kategoriler': _kapsam_json(eski_kapsam)},
+                           yeni={'kategoriler': _kapsam_json(yeni_kapsam)}, hedef_turu='hesap', hedef_id=ad,
+                           aciklama=kapsam_aciklamasi(yeni_kapsam))
+            db.degisti(conn)
+        if kilit_acilir and not changed:
             conn.execute('UPDATE panel_kullanicilari SET hatali_giris=0,kilit_bitis=NULL WHERE kullanici_adi=?', (ad,))
         if kilit_acilir:
             aciklama = ('%d hatalı deneme sayacı sıfırlandı' % (user['hatali_giris'] or 0)) + ('; kilit %s kadar sürecekti' % user['kilit_bitis'][11:16] if kilitli_mi(user) else '')
@@ -347,3 +375,121 @@ def _guvenilen_cihazlari_kaldir(conn, ad, kim, ip, neden):
         db.denetim_yaz(conn, kim, '2fa_cihaz_kaldir', ip=ip, hedef_turu='hesap', hedef_id=ad,
                        aciklama='%d güvenilen cihaz kaldırıldı: %s' % (n, neden))
     return n
+
+
+# ------------------------------------------------------------------ 2.5.6 (M): kategori kapsamı (proje kullanıcısı)
+
+class KapsamHatasi(ValueError):
+    """Kategori kapsamı doğrulama hatası (panel 400 döner)."""
+
+
+def kategori_kapsami_oku(conn, ad):
+    """{PROJE: {saklanan değer, …}} — satırı olmayan proje sözlükte yoktur (o projede bütün kategoriler)."""
+    sonuc = {}
+    for r in conn.execute('SELECT proje,kategori FROM panel_kullanici_kategori WHERE kullanici_adi=? ORDER BY proje,kategori',
+                          (str(ad or '').strip().lower(),)):
+        sonuc.setdefault(r['proje'], set()).add(r['kategori'])
+    return sonuc
+
+
+def kategori_kapsami_yukle(conn, ad, yk, harita=None):
+    """İstek başında (panel.before) ve arka plan işlerinde: yk'ye 'kategoriler' (saklanan değerler) ve 'kategori_basliklari'
+    (etkin başlıklar) ekler; sahip / süperadmin ve kapsamsız hesapta ikisi de boş sözlüktür. yk'yi döndürür."""
+    yk['kategoriler'], yk['kategori_basliklari'] = {}, {}
+    if not yk.get('admin') and ad:
+        ham = kategori_kapsami_oku(conn, ad)
+        ham = {p: v for p, v in ham.items() if p in (yk.get('projeler') or {})}
+        if ham:
+            from . import kategori_baslik
+            yk['kategoriler'] = {p: frozenset(v) for p, v in ham.items()}
+            yk['kategori_basliklari'] = kategori_baslik.kapsam_basliklari(conn, ham, harita)
+    return yk
+
+
+def kullanici_yk(conn, ad, yetki_metni, harita=None):
+    """Arka plan işleri için: yetki metni + kategori kapsamı yüklü yk."""
+    return kategori_kapsami_yukle(conn, ad, yetki.coz(yetki_metni), harita)
+
+
+def kayit_kapsamda(conn, ad, kayit, harita=None, yk=None):
+    """Kayıt (proje, kategori, kategori_code alanları) hesabın kategori kapsamında mı? Kapsam yoksa True."""
+    if yk is None:
+        ham = kategori_kapsami_oku(conn, ad)
+        p = str(kayit['proje'] or '').upper()
+        if p not in ham:
+            return True
+        yk = {'admin': False, 'projeler': {p: set()}}
+        kategori_kapsami_yukle(conn, ad, yk, harita)
+        yk['projeler'] = {}
+    kapsam = yetki.kategori_kapsami(yk, kayit['proje'])
+    if kapsam is None:
+        return True
+    from . import kategori_baslik
+    h = harita or kategori_baslik.baslik_haritasi(conn)
+    return h.baslik(kayit['kategori'], kayit['kategori_code']) in kapsam
+
+
+def kategori_kapsami_dogrula(conn, yetki_metni, kapsam):
+    """{PROJE: değerler | None} → {PROJE: set(saklanan değer)} (None ya da boş anahtar = kapsam yok). Kurallar: yalnız proje
+    kullanıcısı; proje hesabın yetkisinde olmalı; 'Seçili' için en az bir kategori; bilinmeyen değer KapsamHatasi."""
+    from . import kategori_baslik
+    temiz = {}
+    if not kapsam:
+        return temiz
+    parsed = yetki.coz(yetki_metni)
+    for proje, degerler in kapsam.items():
+        if degerler is None:
+            continue
+        p = str(proje or '').strip().upper()
+        if parsed['admin']:
+            raise KapsamHatasi('Kategori kapsamı yalnız proje kullanıcılarına verilir; süperadmin ve sahip her şeyi görür.')
+        if p not in parsed['projeler']:
+            raise KapsamHatasi('Kategori kapsamı yalnız hesabın seçili projelerine verilir (%s seçili değil).' % p)
+        kume = set()
+        for d in degerler:
+            if not str(d or '').strip():
+                continue
+            kod = kategori_baslik.kapsam_kodu_coz(conn, p, d)
+            if kod is None:
+                raise KapsamHatasi('Bilinmeyen kategori: "%s" (%s projesinde tanımlı değil).' % (str(d)[:60], p))
+            kume.add(kod)
+        if not kume:
+            raise KapsamHatasi('%s için "Seçili" kategoriler seçildi; en az bir kategori işaretleyin ya da "Tümü"nü seçin.' % p)
+        temiz[p] = kume
+    return temiz
+
+
+def _kapsam_json(kapsam):
+    return {p: sorted(v) for p, v in sorted((kapsam or {}).items())}
+
+
+def _kapsami_yaz_ham(conn, ad, kapsam):
+    conn.execute('DELETE FROM panel_kullanici_kategori WHERE kullanici_adi=?', (ad,))
+    conn.executemany('INSERT INTO panel_kullanici_kategori(kullanici_adi,proje,kategori) VALUES(?,?,?)',
+                     [(ad, p, k) for p, v in sorted(kapsam.items()) for k in sorted(v)])
+
+
+def kategori_kapsami_yaz(conn, ad, kapsam, kim, ip=None):
+    """Hesabın bütün kategori kapsamını değiştirir (açık işlem içinde çağrılır). kapsam: {PROJE: değerler}; verilmeyen projede
+    kapsam kalkar. Değiştiyse İşlem Geçmişi'ne 'kullanici_guncelle' (eski/yeni 'kategoriler') yazılır. Dönüş: değişti mi."""
+    ad = str(ad or '').strip().lower()
+    user = conn.execute('SELECT * FROM panel_kullanicilari WHERE kullanici_adi=?', (ad,)).fetchone()
+    if not user:
+        raise ValueError('Kullanıcı bulunamadı.')
+    yeni = kategori_kapsami_dogrula(conn, user['yetki'], kapsam)
+    eski = kategori_kapsami_oku(conn, ad)
+    if eski == yeni:
+        return False
+    _kapsami_yaz_ham(conn, ad, yeni)
+    conn.execute('UPDATE panel_kullanicilari SET hesap_surumu=hesap_surumu+1 WHERE kullanici_adi=?', (ad,))
+    db.denetim_yaz(conn, kim or 'sunucu-cli', 'kullanici_guncelle', anahtar=ad, ip=ip, eski={'kategoriler': _kapsam_json(eski)},
+                   yeni={'kategoriler': _kapsam_json(yeni)}, hedef_turu='hesap', hedef_id=ad, aciklama=kapsam_aciklamasi(yeni))
+    db.degisti(conn)
+    return True
+
+
+def kapsam_aciklamasi(kapsam):
+    """İşlem Geçmişi / CLI metni: 'Kategori kapsamı: OF → dds, __manuel__' ya da 'Kategori kapsamı: yok (bütün kategoriler)'."""
+    if not kapsam:
+        return 'Kategori kapsamı: yok (bütün kategoriler)'
+    return 'Kategori kapsamı: ' + '; '.join('%s → %s' % (p, ', '.join(sorted(v))) for p, v in sorted(kapsam.items()))

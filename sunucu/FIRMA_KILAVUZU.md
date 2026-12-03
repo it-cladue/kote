@@ -39,6 +39,12 @@ Proje adminlerinin her şeyine ek olarak:
   girişte şifresini değiştirir ve Google Authenticator kurar. Bir hesabı değiştirmek için satırındaki **Düzenle**:
   seviye, şifre sıfırlama, 2FA sıfırlama, güvenilen cihazları iptal, pasife alma. Ayrılan çalışanın hesabını
   **pasife alın**; silmeye gerek yoktur, geçmişi korunur.
+- **Kategori kapsamı** (2.5.6): bir proje kullanıcısının bir projede yalnız bazı kategorileri görmesini istiyorsanız
+  (ör. PP'de yalnız CVPS), Yeni kullanıcı ya da Düzenle formunda projenin altındaki **Kategoriler: Seçili**'yi işaretleyip
+  kategorileri seçin; **Manuel kayıt** katalogda olmayan serbest yazımları, **(boş)** kategorisiz kayıtları kapsar. Kişi
+  kapsam dışındaki kayıtları hiçbir yerde görmez (liste, sayılar, rapor, Excel, bildirimler) ve onlarda işlem yapamaz.
+  Listede çip "PP · Proje admini · 1 kategori" gibi görünür. "Tümü" ile kapsam kalkar. Pasife aldığınız bir kategori
+  kapsamda gri görünür ve etkisizdir. Süperadmin ve sahip her zaman her şeyi görür.
 - **2FA sıfırlama** (telefon kaybolduysa): Düzenle → İşlemler → **2FA sıfırla** (onay için kullanıcı adını yazarsınız).
   Proje kullanıcılarının, diğer süperadminlerin ve kendinizin 2FA'sını sıfırlayabilirsiniz; **sahibin 2FA'sını yalnız
   sahip sıfırlar**. Kişinin açık oturumları kapanır, bir sonraki girişte yeniden kurar.

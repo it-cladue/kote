@@ -203,6 +203,28 @@ def _acik_kt(yk, proje):
     return acik_kt(yk, proje)
 
 
+# 2.5.6 (M): kategori kapsamı. Hesabın yk'si kapsamla yüklenir (kullanicilar.kullanici_yk); kayıt başına satırlar kapsam dışı kayda
+# yazılmaz, özetlerdeki sayılar kişinin kapsamıyla sayılır (kapsamsız hesaplar için eski tek sorgu aynen kullanılır).
+def _yk(conn, ad, yetki_metni, harita=None):
+    from . import kullanicilar
+    return kullanicilar.kullanici_yk(conn, ad, yetki_metni, harita)
+
+
+def _harita(conn):
+    from . import kategori_baslik
+    return kategori_baslik.baslik_haritasi(conn)
+
+
+def _kapsamda(yk, r, harita):
+    kapsam = yetki.kategori_kapsami(yk, r['proje'])
+    return kapsam is None or harita.baslik(r['kategori'], r['kategori_code']) in kapsam
+
+
+def _ek_kosul(yk, harita):
+    from . import kategori_baslik
+    return kategori_baslik.kapsam_sql(yk, harita)
+
+
 def kayit_metni(yas):
     return 'Bu kayıt %d gündür onay bekliyor.' % yas  # 2.5.0 (D): sade ifade (eski: "… ID'nin kontrolü …")
 
@@ -268,7 +290,7 @@ def _uc_gun_adimi(conn, a, bugun=None):
     pencere_s = (bugun - timedelta(days=a['tekrar'])).isoformat()  # bu tarihten SONRAKİ hatırlatma tekrarı engeller
     rapor = dict(tarih=bugun_s, esik_gun=a['gun'], tekrar_gun=a['tekrar'], gunluk_sinir=a['sinir'],
                  bekleyen=0, eski_excel=0, hatirlatma=0, ozet=0, sinira_katlanan=0, alici=0, kullanicilar={})
-    rows = conn.execute('SELECT id,proje,kaynak,' + YAS_SQL + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 '
+    rows = conn.execute('SELECT id,proje,kaynak,kategori,kategori_code,' + YAS_SQL + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 '
                         "AND date(COALESCE(NULLIF(ilk_gorulme,''),tarih)) IS NOT NULL ORDER BY yas DESC, id", (bugun_s,)).fetchall()
     due = [r for r in rows if r['yas'] is not None and r['yas'] >= a['gun']]
     rapor['bekleyen'] = len(due)
@@ -291,7 +313,9 @@ def _uc_gun_adimi(conn, a, bugun=None):
         "AND substr(olay,-10)<=? GROUP BY kullanici_adi,proje", (bugun_s,))}
     bugun_sayilari = {r['kullanici_adi']: r['n'] for r in conn.execute(
         "SELECT kullanici_adi,COUNT(*) n FROM mesaj_bildirimleri WHERE tur='hatirlatma' AND olay LIKE 'hatirlatma:%' AND substr(olay,-10)=? GROUP BY kullanici_adi", (bugun_s,))}
-    users = [(u['kullanici_adi'], yetki.coz(u['yetki'])) for u in conn.execute('SELECT kullanici_adi,yetki FROM panel_kullanicilari WHERE aktif=1 ORDER BY kullanici_adi')]
+    harita = _harita(conn)
+    users = [(u['kullanici_adi'], _yk(conn, u['kullanici_adi'], u['yetki'], harita))
+             for u in conn.execute('SELECT kullanici_adi,yetki FROM panel_kullanicilari WHERE aktif=1 ORDER BY kullanici_adi')]
 
     def engelli(son):
         return bool(son) and son > pencere_s
@@ -301,9 +325,17 @@ def _uc_gun_adimi(conn, a, bugun=None):
             if ad == KIM:
                 continue
             tekil, ozet = [], {}
+            kapsamli = yetki.kapsamli_mi(yk)
+            k_toplam, k_eski = {}, {}
             for r in due:
                 if not _acik_kt(yk, r['proje']):  # 2.5.0: açık onay hakkı; süperadmin kayıt başına satır almaz
                     continue
+                if kapsamli:
+                    if not _kapsamda(yk, r, harita):  # 2.5.6 (M): kapsam dışı kayıt için hatırlatma yok
+                        continue
+                    k_toplam[r['proje']] = k_toplam.get(r['proje'], 0) + 1
+                    if (r['kaynak'] or '') in ESKI_KAYNAKLAR:
+                        k_eski[r['proje']] = k_eski.get(r['proje'], 0) + 1
                 if (r['kaynak'] or '') in ESKI_KAYNAKLAR:
                     if not engelli(son_ozet.get((ad, r['proje']))):
                         ozet.setdefault(r['proje'], dict(katlanan=0))
@@ -322,13 +354,15 @@ def _uc_gun_adimi(conn, a, bugun=None):
                 ozet.setdefault(r['proje'], dict(katlanan=0))['katlanan'] += 1
                 kullanici_rapor['sinira_katlanan'] += 1
             for proje, kutu in sorted(ozet.items()):
-                metin = ozet_metni(proje, proje_toplam[proje], proje_eski.get(proje, 0), a['gun'], kutu['katlanan'])
+                toplam_, eski_ = (k_toplam, k_eski) if kapsamli else (proje_toplam, proje_eski)
+                metin = ozet_metni(proje, toplam_[proje], eski_.get(proje, 0), a['gun'], kutu['katlanan'])
                 olay = 'hatirlatma-ozet:%s:%s' % (proje, bugun_s)
                 if son_ozet.get((ad, proje)) == bugun_s:
                     # Günün özeti zaten var: sayı değiştiyse metni güncelle (yeni satır yok, okundu durumu korunur).
                     conn.execute('UPDATE mesaj_bildirimleri SET metin=? WHERE kullanici_adi=? AND olay=? AND metin<>?', (metin, ad, olay, metin))
                 else:
-                    kullanici_rapor['ozet'] += _ekle(conn, ad, proje_en_eski[proje], proje, olay, metin)
+                    bagli = proje_en_eski[proje] if not kapsamli else next(r['id'] for r in due if r['proje'] == proje and _kapsamda(yk, r, harita))
+                    kullanici_rapor['ozet'] += _ekle(conn, ad, bagli, proje, olay, metin)
             if kullanici_rapor['hatirlatma'] or kullanici_rapor['ozet']:
                 rapor['alici'] += 1
             for key in kullanici_rapor:
@@ -361,7 +395,8 @@ def saat_ozet_metni(proje, kayitlar, saat):
 
 
 def _kullanicilar(conn):
-    return [(u['kullanici_adi'], yetki.coz(u['yetki'])) for u in conn.execute(
+    harita = _harita(conn)
+    return [(u['kullanici_adi'], _yk(conn, u['kullanici_adi'], u['yetki'], harita)) for u in conn.execute(
         'SELECT kullanici_adi,yetki FROM panel_kullanicilari WHERE aktif=1 ORDER BY kullanici_adi') if u['kullanici_adi'] != KIM]
 
 
@@ -378,7 +413,7 @@ def _saat_adimi(conn, a, an):
     eski = ','.join('?' for _ in ESKI_KAYNAKLAR)
     with db.transaction(conn):
         adaylar = [dict(r) for r in conn.execute(
-            'SELECT id,proje,personel,' + BASLANGIC_SQL + ' bas FROM kayitlar WHERE kt=0 AND silindi=0 '
+            'SELECT id,proje,personel,kategori,kategori_code,' + BASLANGIC_SQL + ' bas FROM kayitlar WHERE kt=0 AND silindi=0 '
             "AND COALESCE(kaynak,'') NOT IN (" + eski + ') AND ' + BASLANGIC_SQL + ' <= ? ORDER BY bas,id',
             (*ESKI_KAYNAKLAR, sinir_s))]
         rapor['aday'] = len(adaylar)
@@ -387,10 +422,11 @@ def _saat_adimi(conn, a, an):
         isaretli = {(r['kayit_id'], r['kullanici_adi']) for r in conn.execute(
             "SELECT i.kayit_id,i.kullanici_adi FROM hatirlatma_isaret i JOIN kayitlar k ON k.id=i.kayit_id "
             "WHERE i.tur='saat' AND k.kt=0 AND k.silindi=0")}
+        harita = _harita(conn)
         for ad, yk in _kullanicilar(conn):
             projeler = {}
             for r in adaylar:
-                if (r['id'], ad) in isaretli or not _acik_kt(yk, r['proje']):
+                if (r['id'], ad) in isaretli or not _acik_kt(yk, r['proje']) or not _kapsamda(yk, r, harita):
                     continue
                 projeler.setdefault(r['proje'], []).append(r)
             for proje, liste in sorted(projeler.items()):
@@ -467,24 +503,44 @@ def _tercihli_alicilar(conn, a, tercih, ek_adlar=None):
             if secimler.get(ad) == 'hic':
                 continue
             if ad not in adlar:
-                sonuc.append((ad, yetki.coz(u['yetki']))); adlar.add(ad)
+                sonuc.append((ad, _yk(conn, ad, u['yetki']))); adlar.add(ad)
     return sonuc
 
 
-def _istatistik(conn, an):
-    """Proje başına bekleyen istatistiği (tek GROUP BY): {proje: {n, eski (≥3 gün), gun1 (≥1 gün), en_eski_sn, en_eski_id}}."""
+def _istatistik(conn, an, ek=None):
+    """Proje başına bekleyen istatistiği (tek GROUP BY): {proje: {n, eski (≥3 gün), gun1 (≥1 gün), en_eski_sn, en_eski_id}}.
+    ek: (sql, parametreler) — 2.5.6 (M) kategori kapsamı koşulu (kapsamlı hesabın kendi sayıları)."""
     from . import bekleyen
     an_s = an.strftime('%Y-%m-%d %H:%M:%S')
+    ek_sql, ek_par = (' AND ' + ek[0], list(ek[1])) if ek and ek[0] else ('', [])
     sonuc = {}
     for r in conn.execute('SELECT proje,COUNT(*) n,SUM(yas>=?) eski,SUM(yas>=?) gun1,MAX(yas) en_eski FROM (SELECT proje,'
-                          + bekleyen.yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0) GROUP BY proje',
-                          (bekleyen.ESKI_SN, bekleyen.GUNLUK_ESIK_SN, an_s)):
+                          + bekleyen.yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0' + ek_sql + ') GROUP BY proje',
+                          (bekleyen.ESKI_SN, bekleyen.GUNLUK_ESIK_SN, an_s, *ek_par)):
         sonuc[r['proje']] = dict(n=r['n'], eski=r['eski'] or 0, gun1=r['gun1'] or 0,
                                  en_eski_sn=max(0, int(r['en_eski'])) if r['en_eski'] is not None else None, en_eski_id=None)
     for p, d in sonuc.items():
-        d['en_eski_id'] = conn.execute('SELECT id FROM kayitlar WHERE kt=0 AND silindi=0 AND proje=? ORDER BY ' + BASLANGIC_SQL
-                                       + ' IS NULL,' + BASLANGIC_SQL + ',id LIMIT 1', (p,)).fetchone()['id']
+        d['en_eski_id'] = conn.execute('SELECT id FROM kayitlar WHERE kt=0 AND silindi=0 AND proje=?' + ek_sql + ' ORDER BY ' + BASLANGIC_SQL
+                                       + ' IS NULL,' + BASLANGIC_SQL + ',id LIMIT 1', (p, *ek_par)).fetchone()['id']
     return sonuc
+
+
+def _kisi_istatistigi(conn, an, yk, genel, onbellek):
+    """2.5.6 (M): kapsamsız hesapta genel istatistik; kapsamlı hesapta kendi kapsamıyla sayılmış istatistik (kapsam başına bir kez)."""
+    if not yetki.kapsamli_mi(yk):
+        return genel, ('', [])
+    anahtar = tuple(sorted((p, tuple(sorted(v))) for p, v in yk['kategori_basliklari'].items()))
+    if anahtar not in onbellek:
+        ek = _ek_kosul(yk, _harita(conn))
+        onbellek[anahtar] = (_istatistik(conn, an, ek), ek)
+    return onbellek[anahtar]
+
+
+def _proje_sayilari(conn, sql, par, ek):
+    """'SELECT proje,COUNT(*) n FROM kayitlar WHERE … GROUP BY proje' sayımı; ek (kapsam koşulu) GROUP BY'dan önce eklenir."""
+    if ek and ek[0]:
+        sql = sql.replace(' GROUP BY proje', ' AND ' + ek[0] + ' GROUP BY proje'); par = (*par, *ek[1])
+    return {r['proje']: r['n'] for r in conn.execute(sql, par)}
 
 
 def _kisi_ozeti(yk, ist, tum_projeler=None, goren=False, gizle=False):
@@ -549,9 +605,9 @@ def _gunluk_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
         if not alicilar:
             rapor['durum'] = 'bugün zaten gönderildi' if gonderilmis else 'alıcı yok'
             return rapor
-        ist_ = _istatistik(conn, an)
+        ist_ = _istatistik(conn, an); onbellek = {}
         for ad, yk in alicilar:
-            o = _kisi_ozeti(yk, ist_)
+            o = _kisi_ozeti(yk, _kisi_istatistigi(conn, an, yk, ist_, onbellek)[0])
             if not o or not o['gun1']:
                 rapor['bos'] += 1  # 1 günden eski bekleyen yoksa satır yok
                 continue
@@ -587,17 +643,19 @@ def _gun_sonu_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
         if not alicilar:
             rapor['durum'] = 'bugün zaten gönderildi' if gonderilmis else 'alıcı yok'
             return rapor
-        ist_ = _istatistik(conn, an)
-        eklenen = {r['proje']: r['n'] for r in conn.execute(
-            'SELECT proje,COUNT(*) n FROM kayitlar WHERE silindi=0 AND ' + EKLENME_SQL + ' >= ? AND ' + EKLENME_SQL + ' < ? GROUP BY proje',
-            (bas_s, bit_s))}
-        onaylanan = {r['proje']: r['n'] for r in conn.execute(
-            "SELECT proje,COUNT(*) n FROM kayitlar WHERE kt=1 AND silindi=0 AND datetime(NULLIF(kt_zaman,'')) >= ? "
-            "AND datetime(NULLIF(kt_zaman,'')) < ? GROUP BY proje", (bas_s, bit_s))}
-        tum = set(eklenen) | set(onaylanan)
+        ist_ = _istatistik(conn, an); onbellek = {}
+        eklenen_sql = 'SELECT proje,COUNT(*) n FROM kayitlar WHERE silindi=0 AND ' + EKLENME_SQL + ' >= ? AND ' + EKLENME_SQL + ' < ? GROUP BY proje'
+        onaylanan_sql = ("SELECT proje,COUNT(*) n FROM kayitlar WHERE kt=1 AND silindi=0 AND datetime(NULLIF(kt_zaman,'')) >= ? "
+                         "AND datetime(NULLIF(kt_zaman,'')) < ? GROUP BY proje")
+        genel_eklenen = _proje_sayilari(conn, eklenen_sql, (bas_s, bit_s), None)
+        genel_onaylanan = _proje_sayilari(conn, onaylanan_sql, (bas_s, bit_s), None)
+        tum = set(genel_eklenen) | set(genel_onaylanan)
         ek = set(a['gun_sonu_alicilar'] or ())
         for ad, yk in alicilar:
-            o = _kisi_ozeti(yk, ist_, tum, goren=ad in ek, gizle=a.get('gizle'))
+            kist, kek = _kisi_istatistigi(conn, an, yk, ist_, onbellek)
+            eklenen = _proje_sayilari(conn, eklenen_sql, (bas_s, bit_s), kek) if kek[0] else genel_eklenen
+            onaylanan = _proje_sayilari(conn, onaylanan_sql, (bas_s, bit_s), kek) if kek[0] else genel_onaylanan
+            o = _kisi_ozeti(yk, kist, tum, goren=ad in ek, gizle=a.get('gizle'))
             if not o:
                 rapor['bos'] += 1  # bekleyen yoksa bildirim yok (bildirim satırı bir kayda bağlı olmak zorunda)
                 continue
@@ -688,12 +746,13 @@ def _bekleyen_ozet_adimi(conn, a, an, yerel_tz=None, tz=None, zorla=False):
         if not alicilar:
             rapor['durum'] = 'bu dilim zaten gönderildi' if gonderilmis else 'alıcı yok'
             return rapor
-        ist_ = _istatistik(conn, an)
-        yeni = {r['proje']: r['n'] for r in conn.execute(
-            'SELECT proje,COUNT(*) n FROM kayitlar WHERE silindi=0 AND ' + EKLENME_SQL + ' > ? AND ' + EKLENME_SQL + ' <= ? GROUP BY proje',
-            (yeni_sinir, an_s))}
+        ist_ = _istatistik(conn, an); onbellek = {}
+        yeni_sql = 'SELECT proje,COUNT(*) n FROM kayitlar WHERE silindi=0 AND ' + EKLENME_SQL + ' > ? AND ' + EKLENME_SQL + ' <= ? GROUP BY proje'
+        genel_yeni = _proje_sayilari(conn, yeni_sql, (yeni_sinir, an_s), None)
         for ad, yk in alicilar:
-            o = _kisi_ozeti(yk, ist_)
+            kist, kek = _kisi_istatistigi(conn, an, yk, ist_, onbellek)
+            yeni = _proje_sayilari(conn, yeni_sql, (yeni_sinir, an_s), kek) if kek[0] else genel_yeni
+            o = _kisi_ozeti(yk, kist)
             if not o:
                 rapor['bos'] += 1
                 rapor['eskiyen'] += conn.execute("DELETE FROM mesaj_bildirimleri WHERE kullanici_adi=? AND tur='hatirlatma' AND olay LIKE ?",

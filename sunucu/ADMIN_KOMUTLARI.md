@@ -27,6 +27,18 @@ Telegram’da `/yardim_admin` yeni komut listesini gösterir. Bot duraklatılmı
 
 2.5.0'dan itibaren süperadmin **firma yöneticisidir**: bütün projeleri ve kayıtları, Kullanıcılar, Proje / Kategoriler, Düzeltme talepleri ve Kişiler sayfalarını görür; Bot yönetimi, Arşiv, Yedekler, Çalışma ayarları, API anahtarları, Erişim sınırı, Sistem durumu ve Veri aktarımı yalnız **sahip** hesabına açıktır. Yukarıdaki tablodaki bot yönetimi sayfaları bu yüzden sahip içindir; Telegram kişilerinin onay / engel / sınır işlemleri ise süperadminin **Yönetim → Kişiler** sayfasındadır. Telegram `/admin` komutları (`ADMIN_IDS` + `ADMIN_PASSWORD`) panel rolünden bağımsızdır: `ADMIN_IDS` yalnız sistem sahibinin Telegram kimliği olmalı; firma yöneticisinin kimliği eklenmez.
 
+## Kategori kapsamlı proje hesabı (2.5.6)
+
+Bir proje kullanıcısı bir projede yalnız seçtiğiniz kategorileri görebilir (ör. PP'de yalnız CVPS ve DDS). Panelde: **Yönetim → Firma → Kullanıcılar → Düzenle** (ya da **Yeni kullanıcı**) → projenin altındaki **Kategoriler: Seçili** → kutular → **Kaydet**. Sahip ve süperadmin verir; süperadmin ve sahip hesapları hiçbir zaman kapsamlı değildir. Kapsam dışı kayıtlar o kişiye hiçbir sayfada, sayıda, çıktıda ve bildirimde görünmez. Sunucudan (sahip):
+
+| Komut | Ne yapar |
+|---|---|
+| `python -m app.cli kullanici-rol <ad> --kategori PP=CVPS,DDS` | PP'de yalnız CVPS ve DDS (katalog kodu ya da adı; `manuel` = katalog dışı yazımlar, `bos` = kategorisiz). Birden çok `--kategori` verilebilir; verilen projenin kapsamı tümüyle değişir |
+| `python -m app.cli kullanici-rol <ad> --kategori-temizle PP` | PP'de kapsamı kaldırır (yeniden bütün kategoriler) |
+| `python -m app.cli kullanici-rol <ad> 'PP:oku,kt' --kategori PP=DDS` | Rol ve kapsam birlikte |
+
+Kapsam değişikliği oturumu kapatmaz; İşlem Geçmişi'nde "Kullanıcı güncelleme" satırına eski/yeni kategoriler yazılır. Ayrıntı: `DEGISIKLIKLER_v2.5.6-M.md`.
+
 ## Personelin Telegram menüsü (2.5.3)
 
 Saha personelinin telefonundaki bot menüsünde yalnız beş komut vardır: `/start` (Başla), `/son` (Kayıtlarım), `/yanit` (Soruları yanıtla), `/iptal` (İptal), `/yardim` (Yardım). `/yanit` kişiye panelden **Ekleyene sor (Telegram)** ile yöneltilmiş ve henüz yanıtlanmamış soruları düğme olarak listeler; kişi hangisini yanıtlayacağını seçer ve yanıtını yazar. Gelen soru mesajında da **Yanıtla** düğmesi vardır. Yanıttan sonraki 3 dakika içinde yazılan, Lead ID'ye benzemeyen metin için bot "yanıta ekleyeyim mi?" diye sorar; 15 dakikadan eski bir yanıt isteminde yazılan metin de sorulmadan yanıt sayılmaz. `/gyazo` menüden kalktı: görseller sunucuda saklanır, kişiye özel Gyazo tercihi yoktur (Gyazo yalnız kurulum ayarıdır: `GYAZO_TOKEN`, `BOT_GYAZO_SOR=1` ve paneldeki dönüştürme düğmesi). Yönetici komutları (`/admin` ve sonrası) menüde görünmez; eskisi gibi elle yazılır.

@@ -280,3 +280,105 @@ def duzenle_secenekleri(conn, projeler, kayit=None, harita=None):
         ek = MANUEL if b == MANUEL else (b if b != ham else 'bu projede tanımlı değil')
         out.append(dict(deger=ham, ad='%s (kayıttaki yazım — %s)' % (ham, ek), katalog=False, kayittaki=True, secili=True, baslik=b))
     return adlar, out
+
+
+# ---------------------------------------------------------------- 2.5.6 (M): kategori kapsamı (proje kullanıcısı)
+KAPSAM_ISARETLERI = (MANUEL_DEGER, BOS_DEGER)   # saklanan özel değerler: katalog dışı yazımlar ve kategorisizler
+
+
+def etkin_kodlar(conn, proje):
+    """Projede şu an etkin katalog kategori kodları (kategori ve proje üyeliği etkin). Pasif / silinmiş kod kapsamda etkisizdir."""
+    return {r[0] for r in conn.execute('SELECT c.code FROM kategoriler c JOIN proje_kategorileri pk ON pk.kategori_code=c.code '
+                                       'WHERE pk.proje_code=? AND c.aktif=1 AND pk.aktif=1', (str(proje or '').upper(),))}
+
+
+def kapsam_basliklari(conn, kapsam, harita=None):
+    """{PROJE: saklanan değerler} → {PROJE: frozenset(başlıklar)}. Etkin kodlar katalog başlığına (görünen ad), '__manuel__'
+    'Manuel kayıt'a, '__bos__' '(boş)'a çevrilir; pasif ya da bilinmeyen kod hiçbir başlık vermez (kayıt eşleşmez)."""
+    if not kapsam:
+        return {}
+    harita = harita or baslik_haritasi(conn)
+    sonuc = {}
+    for proje, degerler in kapsam.items():
+        etkin = {anahtar(k) for k in etkin_kodlar(conn, proje)}
+        basliklar = set()
+        for d in degerler:
+            if d == MANUEL_DEGER:
+                basliklar.add(MANUEL)
+            elif d == BOS_DEGER:
+                basliklar.add(BOS)
+            elif anahtar(d) in etkin and anahtar(d) in harita.kod:
+                basliklar.add(harita.kod[anahtar(d)])
+        sonuc[str(proje).upper()] = frozenset(basliklar)
+    return sonuc
+
+
+def kapsam_sql(yk, harita, alias='', sol_birlesim=False):
+    """Kategori kapsamı koşulu (sql, parametreler): kapsamlı projelerde yalnız kapsamdaki başlıklara düşen kayıtlar. Kapsamı
+    olmayan hesapta ('', []). Kural Harita.baslik ile aynıdır (filtre_sql parçaları). sol_birlesim=True: LEFT JOIN'de kayıt satırı
+    olmayan (alias.id NULL) satırlar korunur."""
+    yk = yk or {}
+    kapsamlar = {} if yk.get('admin') else (yk.get('kategori_basliklari') or {})
+    if not kapsamlar:
+        return '', []
+    a = (alias + '.') if alias else ''
+    kolon, kod_kolon = a + 'kategori', a + 'kategori_code'
+    projeler = sorted(kapsamlar)
+    parcalar, par = ['%sproje NOT IN (%s)' % (a, _yer(len(projeler)))], list(projeler)
+    for p in projeler:
+        kosullar, kpar = [], []
+        for b in sorted(kapsamlar[p]):
+            if b == BOS:
+                kosullar.append(kirp_sql(kolon) + "=''")
+            elif b == MANUEL:
+                s, sp = manuel_sql(harita, kolon, kod_kolon); kosullar.append(s); kpar.extend(sp)
+            elif harita.anahtarlar(b):
+                s, sp = baslik_sql(b, harita, kolon, kod_kolon); kosullar.append(s); kpar.extend(sp)
+        parcalar.append('(%sproje=? AND %s)' % (a, '(' + ' OR '.join(kosullar) + ')' if kosullar else '0'))
+        par.append(p); par.extend(kpar)
+    sql = '(' + ' OR '.join(parcalar) + ')'
+    if sol_birlesim:
+        sql = '(%sid IS NULL OR %s)' % (a, sql)
+    return sql, par
+
+
+def kapsam_secenekleri(conn, proje, secili=()):
+    """Kullanıcılar formundaki 'Kategoriler: Seçili' kutuları: projenin katalog kategorileri (etkinler katalog sırasıyla; hesabın
+    kapsamındaki pasif kategoriler gri ve en sonda), 'Manuel kayıt' ve '(boş)'. Dönüş: [{deger, ad, aktif, secili}]."""
+    secili = set(secili or ())
+    out, gorulen = [], set()
+    for r in conn.execute('SELECT c.code,c.label,c.aktif ca,pk.aktif pa FROM kategoriler c JOIN proje_kategorileri pk ON '
+                          'pk.kategori_code=c.code WHERE pk.proje_code=? ORDER BY pk.sort_order,c.code', (str(proje or '').upper(),)):
+        aktif = bool(r['ca'] and r['pa'])
+        if not aktif and r['code'] not in secili:
+            continue
+        gorulen.add(r['code'])
+        out.append(dict(deger=r['code'], ad=r['label'] or r['code'], aktif=aktif, secili=r['code'] in secili))
+    out.sort(key=lambda x: not x['aktif'])
+    for kod in sorted(secili - gorulen - set(KAPSAM_ISARETLERI)):  # katalogdan silinmiş kod: gri, işaretli (kaydedince kalkabilir)
+        out.append(dict(deger=kod, ad=kod, aktif=False, secili=True))
+    out.append(dict(deger=MANUEL_DEGER, ad=MANUEL, aktif=True, secili=MANUEL_DEGER in secili))
+    out.append(dict(deger=BOS_DEGER, ad=BOS, aktif=True, secili=BOS_DEGER in secili))
+    return out
+
+
+def kapsam_kodu_coz(conn, proje, deger):
+    """Formdan / CLI'dan gelen değer → saklanan değer: katalog kodu (harf duyarsız; projede tanımlı, pasif olabilir) ya da görünen
+    ad, '__manuel__' / 'manuel' / 'Manuel kayıt', '__bos__' / 'bos' / 'boş' / '(boş)'. Bilinmeyen değer None."""
+    v = str(deger or '').strip(KIRP)
+    if not v:
+        return None
+    t = _tr_anahtar(v)
+    if v == MANUEL_DEGER or t in ('manuel', _tr_anahtar(MANUEL)):
+        return MANUEL_DEGER
+    if v == BOS_DEGER or t in ('bos', 'boş', _tr_anahtar(BOS)):
+        return BOS_DEGER
+    satirlar = conn.execute('SELECT c.code,c.label FROM kategoriler c JOIN proje_kategorileri pk ON pk.kategori_code=c.code '
+                            'WHERE pk.proje_code=?', (str(proje or '').upper(),)).fetchall()
+    for r in satirlar:
+        if anahtar(r['code']) == anahtar(v):
+            return r['code']
+    for r in satirlar:
+        if anahtar(r['label']) == anahtar(v):
+            return r['code']
+    return None

@@ -15,7 +15,7 @@
 
 {% macro proje_tablosu(satirlar, onek) -%}
 <fieldset class="form-grup proje-yetkileri" data-proje-alani><legend>Projeler ve yetki seviyesi</legend>
-  <p class="yardim-metni">Kişinin çalışacağı projeleri işaretleyin, her biri için seviyeyi seçin. <b>Görüntüleyici</b> kayıtları ve görselleri görür; <b>Düzenleyici</b> ayrıca kayıtları düzenler; <b>Proje admini</b> ayrıca onaylar, yorum yazar ve siler.</p>
+  <p class="yardim-metni">Kişinin çalışacağı projeleri işaretleyin, her biri için seviyeyi seçin. <b>Görüntüleyici</b> kayıtları ve görselleri görür; <b>Düzenleyici</b> ayrıca kayıtları düzenler; <b>Proje admini</b> ayrıca onaylar, yorum yazar ve siler. <b>Kategoriler: Seçili</b> ile kişi o projede yalnız işaretlediğiniz kategorileri görür.</p>
   {% if satirlar %}
   <div class="proje-yetki-listesi" role="list">
     {% for s in satirlar %}
@@ -29,6 +29,15 @@
         </div>
         <small>Görüntüleme her seçili projede vardır. Kutuları değiştirmek seviyeyi “Özel” yapar; tarayıcınızda betik kapalıysa seviyeyi elle “Özel” seçin.</small>
       </details></div>
+      {# 2.5.6 (M): kategori kapsamı — Tümü (varsayılan) ya da yalnız seçili kategoriler. Pasif/silinmiş kategori gri ve etkisizdir. #}
+      <div class="kategori-hucre"{{ ' hidden' if not s.secili }} data-kategori-hucre><fieldset class="kategori-kapsami" data-kategori-kapsami><legend>Kategoriler:</legend>
+        <label><input type="radio" name="kapsam_{{ s.kod }}" value="tumu"{{ ' checked' if s.kapsam != 'secili' }} data-kapsam-secim> Tümü</label>
+        <label><input type="radio" name="kapsam_{{ s.kod }}" value="secili"{{ ' checked' if s.kapsam == 'secili' }} data-kapsam-secim> Seçili</label>
+        <div class="kategori-listesi" data-kategori-listesi{{ ' hidden' if s.kapsam != 'secili' }}>
+          {% for k in s.kategori_secenekleri %}<label{% if not k.aktif %} class="kategori-pasif" title="Bu kategori pasif ya da katalogdan kaldırılmış; kapsamda etkisizdir (kayıt göstermez)."{% endif %}><input type="checkbox" name="kategori_{{ s.kod }}" value="{{ k.deger }}"{{ ' checked' if k.secili }} data-kategori-kutu> {{ k.ad }}{% if not k.aktif %} <small>(pasif)</small>{% endif %}</label>{% endfor %}
+          <small class="kategori-notu">Kişi bu projede yalnız işaretli kategorilerdeki kayıtları görür; en az birini seçin. “Manuel kayıt”: katalog dışı yazımlar, “(boş)”: kategorisiz kayıtlar.</small>
+        </div>
+      </fieldset></div>
     </div>
     {% endfor %}
   </div>
@@ -72,6 +81,7 @@
   function projeAlani(f){
     var alan=f.querySelector('[data-proje-alani]');if(!alan)return;var secili=f.querySelector('input[name="rol"]:checked');
     alan.hidden=!!secili&&secili.value!=='admin';
+    [].forEach.call(alan.querySelectorAll('[data-proje-satiri]'),kategoriGecerli);
   }
   function guncelle(f){
     projeAlani(f);
@@ -85,7 +95,9 @@
     var bulunan='ozel';Object.keys(SEVIYE).forEach(function(k){if(SEVIYE[k].slice().sort().join(',')===isaretli)bulunan=k;});
     if(sec)sec.value=bulunan;
   }
-  function satirIsaret(tr){var k=tr.querySelector('[data-proje-kutu]');tr.classList.toggle('secili',!!(k&&k.checked));}
+  /* 2.5.6 (M): "Kategoriler" satırı yalnız işaretli projede görünür (işaret kalkınca gizlenir; sunucu da işaretsiz projeyi yok sayar). */
+  function satirIsaret(tr){var k=tr.querySelector('[data-proje-kutu]');var on=!!(k&&k.checked);tr.classList.toggle('secili',on);
+    var h=tr.querySelector('[data-kategori-hucre]');if(h)h.hidden=!on;}
   Array.prototype.forEach.call(document.querySelectorAll('[data-proje-satiri]'),function(tr){
     var sec=tr.querySelector('[data-seviye]');var kutu=tr.querySelector('[data-proje-kutu]');var ayr=tr.querySelector('[data-ayrinti]');
     if(sec)sec.addEventListener('change',function(){
@@ -94,7 +106,30 @@
       if(kutu&&!kutu.checked){kutu.checked=true;satirIsaret(tr);}
     });
     [].forEach.call(tr.querySelectorAll('[data-eylem]'),function(x){x.addEventListener('change',function(){satirSeviye(tr);if(kutu&&!kutu.checked){kutu.checked=true;satirIsaret(tr);}});});
-    if(kutu)kutu.addEventListener('change',function(){satirIsaret(tr);});
+    if(kutu)kutu.addEventListener('change',function(){satirIsaret(tr);kategoriGecerli(tr);});
+    /* 2.5.6 (M): Kategoriler: Tümü / Seçili — Seçili kutuları açar; seçim projeyi de işaretler. */
+    var liste=tr.querySelector('[data-kategori-listesi]');
+    [].forEach.call(tr.querySelectorAll('[data-kapsam-secim]'),function(r){r.addEventListener('change',function(){
+      if(liste)liste.hidden=r.value!=='secili'||!r.checked;
+      if(r.value==='secili'&&r.checked&&kutu&&!kutu.checked){kutu.checked=true;satirIsaret(tr);}
+      kategoriGecerli(tr);});});
+    [].forEach.call(tr.querySelectorAll('[data-kategori-kutu]'),function(x){x.addEventListener('change',function(){kategoriGecerli(tr);});});
+  });
+  /* 2.5.6 (M): "Seçili" kategori kapsamında en az bir kutu işaretli olmalı (sunucu da doğrular). */
+  function kategoriGecerli(tr){
+    var sec=tr.querySelector('[data-kapsam-secim][value="secili"]');var kutu=tr.querySelector('[data-proje-kutu]');
+    var kutular=tr.querySelectorAll('[data-kategori-kutu]');if(!kutular.length)return true;
+    var alan=tr.closest('[data-proje-alani]');
+    var gerekli=!!(sec&&sec.checked&&kutu&&kutu.checked&&!(alan&&alan.hidden));var bos=![].some.call(kutular,function(x){return x.checked;});
+    kutular[0].setCustomValidity(gerekli&&bos?'En az bir kategori seçin ya da “Tümü”nü işaretleyin.':'');
+    return !(gerekli&&bos);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-kullanici-form]'),function(f){
+    f.addEventListener('submit',function(e){
+      var alan=f.querySelector('[data-proje-alani]');if(alan&&alan.hidden)return;
+      var hatali=[].filter.call(f.querySelectorAll('[data-proje-satiri]'),function(tr){return !kategoriGecerli(tr);});
+      if(hatali.length){e.preventDefault();e.stopImmediatePropagation();var k=hatali[0].querySelector('[data-kategori-kutu]');if(k){k.reportValidity();k.focus();}}
+    });
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-kullanici-form]'),function(f){
     f.addEventListener('change',function(){guncelle(f);});f.addEventListener('input',function(e){if(e.target&&e.target.name==='ad')guncelle(f);});guncelle(f);
