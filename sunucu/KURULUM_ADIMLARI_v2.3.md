@@ -342,6 +342,8 @@ Beklenen: `DRY-RUN_TAMAM`, `GÜNCELLEME_TAMAM`, `OK`, iki `active`. 2.3.1'e öze
 
 2.5.6 ile gelenler (aynı indirme + güncelleme yolu): (1) **Kategori kapsamlı proje hesabı** — şemaya yalnız ekleme: yeni `panel_kullanici_kategori` tablosu (bayrak `core_schema_256_kategori`, ilk açılışta kendiliğinden oluşur). Mevcut hesaplar ve yetki metinleri değişmez; güncellemeden sonra herkes eskisi gibi bütün kategorileri görür. Kullanıcılar → Düzenle → ilgili projede **Kategoriler: Seçili** ile kısıtlanır (sahip ve süperadmin). Denemek için: `runuser -u kanit -- .venv/bin/python -m app.cli kullanici-rol <proje kullanıcısı> --kategori OF=DDS`, geri almak için aynı komut `--kategori-temizle OF`. (2) **Görünüm düzeltmeleri** — kutucuk, etiket ve düğme boyları eşitlendi, tablo hücreleri hizalandı; veri ve yetkiler değişmez. Stil dosyaları `?v=` sürüm ekiyle kendiliğinden yenilenir; eski görünüm kalırsa sayfayı bir kez Ctrl+F5 ile yenileyin. `/saglik` 2.5.6 döner. Ayrıntı: `DEGISIKLIKLER_v2.5.6.md`.
 
+2.5.7 ile gelenler (aynı indirme + güncelleme yolu): yalnız **Kullanıcılar listesinin görünüşü** düzeltildi. Projeler sütunu seviyeye göre gruplu ("Onay + Düzenleme [BETA] [GA] …"), her hesabın satırı aynı yükseklikte; ikiden fazla satıra sığmayan projeler "+N proje" bağlantısıyla açılır. Yetkiler, formlar ve veritabanı değişmez; göç yoktur, `.env` değişmez. Stil ve betik dosyaları `?v=` sürüm ekiyle kendiliğinden yenilenir; eski görünüm kalırsa sayfayı bir kez Ctrl+F5 ile yenilemek yeter. `/saglik` 2.5.7 döner. Ayrıntı: `DEGISIKLIKLER_v2.5.7.md`.
+
 ## Sorun çıkarsa
 
 - Güncelleme hatası: betik kendisi geri alır; notu `/var/backups/kanit-paneli/<tarih>/GERI_DONUS_NOTU.txt`.

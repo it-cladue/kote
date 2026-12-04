@@ -102,9 +102,11 @@ sığıyor (tarayıcı testinde ölçülüyor). Bu yüzden Kişiler sayfasında 
   açılıp kapanıyor; kapsamlı kutucukta sayı ve `data-kategori-kapsami`; 390 px'te yatay taşma yok; Kişiler'de 7 kod tek
   satır. Örnek veri (`tohum_v257`) operatörün ekranındaki "Barlas H" desenini (`karma`: 5 proje Onay + Düzenleme, GA
   Düzenleyici, HI Proje admini; şifre değiştirecek, son girişi var) ve kilitli, uzun adlı bir hesabı (`kilitli`) içerir.
-- Bu test 2.5.6'da (HEAD de21629) çalıştırıldığında 3 test de başarısız oldu. Tarayıcı 23 sorun buldu; ilki: "1366 px:
-  satır yükseklikleri eşit değil (fark 146 px) {yetkisiz:67, okur:67, onayci:73, genis:101, cok:213, tekseviye:213,
-  sahip1:67, yonetici:67, kapsamli:73, testadmin:67}".
+- Bu testin ilk taslağı (10 hesaplı örnek veri, `karma` / `kilitli` / `ozel` eklenmeden önce) 2.5.6'da (HEAD de21629)
+  çalıştırıldığında 3 test de başarısız oldu; tarayıcı 23 sorun buldu, ilki: "1366 px: satır yükseklikleri eşit değil
+  (fark 146 px) {yetkisiz:67, okur:67, onayci:73, genis:101, cok:213, tekseviye:213, sahip1:67, yonetici:67,
+  kapsamli:73, testadmin:67}". Güncel 13 hesaplı örnek veriyle 2.5.6'nın satır yükseklikleri: 1366 px'te 67–220 px
+  (fark 153), 1920 px'te 67–213 px (fark 146), 390 px'te 305–521 px; 2.5.7'de üç bilgisayar genişliğinde hepsi 81 px.
 - İnceleme düzeltmelerinden önceki 2.5.7 taslağında (73e2a79) genişletilmiş tarayıcı testi 124 sorun buldu (ör.
   "kayan kutucuklar seviye adının altına giriyor", "Rol/2FA/Durum etiketleri aynı hizada değil [26,13,26]", "karma:
   'Son giriş' görünmüyor", "gruplar yetki gücüne göre sıralı değil"); düzeltmeden sonra 0 sorun.

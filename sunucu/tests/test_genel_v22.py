@@ -24,12 +24,12 @@ def account(config, name, role, password='Test-Password-123!'):
 def test_menu_links_per_role_and_version(web):
     client, config = web
     account(config, 'ofonly', 'OF:oku,kt')
-    assert client.get('/saglik').headers['X-Kanit-Paneli'] == '2.5.6'
+    assert client.get('/saglik').headers['X-Kanit-Paneli'] == '2.5.7'
     login(client)
     html = client.get('/').data.decode()
     for text in ('>Ana sayfa<', 'href="/kayitlar"', 'href="/disa-aktar"', '>Çıktı<', '>Liste karşılaştırma<', '>Bildirimler<', '>İşlem Geçmişi<',
                  'Yönetim', 'href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"',
-                 'data-menu-dugme', 'id="zil"', 'id="bildirim-kutu"', 'Tümünü okundu say', 'Süperadmin', 'stil.css?v=2.5.6', 'panel.js?v=2.5.6'):
+                 'data-menu-dugme', 'id="zil"', 'id="bildirim-kutu"', 'Tümünü okundu say', 'Süperadmin', 'stil.css?v=2.5.7', 'panel.js?v=2.5.7'):
         assert text in html, text
     # 2.5.0: Bot ve Arşiv teknik sayfa; süperadmin (firma yöneticisi) menüsünde yok, sahipte "Yalnız sahip" altında.
     for text in ('href="/bot"', 'href="/arsiv"'):
@@ -231,4 +231,4 @@ def test_other_pages_render_with_new_header_pattern(web):
         assert 'class="ust-etiket"' in html and '<h1' in html, url
         assert 'onclick=' not in html, url
     giris = client.get('/giris').data.decode()
-    assert 'Kanıt Paneli' in giris and 'giris-kutu' in giris and 'stil.css?v=2.5.6' in giris
+    assert 'Kanıt Paneli' in giris and 'giris-kutu' in giris and 'stil.css?v=2.5.7' in giris
