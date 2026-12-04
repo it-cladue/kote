@@ -223,8 +223,12 @@ def test_user_scope_summary_is_turkish_and_ordered(web):
     c, a = web; login(c)
     kullanicilar.ekle(a, 'ayse', 'HI:oku,sil,kt,duzenle;OF:oku,duzenle,kt;PA:oku,kt;GA:oku', 'Test-Password-123!', 'Ayşe Kaya')
     html = c.get('/yonetim/kullanicilar').data.decode()
-    # 2.5.1 (I): proje başına çip (hazır seviye adı; hazır seviyeye uymayan izin 'Özel: …'), alfabetik sırada
-    assert re.search(r'GA · Görüntüleyici</span>.*HI · Proje admini</span>.*OF · Özel: Onay, Düzenleme</span>.*PA · Özel: Onay</span>', html, re.S)
+    # 2.5.7 (O): projeler seviyeye göre gruplu (grup adı bir kez, ardından kod çipleri); hazır seviyeye uymayan izin kısa adla
+    # ("Onay + Düzenleme"; "Özel:" ön eki yalnız formda). Gruplar yetki gücüne göre: Proje admini > Onay + Düzenleme > Onay >
+    # Görüntüleyici (iki satırlık hücrede en güçlü yetki hep görünür).
+    assert re.search(r'yetki-grup-ad">Proje admini</span>.*?HI</span></span>.*yetki-grup-ad">Onay \+ Düzenleme</span>.*?OF</span></span>'
+                     r'.*yetki-grup-ad">Onay</span>.*?PA</span></span>.*yetki-grup-ad">Görüntüleyici</span>.*?GA</span></span>', html, re.S)
+    assert 'Özel:' not in html.split('id="kullanici-ayse"', 1)[1].split('</tr>', 1)[0]
     assert 'title="HI: Onay, Düzenleme, Silme"' in html and 'title="GA: yalnız okuma"' in html
     assert 'duzenle' not in html.split('class="kapsam-listesi"', 1)[1].split('</div>', 1)[0]
     assert '<span class="durum-etiket notr tek-satir">Süperadmin</span><small class="kapsam-notu">firma yöneticisi · tüm projeler</small>' in html

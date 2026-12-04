@@ -153,7 +153,10 @@ async function senaryo(browser, genislik, tema) {
     await ekran(page, etiket + '-04b-basari-karti-ilk-ekran', false);
     const satir = '#kullanici-' + ad.replace('.', '\\.');
     dogrula((await page.textContent(satir + ' td[data-etiket="Rol"]')).includes('Proje admini'), 'Rol: Proje admini');
-    dogrula((await page.textContent(satir + ' td[data-etiket="Projeler"]')).includes('OF · Proje admini'), 'çip OF · Proje admini');
+    // 2.5.7 (O): Projeler hücresi seviyeye göre gruplu: "Proje admini" grubu ve içinde OF kod çipi
+    dogrula(await page.evaluate((s) => [...document.querySelectorAll(s + ' td[data-etiket="Projeler"] .yetki-grup')]
+      .some((g) => g.querySelector('.yetki-grup-ad').textContent.trim() === 'Proje admini' && [...g.querySelectorAll('.proje-cip')].some((c) => c.textContent.trim() === 'OF')), satir),
+      'Projeler: "Proje admini" grubunda OF çipi');
     dogrula((await page.textContent(satir + ' td.iki-adim-hucre')).includes('Henüz kurmadı — ilk girişte kuracak'), '2FA: henüz kurmadı');
     await tasmaYok(page, etiket + ' başarı kartı');
     await ekran(page, etiket + '-04-basari-karti');

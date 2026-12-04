@@ -312,7 +312,9 @@ def test_hazir_seviye_saklanan_yetki_etiket_dongusu(web, seviye, saklanan, etike
     assert yetki.proje_seviyesi(yetki.coz(u['yetki'])['projeler']['OF']) == seviye
     html = c.get('/yonetim/kullanicilar').data.decode()
     satir = liste_satiri(html, 'kisi')
-    assert ('data-rol-etiketi="%s"' % etiket) in satir and ('OF · %s' % etiket) in satir
+    # 2.5.7 (O): Projeler hücresi seviyeye göre gruplu (grup adı + kod çipi)
+    assert ('data-rol-etiketi="%s"' % etiket) in satir and ('<span class="yetki-grup-ad">%s</span>' % etiket) in satir
+    assert re.search(r'yetki-grup-ad">%s</span><span class="yetki-grup-kodlar"><span class="proje-cip kod-cip"[^>]*><i class="proje-nokta" aria-hidden="true"></i>OF</span>' % etiket, satir)
     sec = re.search(r'<select name="seviye_OF"[^>]*>(.*?)</select>', satir_paneli(html, 'kisi'), re.S).group(1)
     assert re.search(r'<option value="%s" selected>' % seviye, sec)
     assert '<details class="ayrinti-yetki" data-ayrinti open>' not in satir_paneli(html, 'kisi').split('name="seviye_OF"')[1].split('</details>')[0]
@@ -331,7 +333,9 @@ def test_ozel_yetki_duzenle_formunda_ozel_ve_ayrinti_acik(web):
     assert '<details class="ayrinti-yetki" data-ayrinti open>' in proje
     assert re.search(r'name="eylemler_OF" value="kt" checked', proje) and not re.search(r'name="eylemler_OF" value="sil" checked', proje)
     satir = liste_satiri(html, 'ozel.kisi')
-    assert 'data-rol-etiketi="Proje admini"' in satir and 'OF · Özel: Onay' in satir and 'title="OF: Onay"' in satir
+    # 2.5.7 (O): "Özel:" yalnız formda; listede grup adı "Onay" ve hemen ardından OF kod çipi (proje ile seviye bağı korunur)
+    assert 'data-rol-etiketi="Proje admini"' in satir and 'title="OF: Onay"' in satir
+    assert re.search(r'yetki-grup-ad">Onay</span><span class="yetki-grup-kodlar"><span class="proje-cip kod-cip"[^>]*><i class="proje-nokta" aria-hidden="true"></i>OF</span>', satir)
     # Bilinmeyen seviye reddedilir
     r = c.post('/yonetim/kullanicilar/yeni', data=yeni_form_verisi(c, 'kotu', seviye_OF='hepsi'))
     assert r.status_code == 200 and 'Hata:' in r.data.decode() and kullanicilar.bul(a, 'kotu') is None

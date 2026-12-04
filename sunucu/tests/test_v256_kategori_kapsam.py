@@ -388,7 +388,9 @@ def test_form_ile_kapsam_verilir_ve_gosterilir(web, rol):
     assert json.loads(den['yeni'])['kategoriler'] == {'OF': ['__manuel__', 'cvpsz', 'dds']}
     sayfa = c.get('/yonetim/kullanicilar').data.decode()
     satir = sayfa.split('id="kullanici-pp1"')[1].split('</tr>')[0]
-    assert 'OF · Proje admini · 3 kategori' in satir and 'CVPS' in satir and 'Manuel kayıt' in satir
+    # 2.5.7 (O): liste gruplu — "Proje admini" grubunda "OF ·3" kod çipi; kategori adları çipin başlığında
+    assert '<span class="yetki-grup-ad">Proje admini</span>' in satir and 'OF <em class="kapsam-sayi">·3</em>' in satir
+    assert 'data-kategori-kapsami="3"' in satir and 'CVPS' in satir and 'Manuel kayıt' in satir
     panel_ = sayfa.split('id="duzenle-pp1"')[1].split('</tr>')[0]
     assert re.search(r'name="kapsam_OF" value="secili"[^>]*checked', panel_)
     assert re.search(r'name="kategori_OF" value="dds"[^>]*checked', panel_)
@@ -636,14 +638,14 @@ def test_liste_cipi_pasif_kategorileri_saymaz(ortam):
         con.close()
     giris(c, 'testadmin')
     satir = c.get('/yonetim/kullanicilar').data.decode().split('id="kullanici-kapsamli"')[1].split('</tr>')[0]
-    assert 'OF · Proje admini · 1 kategori (+1 pasif)' in satir, satir
+    assert '<span class="yetki-grup-ad">Proje admini</span>' in satir and 'OF <em class="kapsam-sayi">·1 (+1 pasif)</em>' in satir, satir  # 2.5.7 (O)
     con = db.baglan(a['DB'])
     try:
         con.execute("UPDATE kategoriler SET aktif=0 WHERE code='dds'")
     finally:
         con.close()
     satir = c.get('/yonetim/kullanicilar').data.decode().split('id="kullanici-kapsamli"')[1].split('</tr>')[0]
-    assert 'OF · Proje admini · kategori yok (hepsi pasif)' in satir and 'kapsam-uyari' in satir, satir
+    assert 'OF <em class="kapsam-sayi">· kategori yok (hepsi pasif)</em>' in satir and 'kapsam-uyari' in satir, satir  # 2.5.7 (O)
 
 
 def test_duzenle_hatasinda_secili_kapsam_korunur(web):

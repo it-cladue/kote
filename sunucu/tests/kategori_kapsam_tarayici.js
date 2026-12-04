@@ -82,7 +82,10 @@ async function tasmaYok(page, mesaj) {
     await satir.locator('input[name="kategori_OF"][value="__manuel__"]').check();
     await Promise.all([page.waitForNavigation(), panel.locator('form[data-kullanici-form] .form-eylemler button.birincil').first().click()]);
     const satirMetni = await page.locator('#kullanici-pp1').innerText();
-    dogrula(/OF · Görüntüleyici · 2 kategori/.test(satirMetni), 'Liste çipinde kapsam görünmeli: ' + satirMetni);
+    // 2.5.7 (O): liste gruplu — "Görüntüleyici" grubunda "OF ·2" kod çipi (başlıkta kategori adları)
+    dogrula(/Görüntüleyici\s+OF\s*·2\b/.test(satirMetni), 'Liste çipinde kapsam görünmeli: ' + satirMetni);
+    const kapsamCipi = await page.locator('#kullanici-pp1 [data-kategori-kapsami="2"]').getAttribute('title');
+    dogrula(/yalnız 2 kategori: .*DDS/.test(kapsamCipi || ''), 'Kapsam çipinin başlığında kategoriler: ' + kapsamCipi);
     await ekran(page, 'kategori-kapsam-1366-kaydedildi');
     await ctx.close();
 

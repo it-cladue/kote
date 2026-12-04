@@ -2289,6 +2289,9 @@ def yonetim_kullanicilar():
                     # 2.5.1 (I): 2FA sıfırlama / cihaz iptali: sahip herkeste, süperadmin sahip hesapları dışında
                     iki_adim_sifirlanabilir=ben_sahip or rol!='sahip',ben=user['kullanici_adi']==g.k['kullanici_adi'],
                     proje_ozetleri=[dict(kod=p,seviye=yetki.proje_seviyesi(a),eylemler=sorted(a),kategoriler=kozet.get(p)) for p,a in sorted(parsed['projeler'].items())],
+                    # 2.5.7 (O): liste hücresi seviyeye göre gruplu (her seviye bir satır, projeler yalnız kodla)
+                    proje_gruplari=[dict(ad=ad,projeler=[dict(kod=p,eylemler=sorted(parsed['projeler'][p]),kategoriler=kozet.get(p)) for p in kodlar])
+                                    for ad,kodlar in yetki.seviye_gruplari(parsed['projeler'])],
                     proje_satirlari=_proje_satirlari(parsed['projeler'],kapsam=kapsam_formdan if user['kullanici_adi']==acik_satir and kapsam_formdan is not None else kapsam),
                     rol_aciklama=yetki.ROL_ACIKLAMALARI[rol],
                     parsed_yetkiler=dict(rol={'sahip':'sahip','superadmin':'superadmin'}.get(rol,'admin'),

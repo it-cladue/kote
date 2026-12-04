@@ -920,3 +920,75 @@ window.Panel = (function () {
   hizliDonemKur();
   return {donemAraligi:donemAraligi,istanbulBugun:istanbulBugun,kayitSayfasi:kayitSayfasi,kanitEkle:kanitEkle,bildirimler:bildirimler,menu:menu,bildirimSayfasi:bildirimSayfasi,botsayfasi:botSayfasi,botSayfasi:botSayfasi,profilFiltresi:profilFiltresi,toast:toast,kopyala:kopyala,kayitPost:kayitPost,toastGeriAl:toastGeriAl,zilYenile:zilYenile,oturumKontrol:oturumKontrol};
 })();
+/* 2.5.7 (O): Kullanıcılar — Projeler hücresi en çok iki çip satırı gösterir (stil.css). Sığmayan proje varsa hücrenin sağında
+   "+N proje" düğmesi görünür (N = görünmeyen proje sayısı, başlığında hangileri olduğu); basınca satır açılır ve düğme "daha az"
+   olur. Sunucu, ikiden çok seviye grubu olan satırda düğmeyi zaten gösterir; burada gerçek genişliğe göre sayı düzeltilir (dar
+   ekranda da doğru). Kapalı hücrede düğme sağ alt köşededir; altına denk gelen çipler gizlenip sayıya katılır. */
+(function () {
+  'use strict';
+  // Görünmeyen çipler: listenin alt kenarının altında kalanlar ve son görünen satırda düğmenin altına denk gelenler (bunlar
+  // .cip-ortu ile gizlenir; düğme kapalı hücrede sağ alt köşede durur, stil.css).
+  function gizliler(liste, dugme) {
+    var alt = liste.getBoundingClientRect().bottom + 1, d = dugme.getBoundingClientRect();
+    return Array.prototype.filter.call(liste.querySelectorAll('.proje-cip'), function (c) {
+      var r = c.getBoundingClientRect();
+      if (r.top >= alt - 2) return true;
+      if (r.right > d.left - 4 && r.bottom > d.top + 2 && r.top < d.bottom - 2) { c.classList.add('cip-ortu'); return true; }
+      return false;
+    });
+  }
+  // Düğmenin başlığı görünmeyen projeleri seviyeleriyle sayar: "Görünmeyen projeler: VI (Onay + Düzenleme); GA (Düzenleyici)"
+  function gizliBaslik(cipler) {
+    var sira = [], gruplar = {};
+    cipler.forEach(function (c) {
+      var g = c.closest('.yetki-grup'), ad = g ? (g.querySelector('.yetki-grup-ad') || {}).textContent || '' : '';
+      var kod = (c.childNodes.length > 1 ? c.childNodes[1].textContent : c.textContent).trim();
+      if (!(ad in gruplar)) { gruplar[ad] = []; sira.push(ad); }
+      gruplar[ad].push(kod);
+    });
+    return 'Görünmeyen projeler: ' + sira.map(function (ad) { return gruplar[ad].join(', ') + (ad ? ' (' + ad.trim() + ')' : ''); }).join('; ');
+  }
+  function olc(hucre) {
+    var dugme = hucre.querySelector('[data-proje-ac]'), liste = hucre.querySelector('[data-proje-listesi]');
+    if (!dugme || !liste) return;
+    Array.prototype.forEach.call(liste.querySelectorAll('.cip-ortu'), function (c) { c.classList.remove('cip-ortu'); });
+    if (hucre.classList.contains('acik')) { dugme.hidden = false; dugme.textContent = 'daha az'; dugme.title = 'Listeyi kısalt'; dugme.setAttribute('aria-expanded', 'true'); return; }
+    dugme.setAttribute('aria-expanded', 'false');
+    dugme.hidden = true;
+    if (liste.scrollHeight <= liste.clientHeight + 1) return;
+    dugme.hidden = false;
+    dugme.textContent = '+' + liste.querySelectorAll('.proje-cip').length + ' proje';  // en geniş hâliyle ölç
+    var gizli = gizliler(liste, dugme);
+    // Bütün çipleri gizlenmiş grubun adı da gizlenir (çipsiz kalan seviye adı yanıltır); projeleri "+N"e sayılmıştır.
+    Array.prototype.forEach.call(liste.querySelectorAll('.yetki-grup'), function (g) {
+      var cipler = g.querySelectorAll('.proje-cip');
+      if (cipler.length && Array.prototype.every.call(cipler, function (c) { return gizli.indexOf(c) >= 0; })) g.querySelector('.yetki-grup-ad').classList.add('cip-ortu');
+    });
+    dugme.textContent = '+' + gizli.length + ' proje';
+    dugme.title = gizliBaslik(gizli);
+    dugme.hidden = gizli.length === 0;
+  }
+  // Seviye adı sütunu en uzun ada göre (yazı tipi bilgisayara göre değişir): bütün satırlarda aynı genişlik, ad hiç kesilmez.
+  function adSutunu() {
+    Array.prototype.forEach.call(document.querySelectorAll('.kullanici-tablosu'), function (t) {
+      var en = 0;
+      Array.prototype.forEach.call(t.querySelectorAll('.yetki-grup-ad'), function (a) { en = Math.max(en, a.scrollWidth); });
+      if (en) t.style.setProperty('--grup-ad-genislik', Math.ceil(en + 2) + 'px');
+    });
+  }
+  function hepsi() { adSutunu(); Array.prototype.forEach.call(document.querySelectorAll('[data-proje-hucre]'), olc); }
+  if (!document.querySelector('[data-proje-hucre]')) return;
+  document.addEventListener('click', function (e) {
+    var d = e.target.closest && e.target.closest('[data-proje-ac]');
+    if (!d) return;
+    var hucre = d.closest('[data-proje-hucre]');
+    if (!hucre) return;
+    e.preventDefault();
+    hucre.classList.toggle('acik');
+    olc(hucre);
+  });
+  var zaman = null;
+  window.addEventListener('resize', function () { clearTimeout(zaman); zaman = setTimeout(hepsi, 120); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(hepsi);
+  hepsi();
+})();

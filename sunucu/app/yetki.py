@@ -197,6 +197,41 @@ def proje_seviyesi(eylemler):
     return 'ozel'
 
 
+# 2.5.7 (O): Kullanıcılar listesinde projeler seviyeye göre gruplanır; grubun başındaki KISA ad. Hazır seviyeler kendi adıyla,
+# hazır seviyeye uymayan izin ek eylemlerin "+" ile birleşimiyle yazılır ("Onay + Düzenleme"). "Özel: …" ön eki yalnız formda
+# (seviye seçiminde) kalır; tam metin liste çipinin başlığında (title) durur.
+KISA_EYLEM_ADLARI = {'kt': 'Onay', 'duzenle': 'Düzenleme', 'sil': 'Silme'}
+
+
+def kisa_seviye_adi(eylemler):
+    """Liste grubu adı: 'Görüntüleyici' | 'Düzenleyici' | 'Proje admini' | 'Onay + Düzenleme' gibi."""
+    seviye = proje_seviyesi(eylemler)
+    if seviye != 'ozel':
+        return SEVIYE_ADLARI[seviye]
+    ek = set(eylemler or ())
+    return ' + '.join(KISA_EYLEM_ADLARI[e] for e in EK_EYLEMLER if e in ek)
+
+
+# Liste grubunun yetki gücü (büyük önce): Onay en güçlü ek eylem, sonra Silme, sonra Düzenleme. Böylece Proje admini (7) >
+# Onay + Silme (6) > Onay + Düzenleme (5) > Onay (4) > Düzenleme + Silme (3) > Silme (2) > Düzenleyici (1) > Görüntüleyici (0).
+EYLEM_GUCU = {'kt': 4, 'sil': 2, 'duzenle': 1}
+
+
+def seviye_gucu(eylemler):
+    return sum(EYLEM_GUCU[e] for e in set(eylemler or ()) & set(EYLEM_GUCU))
+
+
+def seviye_gruplari(proje_eylemleri):
+    """{KOD: eylemler} → [(kısa ad, [KOD, …]), …]: aynı seviyedeki projeler tek grupta. Sıra: en güçlü seviye önce (Proje
+    admini başta; liste hücresi iki satırla sınırlı olduğundan en önemli yetki hep görünür). Grup içindeki kodlar alfabetik."""
+    gruplar, guc = {}, {}
+    for kod in sorted(proje_eylemleri):
+        ad = kisa_seviye_adi(proje_eylemleri[kod])
+        gruplar.setdefault(ad, []).append(kod)
+        guc[ad] = seviye_gucu(proje_eylemleri[kod])
+    return sorted(gruplar.items(), key=lambda g: (-guc[g[0]], g[1][0]))
+
+
 def seviye_eylemleri(kod):
     """Hazır seviyenin ek eylemleri (kopya küme). 'ozel' ya da bilinmeyen kod ValueError (çağıran ayrıntılı kutulara bakar)."""
     if kod not in SEVIYE_EYLEMLERI:

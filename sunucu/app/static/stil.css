@@ -1266,3 +1266,72 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):
 @media (max-width: 700px) {
   .btn, .btn.kucuk { min-height: var(--dokunma-yukseklik); }
 }
+
+/* ---------- 2.5.7 (O): Kullanıcılar — her hesabın satırı aynı yükseklikte ----------
+   Projeler hücresi seviyeye göre gruplu: her satır bir seviye ("Onay + Düzenleme") ve yalnız proje kodlu kısa çipler. Hücre
+   en çok iki çip satırı gösterir; sığmayan projeler "+N proje" düğmesiyle açılır ("daha az" kapatır, panel.js). Rol, 2FA ve
+   Durum hücreleri iki satırlık bloktur (etiket + tek satır not; not sığmazsa "…", tam metin başlıkta). Görünen ad en çok
+   iki satır. Böylece 0, 1, 2, 3 ya da 7 projeli hesap, sahip ve süperadmin satırları aynı boyda durur. */
+:root { --liste-satir: calc(2 * var(--cip-yukseklik) + var(--b05)); }
+.kullanici-tablosu .proje-hucre { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.kullanici-tablosu .proje-hucre.acik .proje-ac { align-self: flex-end; }
+.kullanici-tablosu .kapsam-listesi { flex: 1 1 auto; min-width: 0; flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: var(--b05); padding: 1px; margin: -1px; }
+.kullanici-tablosu .proje-hucre:not(.acik) .kapsam-listesi { max-height: calc(var(--liste-satir) + 2px); overflow: hidden; }
+/* Asılı girinti: seviye adı kendi sabit sütununda, kod çipleri ikinci sütunda. Alt satıra kayan çipler ilk çipin hizasından
+   başlar (seviye adının altına girmez), seviye adları ve ilk çipler bütün satırlarda aynı dikey çizgide durur. */
+:root { --grup-ad-genislik: 116px; } /* panel.js en uzun seviye adına göre tabloda yeniden ayarlar */
+.yetki-grup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--b05) 8px; align-self: stretch; min-width: 0; }
+.yetki-grup-ad { display: flex; align-items: center; flex: 0 0 var(--grup-ad-genislik); max-width: 100%; min-height: var(--cip-yukseklik); font-size: 12px; font-weight: 600; color: var(--soluk); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Kod sütunu en az en geniş çip kadar: hücre bundan da darsa (çok dar ekran) çipler seviye adının altına iner, kesilmez. */
+.yetki-grup-kodlar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--b05) 6px; flex: 1 1 0; min-width: min-content; }
+.kod-cip .kapsam-sayi { font-style: normal; font-weight: 700; color: var(--soluk); }
+.proje-cip.kod-cip.kapsam-uyari .kapsam-sayi { color: inherit; }
+.proje-ac { display: inline-flex; align-items: center; flex: none; min-height: var(--cip-yukseklik); padding: 0 4px; border: 0; background: none; color: var(--birincil); font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; border-radius: 6px; }
+.proje-ac:hover { text-decoration: underline; }
+.proje-ac[hidden] { display: none; }
+/* Kapalı hücrede düğme listenin sağ alt köşesinde durur (liste bütün genişliği kullanır, ilk satıra daha çok proje sığar).
+   Düğmenin altına denk gelen çipler panel.js'te gizlenir (.cip-ortu) ve "+N" sayısına katılır. */
+.kullanici-tablosu .proje-hucre { position: relative; }
+.kullanici-tablosu .proje-hucre:not(.acik) .proje-ac { position: absolute; right: 0; top: calc(var(--cip-yukseklik) + var(--b05)); }  /* ikinci çip satırının hizası */
+.kullanici-tablosu .proje-hucre:not(.acik) .cip-ortu { visibility: hidden; }
+.kullanici-satir-ad b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; }
+.kullanici-satir-ad small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kullanici-tablosu .hucre-not { display: block; min-width: 0; }
+.kullanici-tablosu .hucre-not:empty { display: none; }
+.kullanici-tablosu .hucre-not small { display: inline; }
+.kullanici-tablosu .hucre-not small + small::before { content: " · "; }
+.kullanici-tablosu td > .durum-etiket + .hucre-not, .kullanici-tablosu .durum-ust + .hucre-not { margin-top: var(--b05); }
+/* Durum üst satırı: Aktif/Pasif etiketi + gerekirse kısa "şifre değişecek" işareti (tam cümle başlıkta) */
+.kullanici-tablosu .durum-ust { display: flex; flex-wrap: wrap; align-items: center; gap: var(--b05) 6px; min-width: 0; }
+.durum-isaret { display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid currentColor; font-size: 11px; font-weight: 600; line-height: 1; color: var(--sari); background: var(--sari-yumusak); white-space: nowrap; cursor: help; }
+@media (min-width: 1200px) {
+  /* Sabit sütunlar: notlar ve adlar sütunu genişletmez. Rol, 2FA ve Durum en uzun etiket/notlarına göre sabit piksel (1280 px
+     dizüstünde de kesilmez: "Henüz kurmadı — ilk girişte kuracak", "sistem sahibi (teknik) · her şey"); Kullanıcı oranla,
+     Projeler kalan bütün genişliği alır (geniş ekranda daha çok proje görünür). */
+  .kullanici-tablosu { table-layout: fixed; width: 100%; }
+  .kullanici-tablosu thead th:nth-child(1) { width: 13%; }
+  .kullanici-tablosu thead th:nth-child(2) { width: 208px; }
+  .kullanici-tablosu thead th:nth-child(4) { width: 252px; }
+  .kullanici-tablosu thead th:nth-child(5) { width: 200px; }
+  .kullanici-tablosu thead th:nth-child(6) { width: 96px; }
+  /* Satır 80 px (hücre içi 56 px: iki çip satırı ya da iki satırlık ad + kullanıcı adı). Hücreler dikeyde ortada kalır (2.5.6
+     kuralı); ama her hücrenin içeriği tam 56 px'lik bir bloktur, böylece Rol, 2FA ve Durum etiketleri, Projeler'in ilk satırı
+     ve görünen ad satırın aynı üst çizgisinde, notlar hepsinde ikinci çizgide durur (not yoksa ikinci çizgi boş kalır). */
+  :root { --hucre-ic: calc(var(--liste-satir) + 4px); --not-satir: 17px; }
+  .kullanici-tablosu tr.kullanici-satiri > td { height: calc(var(--hucre-ic) + 24px); box-sizing: border-box; padding-top: 12px; padding-bottom: 12px; }
+  .kullanici-tablosu tr.kullanici-satiri > td > .durum-etiket, .kullanici-tablosu .durum-ust { min-height: var(--cip-yukseklik); }
+  .kullanici-tablosu tr.kullanici-satiri > td > .durum-etiket { box-sizing: border-box; max-width: 100%; }
+  .kullanici-tablosu .durum-ust { flex-wrap: nowrap; }
+  .kullanici-tablosu tr.kullanici-satiri > td > .hucre-not, .kullanici-tablosu tr.kullanici-satiri > td > .kapsam-notu {
+    display: block; height: var(--not-satir); line-height: var(--not-satir); margin-top: var(--b05);
+    margin-bottom: calc(var(--hucre-ic) - var(--cip-yukseklik) - var(--b05) - var(--not-satir)); }
+  .kullanici-tablosu tr.kullanici-satiri > td > .hucre-not small { line-height: inherit; vertical-align: top; }
+  .kullanici-tablosu tr.kullanici-satiri > td > .durum-etiket:last-child { margin-bottom: calc(var(--hucre-ic) - var(--cip-yukseklik)); }
+  .kullanici-tablosu .kullanici-satir-ad { min-height: var(--hucre-ic); }
+  .kullanici-tablosu .proje-hucre:not(.acik) { height: var(--hucre-ic); }
+  .kullanici-tablosu .hucre-not, .kullanici-tablosu .kapsam-notu { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kullanici-tablosu .iki-adim-hucre .durum-etiket, .kullanici-tablosu td[data-etiket="Rol"] .durum-etiket, .kullanici-tablosu td[data-etiket="Durum"] .durum-etiket { white-space: nowrap; }
+}
+@media (max-width: 700px) {
+  .proje-ac { min-height: 32px; }
+}
