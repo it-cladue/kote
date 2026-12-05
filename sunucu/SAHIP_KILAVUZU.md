@@ -104,3 +104,16 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
   "Son işlemler" olmamalı, `/denetim` adresi 403 vermeli, bir kaydı açınca altta "İşlem geçmişi" bölümü olmamalı;
   (2) kendi hesabınızla Kullanıcılar → kendi satırınız → Düzenle: "Şifre belirle" yerine "Şifre değiştir" bağlantısı
   olmalı; (3) bir deneme hesabına şifre belirleyin, sayfayı yenileyin, Düzenle → **Göster** ile aynı şifreyi görün.
+
+### 2.6.0-P: "Link açılmıyor" kutusu ve önbellek tekrar taraması
+
+- Kayıtlar listesinde kırmızı **"Link açılmıyor"** kutusu, kaydın Gyazo linkinin son 10 dakika içinde açılamadığını söyler
+  (görsel Gyazo'da silinmiş ya da Gyazo yanıt vermiyor). Bu bir görüntüleme durumudur; veritabanında hiçbir şey değişmez,
+  10 dakika sonra link kendiliğinden yeniden denenir. Kalıcı liste için gece işinin `gyazo-acilamayan.csv` raporuna bakın.
+  "Görsel yok" (—) yalnız gerçekten görseli olmayan kayıtlarda görünür.
+- 10 dakikadan yeni kayıtların Gyazo görseli kalıcı önbelleğe yazılmaz (Gyazo görseli hazırlarken geçici bir resim
+  verebilir); geçici kopya `data/tmp/gyazo/gecici/` altında tutulur ve 15 dakika sonra kendiliğinden silinir.
+- Daha önce önbelleğe yanlış (hep aynı) görsel yazıldığından şüphelenirseniz sunucuda
+  `cd /opt/kanit-paneli && sudo runuser -u kanit -- .venv/bin/python -m app.cli gyazo-onbellekle --tekrar-tara` çalıştırın;
+  aynı görseli 3 ya da daha fazla farklı linkte taşıyan dosyalar listelenir. Silmek için aynı komuta `--sil` ekleyin
+  (yalnız önbellek; görsel klasörüne dokunmaz). Ayrıntı: ADMIN_KOMUTLARI.md.

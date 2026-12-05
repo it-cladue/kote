@@ -45,6 +45,26 @@ def _kategori_kapsami_cli(ad,ekle,temizle,yetki_metni=None,yaz=True):
     finally:
         c.close()
 
+def _gyazo_tekrar_tara(c,args):
+    """2.6.0-P: gyazo-onbellekle --tekrar-tara [--esik N] [--sil]. Ağ kullanmaz; rapor ekrana ve veri klasöründe
+    gyazo-tekrar-tara.json dosyasına yazılır. --sil yalnız onbellek/gyazo ve onbellek/dis dosyalarını ve küçük resimlerini siler."""
+    if not args.tekrar_tara: raise SystemExit('Hata: --sil yalnız --tekrar-tara ile birlikte kullanılır.')
+    from . import gorsel
+    r=gorsel.tekrar_tara(gorsel.GorselCozucu(AYAR,AYAR['ONBELLEK']),c,esik=args.esik,sil=args.sil)
+    yol=os.path.join(AYAR['BOT_KLASOR'],'gyazo-tekrar-tara.json')
+    try:
+        with open(yol,'w',encoding='utf-8') as f: json.dump(r,f,ensure_ascii=False,indent=2)
+    except OSError as e: print('Rapor dosyası yazılamadı: '+str(e),file=sys.stderr); yol=None
+    print(json.dumps(r,ensure_ascii=False,indent=2))
+    for g in r['gruplar']:
+        print(f"Aynı görsel {g['adet']} kimlikte ({g['dosya']} dosya): {', '.join(g['kimlikler'])}"+(' …' if g['adet']>len(g['kimlikler']) else '')+(f" · korunan {len(g['korunan'])}" if g['korunan'] else ''))
+    for k in r.get('guvensiz_klasor') or []:
+        print(f"Uyarı: {k} önbellek kökü dışında ya da görsel klasörünün içinde; buradaki dosyalar yalnız raporlandı, silinmedi.")
+    ozet=f"GYAZO_TEKRAR_TARA: {len(r['gruplar'])} grup (taranan {r['taranan']} dosya, eşik {r['esik']} kimlik)"
+    if args.sil: ozet+=f"; silinen {r['silinen_dosya']} dosya, {r['silinen_kucuk']} küçük resim"
+    elif r['gruplar']: ozet+='; silmek için --sil ile yeniden çalıştırın'
+    print(ozet+('; rapor: '+yol if yol else ''))
+
 def _alt(sub,ad,aciklama):
     return sub.add_parser(ad,help=aciklama,description=aciklama)
 
@@ -98,6 +118,10 @@ def main():
     topla.add_argument('--saat-dilimi',default='Europe/Istanbul',metavar='BOLGE',help='--pencere için saat dilimi (varsayılan Europe/Istanbul)')
     topla.add_argument('--ayrintili',action='store_true',help='Her bağlantı için satır yaz (--en-cok 100 ve altında kendiliğinden açık)')
     topla.add_argument('--on-kontrol-atla',action='store_true',help='Başlangıçtaki Gyazo erişim denemesini atla')
+    # 2.6.0-P: tekrar tarama (ağ kullanmaz): aynı görseli 3+ farklı kimlikte taşıyan önbellek dosyaları
+    topla.add_argument('--tekrar-tara',action='store_true',help='İndirme yapma; önbellekte aynı görseli (SHA-256) en az --esik farklı kimlikte taşıyan dosyaları raporla (ör. Gyazo\'nun "hazırlanıyor" görseli). Ağ kullanmaz')
+    topla.add_argument('--esik',type=int,default=3,metavar='N',help='--tekrar-tara için en az kaç farklı kimlik (varsayılan 3)')
+    topla.add_argument('--sil',action='store_true',help='--tekrar-tara ile: raporlanan önbellek dosyalarını ve küçük resimlerini sil (yalnız onbellek/gyazo ve onbellek/dis; görsel klasörüne ve gyazo_kopya\'ya dokunmaz). Silinenler sonraki indirmede yeniden alınır')
     backup=_alt(sub,'yedekle','Tutarlı SQLite yedeği ve isteğe bağlı görsel kopyası')
     backup.add_argument('hedef',help='Yedeklerin yazılacağı klasör (altına tarihli klasör açılır)');backup.add_argument('--gorseller',action='store_true',help='Görsel ve arşiv klasörlerini de kopyala')
     hat=_alt(sub,'hatirlatma-uret','Onay bekleyen kayıtlar için hatırlatma bildirimlerini hemen üret (JSON rapor). Günlük kullanıcı sınırı ve günde bir kuralı nedeniyle aynı gün tekrar çalıştırmak yeni satır eklemez')
@@ -201,6 +225,8 @@ def main():
             report=ice_aktar.calistir(AYAR,c,AYAR['ONBELLEK'],gorsel.GorselCozucu(AYAR,AYAR['ONBELLEK']),kaynak=args.kaynak)
             print(json.dumps(report,ensure_ascii=False,indent=2))
             if report.get('hata'): raise SystemExit(1)
+        elif args.command=='gyazo-onbellekle' and (args.tekrar_tara or args.sil):
+            _gyazo_tekrar_tara(c,args)  # 2.6.0-P
         elif args.command=='gyazo-onbellekle':
             from . import gorsel
             def ilerleme(i,n,s): print(f"{i}/{n} · indirilen {s['indirilen']} · zaten var {s['zaten_var']} · açılamayan {s['acilamayan']}",flush=True)

@@ -235,6 +235,55 @@ window.Panel = (function () {
       e.preventDefault();openRecord(+t.getAttribute('data-id'),t);
     });
     document.addEventListener('error',function(e){var img=e.target;if(!img||!img.matches||!img.matches('img[data-mini]'))return;var box=img.closest('.mini-kutu,.kart-gorsel,.galeri-gorsel');if(box)box.classList.add('hatali');},true);
+    /* 2.6.0-P: sunucu küçük resmi hazırlarken "Görsel hazırlanıyor" yer tutucusu (200, X-Gorsel-Durum: hazirlaniyor) döner ve
+       'error' olayı tetiklenmez. data-bekliyor="1" olan görseller (aynı anda en çok 24) 4 sn ve 10 sn sonra önbelleksiz yeniden
+       sorulur: başlık 'hazirlaniyor' değilse görsel yenilenir; 404 ise kutu "Link açılmıyor" olur. Sunucu dış indirmeyi aynı anda
+       2 tane yaptığı için çok görselli sayfada 10 sn yetmez: kalanlar her 2 sn'de en çok 4'er tane, en uzun sorulmamış olandan
+       başlayarak 2 dakikaya kadar sorulmaya devam eder; biten yerini sıradaki bekleyene bırakır. 2 dakikada gelmeyen kutuya
+       "Sayfayı yenileyin" şeridi konur. Sonuç alanı AJAX ile yenilenince yeniden kurulur. */
+    var BEK_EN_COK=24,BEK_ILK=[4000,10000],BEK_TUR_MS=2000,BEK_TUR_ADET=4,BEK_UST_MS=120000,bekListe=[],bekZaman=null;
+    function bekleyenGorselleriDene(){
+      bekListe=bekListe.filter(function(e){return !e.bitti&&document.documentElement.contains(e.img);});
+      var yer=BEK_EN_COK-bekListe.length;if(yer<=0)return;
+      Array.prototype.slice.call(document.querySelectorAll('img[data-mini][data-bekliyor]')).filter(function(i){return !i.hasAttribute('data-deneniyor');}).slice(0,yer).forEach(function(img){
+        img.setAttribute('data-deneniyor','1');
+        var e={img:img,box:img.closest('.mini-kutu,.kart-gorsel,.galeri-gorsel'),src:img.getAttribute('src')||'',bitti:false,soruluyor:false,bas:Date.now(),son:Date.now()};
+        if(e.box)e.box.classList.add('bekliyor');
+        bekListe.push(e);
+        BEK_ILK.forEach(function(ms){setTimeout(function(){bekSor(e);},ms);});
+      });
+      if(!bekZaman&&bekListe.length)bekZaman=setInterval(bekTur,BEK_TUR_MS);
+    }
+    function bekBitir(e,sinif){
+      e.bitti=true;e.img.removeAttribute('data-bekliyor');
+      if(e.box){e.box.classList.remove('bekliyor');if(sinif)e.box.classList.add(sinif);}
+      setTimeout(bekleyenGorselleriDene,0);
+    }
+    function bekSor(e){
+      if(e.bitti||e.soruluyor)return;
+      if(!document.documentElement.contains(e.img)){e.bitti=true;return;}
+      e.soruluyor=true;e.son=Date.now();
+      var url=e.src+(e.src.indexOf('?')<0?'?':'&')+'t='+Date.now();
+      fetch(url,{credentials:'same-origin',cache:'no-store'}).then(function(r){
+        e.soruluyor=false;if(e.bitti)return;
+        if(r.status===404){bekBitir(e,'acilmadi');return;}
+        if(!r.ok)return;
+        if((r.headers.get('X-Gorsel-Durum')||'')!=='hazirlaniyor'){bekBitir(e);e.img.src=url;}
+      }).catch(function(){e.soruluyor=false;});
+    }
+    function bekTur(){
+      var simdi=Date.now();
+      bekListe.forEach(function(e){
+        if(e.bitti)return;
+        if(!document.documentElement.contains(e.img)){e.bitti=true;return;}
+        if(simdi-e.bas>=BEK_UST_MS){e.bitti=true;if(e.box){e.box.title='Görsel hâlâ hazırlanıyor; sayfayı yenileyin.';e.box.classList.add('gorsel-yenileyin');}setTimeout(bekleyenGorselleriDene,0);}
+      });
+      bekListe=bekListe.filter(function(e){return !e.bitti;});
+      bekListe.filter(function(e){return !e.soruluyor&&simdi-e.bas>BEK_ILK[BEK_ILK.length-1]+500;}).sort(function(a,b){return a.son-b.son;}).slice(0,BEK_TUR_ADET).forEach(bekSor);
+      if(!bekListe.length){clearInterval(bekZaman);bekZaman=null;}
+    }
+    bekleyenGorselleriDene();
+    (function(){var kok=document.getElementById('kayit-sayfa');if(kok&&window.MutationObserver)new MutationObserver(function(){bekleyenGorselleriDene();}).observe(kok,{childList:true});})();
 
     modal.querySelector('.modal-kapat').addEventListener('click',function(){closeRecord();});
     modal.querySelector('.modal-onceki').addEventListener('click',function(){step(-1);}); modal.querySelector('.modal-sonraki').addEventListener('click',function(){step(1);});
@@ -439,6 +488,7 @@ window.Panel = (function () {
     function gorselPlaceholder(k,hata){var yok=document.getElementById('m-gorsel-yok');var lk=k.link_kaynak;var gyazo=lk?lk==='gyazo':(/gyazo\.com/i.test(k.dis_link||'')&&!/teamzone\./i.test(k.dis_link||''));var dis=lk==='snappark'||lk==='teamzone';var html;
       if(k.gorsel_bozuk)html='<b>Görsel açılamadı</b>Dosya sunucuda var ama bozuk ya da okunamıyor. Dosyayı indirip bilgisayarınızda deneyebilir veya Arşiv sayfasından yeni görsel ilişkilendirebilirsiniz.'+(k.dis_link?'<br><a href="'+esc(k.dis_link)+'" target="_blank" rel="noopener">Linki yeni sekmede aç</a>':'');
       else if(k.gorselsiz&&!hata)html='<b>Bu kayıtta görsel yok'+(k.kaynak==='panel'?' (panelden görselsiz eklendi)':'')+'</b>'+(k.gorsel_eklenebilir?'Görsel eklemek için “Düzenle”ye basıp görsel bağlantısını yapıştırın.':k.talep_olur?'Görsel eklemek için “Düzeltme talebi aç” → “Görseli değiştir / ekle” seçip bağlantıyı yazın.':'Kanıt görseli olmadan kaydedilmiş.');  /* 2.5.4 (K1) */
+      else if(!hata&&k.gorsel_kaynak==='gyazo_acilmadi')html='<b>Gyazo linki açılmıyor</b>Gyazo linki şu an açılmıyor; yaklaşık '+Math.max(1,Math.ceil((+k.gyazo_yeniden_sn||60)/60))+' dk sonra yeniden denenecek.'+linkAc(k);  /* 2.6.0-P */
       else if(hata&&k.gorsel_kaynak==='gyazo'||(!hata&&!k.gorsel_var&&gyazo))html='<b>Görsel yok (eski Gyazo linki açılamadı)</b>Bağlantı artık yanıt vermiyor ya da sunucudan erişilemiyor.'+(k.dis_link?'<br><a href="'+esc(k.dis_link)+'" target="_blank" rel="noopener">Linki yeni sekmede aç</a>':'');
       else if(dis&&(hata||(!k.gorsel_var&&!k.gorsel_kayip)))html='<b>Görsel dış sitede ('+DIS_SITE[lk]+'); açılamadı</b>Sunucu görseli getiremedi: bağlantı kaldırılmış ya da site oturum istiyor olabilir.'+linkAc(k);
       else if(hata)html='<b>Görsel şu an açılamadı</b>Dosya sunucuda bulunamadı ya da bozuk.'+(k.dis_link?'<br><a href="'+esc(k.dis_link)+'" target="_blank" rel="noopener">Linki yeni sekmede aç</a>':'');

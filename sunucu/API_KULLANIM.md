@@ -119,6 +119,10 @@ curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?p
 
 Yanıt: `{toplam, sayfa, adet, sayfa_sayisi, suzgec, kayitlar:[…]}`; her kayıt alanları için bkz. §4.
 
+### 2.6.0-P: Panelin personel kodu araması ve API `q`
+
+Panelin Ara kutusundaki personel kodu kuralı API q'suna uygulanmaz; personel için personel= kullanın.
+
 ### 3.3 `GET /api/v1/kayit/<id>`
 
 Tek kayıt ve yorumları (`yorumlar: [{kullanici, tur, metin, zaman}]`). Kapsam dışı ya da hiç olmayan kayıt için aynı 404 döner

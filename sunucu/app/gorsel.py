@@ -40,6 +40,13 @@ ARKA_PLAN_ESZAMANLI = 2             # /kucuk isteklerinin arka planda başlattı
 YONLENDIRME_SINIRI = 5
 ERISIM_ATLAMA_ESIGI = 3             # bir dış servis art arda bu kadar FARKLI bağlantıda bağlantı kuramazsa çalıştırmada atlanır
 GYAZO_OLUMSUZ_SN = 600
+# 2.6.0-P: 10 dakika kuralı. Kayıt tarihi bundan yeniyse Gyazo görseli henüz hazır olmayabilir ("Preparing image"): indirilen
+# veri kalıcı önbelleğe değil gyazo/gecici/ altına yazılır ve en çok GYAZO_GECICI_YENIDEN_SN boyunca yeniden kullanılır.
+# Takım Q bu sabiti getattr(gorsel, "GYAZO_TAZE_SN", 600) ile okur.
+GYAZO_TAZE_SN = 600
+GYAZO_GECICI_YENIDEN_SN = 120
+GYAZO_GECICI_SIL_SN = 900           # _temizlik_gerekirse 15 dakikadan eski geçicileri siler
+GYAZO_GECICI_DIZIN = "gecici"
 GYAZO_BICIMLER = {"JPEG": ".jpg", "PNG": ".png"}
 # Önbellek sınırları (AYAR'da yoksa bu varsayılanlar) ve temizlik davranışı.
 ONBELLEK_VARSAYILAN = {"GYAZO_ONBELLEK_MB": 2000, "GYAZO_ONBELLEK_GUN": 0, "KUCUK_ONBELLEK_MB": 300}  # GUN 0 = yaş sınırı yok
@@ -623,10 +630,107 @@ class GorselCozucu:
 
     def gyazo_mumkun(self, kayit):
         """Vekil açıksa, kayıtta geçerli Gyazo kimliği varsa ve kimlik olumsuz önbellekte değilse True."""
+        return self.gyazo_erisim(kayit, yerel_bak=False) in ("kopya", "bekliyor")
+
+    def gyazo_erisim(self, kayit, yerel_bak=True):
+        """2.6.0-P — salt okur Gyazo erişim durumu: 'kopya' | 'bekliyor' | 'acilmadi' | None.
+
+        None: vekil kapalı ya da kayıtta geçerli Gyazo kimliği yok. 'kopya': sunucuda kopya var (``yerel_bak`` iken yerel /
+        kalıcı dosya, ayrıca Gyazo önbelleği ya da taze kaydın 120 sn'lik geçici kopyası). 'acilmadi': kopya yok ve 10 dakikalık
+        olumsuz işaret (.yok) taze. 'bekliyor': kopya yok, işaret yok ya da eskimiş (indirme denenebilir). Dosya yazmaz
+        (yalnız önbellek isabetinde LRU dokunuşu)."""
         kimlik = self.gyazo_kimlik(kayit) if self.gyazo_acik else None
         if not kimlik:
+            return None
+        if yerel_bak:
+            try:
+                if self.yerel_dosya(kayit)[0]:
+                    return "kopya"
+            except Exception:
+                pass
+        if self._gyazo_onbellek(kimlik) or (self._gyazo_taze_mi(kayit) and self._gyazo_gecici(kimlik)):
+            return "kopya"
+        return "acilmadi" if self._gyazo_olumsuz(kimlik) else "bekliyor"
+
+    def gyazo_olumsuz_kalan(self, kayit):
+        """2.6.0-P: kimliğin .yok işaretinin kalan ömrü (sn, en az 1); işaret yok ya da eskimişse None."""
+        kimlik = self.gyazo_kimlik(kayit) if self.gyazo_acik else None
+        if not kimlik:
+            return None
+        try:
+            kalan = GYAZO_OLUMSUZ_SN - (time.time() - os.path.getmtime(os.path.join(self.gyazo_klasor, kimlik + ".yok")))
+        except OSError:
+            return None
+        return max(1, int(kalan)) if kalan > 0 else None
+
+    @staticmethod
+    def _gyazo_taze_mi(kayit):
+        """2.6.0-P: kayıt tarihi ('%Y-%m-%d %H:%M:%S', sunucu yerel saati) GYAZO_TAZE_SN'den yeni mi? Başka biçim / yok: False."""
+        try:
+            tarih = datetime.strptime(str((kayit or {}).get("tarih") or "").strip(), "%Y-%m-%d %H:%M:%S")
+        except (TypeError, ValueError):
             return False
-        return bool(self._gyazo_onbellek(kimlik)) or not self._gyazo_olumsuz(kimlik)
+        yas = (datetime.now() - tarih).total_seconds()
+        return -GYAZO_TAZE_SN < yas < GYAZO_TAZE_SN
+
+    def _gyazo_kayit_tarihli(self, kayit):
+        """2.6.0-P: 'tarih' anahtarı hiç olmayan kayıt sözlüğünde (ör. gece işi / ``gyazo-onbellekle`` sorgusu yalnız id, link…
+        alır) tarihi veritabanından kimlikle okur; böylece 10 dakika kuralı o yolda da uygulanır. Okunamazsa sözlük aynen döner
+        (eski davranış: kalıcı önbellek). Dosya ya da veritabanı yazmaz."""
+        if not isinstance(kayit, dict) or "tarih" in kayit or not kayit.get("id"):
+            return kayit
+        db_yolu = (self.ayar or {}).get("DB")
+        if not db_yolu or not os.path.isfile(str(db_yolu)):
+            return kayit
+        try:
+            import sqlite3
+            con = sqlite3.connect(Path(os.path.abspath(str(db_yolu))).as_uri() + "?mode=ro", uri=True, timeout=5)
+            try:
+                satir = con.execute("SELECT tarih FROM kayitlar WHERE id=?", (int(kayit["id"]),)).fetchone()
+            finally:
+                con.close()
+        except Exception:
+            return kayit
+        if not satir:
+            return kayit
+        return dict(kayit, tarih=satir[0])
+
+    def _gyazo_gecici_klasor(self):
+        return os.path.join(self.gyazo_klasor, GYAZO_GECICI_DIZIN)
+
+    def _gyazo_gecici(self, kimlik):
+        """2.6.0-P: taze kaydın geçici kopyası, yalnız GYAZO_GECICI_YENIDEN_SN içinde yazılmışsa (dokunulmaz; yaş = yazım)."""
+        for uz in (".jpg", ".png"):
+            yol = os.path.join(self._gyazo_gecici_klasor(), kimlik + uz)
+            try:
+                st = os.stat(yol)
+            except OSError:
+                continue
+            if st.st_size > 0 and time.time() - st.st_mtime < GYAZO_GECICI_YENIDEN_SN:
+                return yol
+        return None
+
+    def _gyazo_gecici_temizle(self, simdi=None):
+        """2.6.0-P: GYAZO_GECICI_SIL_SN'den eski geçici Gyazo kopyalarını siler (yalnız bu modülün adları). Silinen sayısı."""
+        simdi = time.time() if simdi is None else simdi
+        klasor = self._gyazo_gecici_klasor()
+        silinen = 0
+        try:
+            if os.path.islink(klasor) or not os.path.isdir(klasor):
+                return 0
+            # onbellek_temizle ile aynı koruma: önbellek kökü dışına ya da bir görsel kökünün içine düşen klasör silinmez
+            if not _onbellek_dizini_guvenli(klasor, self.onbellek, self.kokler):
+                return 0
+            for yol, ad, _boyut, mtime in _onbellek_dosyalari(klasor):
+                if (_ONBELLEK_GORSEL_RX.match(ad) or _ONBELLEK_GECICI_RX.match(ad)) and simdi - mtime > GYAZO_GECICI_SIL_SN:
+                    try:
+                        os.unlink(yol)
+                        silinen += 1
+                    except OSError:
+                        pass
+        except Exception:
+            return silinen
+        return silinen
 
     def _gyazo_host_izinli(self, url):
         return _guvenli_url(url, self.gyazo_hostlar, self.dis_test_host)
@@ -841,12 +945,18 @@ class GorselCozucu:
         yol = self._gyazo_onbellek(kimlik)
         if yol:
             return yol
+        # 2.6.0-P: 10 dakikadan yeni kayıt kalıcı önbelleğe yazılmaz (tarihsiz sözlükte tarih kimlikle okunur: gece işi / CLI)
+        taze = self._gyazo_taze_mi(self._gyazo_kayit_tarihli(kayit))
+        if taze:
+            yol = self._gyazo_gecici(kimlik)
+            if yol:
+                return yol
         if self._gyazo_olumsuz(kimlik):
             return None
         if not self._gyazo_semafor.acquire(timeout=max(0, bekle)):
             return None
         try:
-            yol = self._gyazo_onbellek(kimlik)
+            yol = self._gyazo_onbellek(kimlik) or (self._gyazo_gecici(kimlik) if taze else None)
             if yol:
                 return yol
             self._gyazo_son_durum = None
@@ -864,7 +974,8 @@ class GorselCozucu:
                 return None
             veri, uz = dogru
             # Yarım kalan .part dosyası hemen; süreç çökerse periyodik temizlikle silinir.
-            hedef = self._atomik_yaz(self.gyazo_klasor, kimlik + uz, veri, "gyazo-")
+            # 2.6.0-P: taze kayıtta gyazo/gecici/<kimlik><uz> (atomik); 10 dakika sonraki ilk istek kalıcı kopyayı indirir.
+            hedef = self._atomik_yaz(self._gyazo_gecici_klasor() if taze else self.gyazo_klasor, kimlik + uz, veri, "gyazo-")
             if not hedef:
                 return None
             try:
@@ -994,6 +1105,7 @@ class GorselCozucu:
         """Ucuz denetim: gerçek tarama en fazla 10 dakikada bir (ve süreç başında bir kez)."""
         if time.time() - self._temizlik_zaman >= ONBELLEK_TEMIZLIK_ARALIGI_SN:
             self.onbellek_temizle()
+            self._gyazo_gecici_temizle()  # 2.6.0-P
 
     def onbellek_temizle(self, zorla=False):
         """Gyazo ve küçük resim önbelleklerini boyut/yaş sınırlarının altına çeker.
@@ -1056,6 +1168,8 @@ class GorselCozucu:
         if arka_plan:
             kimlik = self.gyazo_kimlik(kayit) if self.gyazo_acik else None
             yol = self._gyazo_onbellek(kimlik) if kimlik else None
+            if not yol and kimlik and self._gyazo_taze_mi(kayit):
+                yol = self._gyazo_gecici(kimlik)  # 2.6.0-P: taze kaydın geçici kopyası
             if yol:
                 return yol, "gyazo"
             coz = self.dis_cozum(kayit) if self.dis_acik else None
@@ -1129,6 +1243,19 @@ class GorselCozucu:
         except Exception:
             return False
 
+    def kucuk_adi(self, kayit, yol, kimliksiz=False):
+        """Küçük resim dosya adı: sha256(anahtar + yol)[:32].jpg. 2.6.0-P: kaynak Gyazo/dış önbellekteyse ada kaynağın inode ve
+        boyutu da girer (önbellek dosyası yeniden yazılınca yeni küçük resim). ``kimliksiz=True``: 2.6.0 öncesi ad (tekrar tarama
+        eski küçük resimleri de bulsun)."""
+        metin = str(kayit.get("anahtar") or "") + "\0" + str(yol)
+        if not kimliksiz and self._gyazo_onbellek_dosyasi(yol):
+            try:
+                st = os.stat(yol)
+                metin += "\0%d:%d" % (st.st_ino, st.st_size)
+            except OSError:
+                pass
+        return hashlib.sha256(metin.encode("utf-8")).hexdigest()[:32] + ".jpg"
+
     def kucuk(self, kayit, yol):
         """Doğrulanmış kaynaktan atomik 400px JPEG küçük resim üretir.
 
@@ -1143,7 +1270,7 @@ class GorselCozucu:
             Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
         except Exception:
             return None
-        ad = hashlib.sha256((str(kayit.get("anahtar") or "") + "\0" + str(yol)).encode("utf-8")).hexdigest()[:32] + ".jpg"
+        ad = self.kucuk_adi(kayit, yol)
         hedef = os.path.join(self.thumbs, ad)
         try:
             os.makedirs(self.thumbs, exist_ok=True)
@@ -1152,8 +1279,9 @@ class GorselCozucu:
         self._temizlik_gerekirse()
         try:
             eski_mtime = os.path.getmtime(hedef) if os.path.exists(hedef) else None
-            # Gyazo önbelleğindeki kaynak kimliğe bağlıdır ve değişmez; mtime'ı LRU için
-            # güncellendiğinden bayatlık ölçütü sayılmaz (gereksiz yeniden üretim olmaz).
+            # 2.6.0-P: Gyazo/dış önbellek kaynağının mtime'ı her isabette _dokun ile (LRU) güncellenir; bu yüzden orada bayatlık
+            # ölçütü mtime değil dosya kimliğidir (inode + boyut, kucuk_adi): kaynak yeniden yazılınca (os.replace → yeni inode)
+            # küçük resim adı değişir ve yeniden üretilir. Yerel dosyalarda mtime karşılaştırması sürer.
             if eski_mtime is not None and (self._gyazo_onbellek_dosyasi(yol) or eski_mtime >= os.path.getmtime(yol)):
                 with warnings.catch_warnings():
                     warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -1725,3 +1853,114 @@ def gyazo_pencere(pencere, dilim="Europe/Istanbul", simdi=None):
         return True, bugun_bit, "pencere içinde%s" % not_
     sonraki = bugun_bas if now < bugun_bas else bugun_bas + timedelta(days=1)
     return False, sonraki, "pencere dışı; sonraki başlangıç %s%s" % (sonraki.strftime("%d.%m %H:%M"), not_)
+
+
+# ------------------------------------------------------------------ 2.6.0-P: tekrar tarama
+TEKRAR_TARA_ESIK = 3
+TEKRAR_TARA_KOPYA_DIZIN = "gyazo_kopya"  # GORSEL_KLASOR altındaki kalıcı kopyalar (Takım Q): yalnız raporlanır, asla silinmez
+
+
+def _dosya_ozeti(yol):
+    h = hashlib.sha256()
+    with open(yol, "rb") as f:
+        for parca in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(parca)
+    return h.hexdigest()
+
+
+def tekrar_tara(cozucu, conn=None, esik=TEKRAR_TARA_ESIK, sil=False):
+    """Önbellekteki aynı görselleri bulur (ağ kullanmaz). Gyazo (``onbellek/gyazo``) ve dış görsel (``onbellek/dis``) önbelleğindeki
+    .jpg/.png dosyalarının SHA-256 özeti hesaplanır; aynı özeti ``esik`` (varsayılan 3) ya da daha fazla FARKLI kimlikte taşıyan
+    gruplar raporlanır (ör. Gyazo'nun henüz hazır olmayan "Preparing image" görseli birçok kimliğe yazılmışsa).
+
+    ``GORSEL_KLASOR/gyazo_kopya`` altındaki kalıcı kopyalar sayıma girer ve ``korunan`` olarak raporlanır ama ASLA silinmez;
+    GORSEL_KLASOR'un geri kalanına hiç bakılmaz. ``sil=True``: yalnız bu gruplardaki ``onbellek/gyazo`` ve ``onbellek/dis``
+    dosyaları ile (``conn`` verilmişse) kayıtlardan bulunan küçük resimleri silinir; kayıt satırı değişmez, silinen kimlikler
+    sonraki indirmede (gece işi ya da ilk görüntüleme) yeniden alınır."""
+    try:
+        esik = max(2, int(esik))
+    except (TypeError, ValueError):
+        esik = TEKRAR_TARA_ESIK
+    kaynaklar = [("gyazo", cozucu.gyazo_klasor, False), ("dis", cozucu.dis_klasor, False),
+                 ("kopya", os.path.join(cozucu.gorsel_klasor, TEKRAR_TARA_KOPYA_DIZIN), True)]
+    gruplar = {}
+    taranan = 0
+    hatali = 0
+    guvensiz = []
+    for tur, klasor, korunan in kaynaklar:
+        if not os.path.isdir(klasor) or os.path.islink(klasor):
+            continue
+        # Silme koruması (onbellek_temizle ile aynı): önbellek klasörü önbellek kökünün dışına ya da bir görsel kökünün
+        # (GORSEL_KLASOR, ek klasörler) içine çözülüyorsa (ör. tmp sembolik bağla gorseller/ altına) dosyaları yalnız raporlanır.
+        if not korunan and not _onbellek_dizini_guvenli(klasor, cozucu.onbellek, cozucu.kokler):
+            korunan = True
+            guvensiz.append(klasor)
+        for yol, ad, _boyut, _mtime in _onbellek_dosyalari(klasor):
+            if not _ONBELLEK_GORSEL_RX.match(ad):
+                continue
+            try:
+                ozet = _dosya_ozeti(yol)
+            except OSError:
+                hatali += 1
+                continue
+            taranan += 1
+            gruplar.setdefault(ozet, []).append({"tur": "gyazo" if tur == "kopya" else tur, "kimlik": ad.rsplit(".", 1)[0],
+                                                 "yol": yol, "korunan": korunan})
+    secilen = []
+    for ozet, dosyalar in gruplar.items():
+        kimlikler = sorted({d["kimlik"] for d in dosyalar})
+        if len(kimlikler) >= esik:
+            secilen.append((ozet, dosyalar, kimlikler))
+    secilen.sort(key=lambda x: (-len(x[2]), x[0]))
+    rapor = {"esik": esik, "taranan": taranan, "okunamayan": hatali, "sil": bool(sil), "gruplar": [],
+             "silinen_dosya": 0, "silinen_kucuk": 0, "korunan": 0, "guvensiz_klasor": guvensiz}
+    silinecek = {}
+    for ozet, dosyalar, kimlikler in secilen:
+        korunan = sorted(d["yol"] for d in dosyalar if d["korunan"])
+        rapor["korunan"] += len(korunan)
+        rapor["gruplar"].append({"ozet": ozet, "adet": len(kimlikler), "kimlikler": kimlikler[:10],
+                                 "dosya": len(dosyalar), "korunan": korunan})
+        for d in dosyalar:
+            if not d["korunan"]:
+                silinecek[(d["tur"], d["kimlik"])] = d["yol"]
+    if not sil or not silinecek:
+        return rapor
+    kucukler = set()
+    if conn is not None:
+        try:
+            satirlar = conn.execute("SELECT id, anahtar, link, gorsel2 FROM kayitlar "
+                                    "WHERE COALESCE(link,'')<>'' OR COALESCE(gorsel2,'')<>''").fetchall()
+        except Exception:
+            satirlar = []
+        for r in satirlar:
+            r = dict(r)
+            # Panelin küçük resim anahtarıyla aynı (panel._gorsel_yolu): ana görsel kaydın anahtarı, ikinci '<anahtar|id>:2'.
+            for link, anahtar in ((r.get("link"), r.get("anahtar") or ""), (r.get("gorsel2"), str(r.get("anahtar") or r.get("id")) + ":2")):
+                if not isinstance(link, str) or not link.strip():
+                    continue
+                k = {"link": link, "anahtar": anahtar}
+                try:
+                    kimlik = cozucu.gyazo_kimlik(k)
+                    anah = ("gyazo", kimlik) if kimlik else None
+                    if not anah:
+                        coz = cozucu.dis_cozum(k)
+                        anah = ("dis", coz["anahtar"]) if coz else None
+                except Exception:
+                    anah = None
+                yol = silinecek.get(anah) if anah else None
+                if yol:
+                    kucukler.add(cozucu.kucuk_adi(k, yol))
+                    kucukler.add(cozucu.kucuk_adi(k, yol, kimliksiz=True))
+    for yol in silinecek.values():
+        try:
+            os.unlink(yol)
+            rapor["silinen_dosya"] += 1
+        except OSError:
+            pass
+    for ad in sorted(kucukler):
+        try:
+            os.unlink(os.path.join(cozucu.thumbs, ad))
+            rapor["silinen_kucuk"] += 1
+        except OSError:
+            pass
+    return rapor

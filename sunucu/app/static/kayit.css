@@ -489,3 +489,29 @@ body.lightbox-acik { overflow: hidden; }
 @media (min-width: 701px) {
   .kayit-sayfa .kayit-filtre .proje-cip { min-height: var(--filtre-cip-yukseklik); box-sizing: border-box; }
 }
+
+/* 2.6.0-P: ölü Gyazo linki ("Link açılmıyor") ve bekleyen küçük resim. .kayip ("Dosya yok", turuncu) kalıbı; kırmızı tonla ayrışır. */
+.kayit-sayfa .mini-kutu.bos.acilmadi { background: #fee2e2; color: #991b1b; font-weight: 700; font-size: 10.5px; line-height: 1.15; text-align: center; padding: 0 3px; border: 1px dashed #f87171; }
+[data-theme="dark"] .kayit-sayfa .mini-kutu.bos.acilmadi { background: #4c1d1d; color: #fca5a5; border-color: #b91c1c; }
+.kayit-sayfa .gorsel-yok-yazi.acilmadi { color: #b91c1c; font-weight: 700; }
+[data-theme="dark"] .kayit-sayfa .gorsel-yok-yazi.acilmadi { color: #fca5a5; }
+.kayit-sayfa .galeri-gorsel .gorsel-yok-kutu.acilmadi { color: #fca5a5; font-weight: 700; } /* galeri zemini her temada koyu */
+/* Görsel hazırlanırken (yer tutucu) "Gyazo" etiketi gizlenir; :has desteklemeyen tarayıcıda panel.js .bekliyor sınıfı verir. */
+.kayit-sayfa .mini-kutu:has(img[data-bekliyor]) .mini-etiket, .kayit-sayfa .mini-kutu.bekliyor .mini-etiket { display: none; }
+/* Yeniden deneme 404 döndürdüyse (panel.js): kutu "Link açılmıyor" görünümüne geçer. */
+.kayit-sayfa .mini-kutu.acilmadi:not(.bos) { background: #fee2e2; border: 1px dashed #f87171; }
+[data-theme="dark"] .kayit-sayfa .mini-kutu.acilmadi:not(.bos) { background: #4c1d1d; border-color: #b91c1c; }
+.kayit-sayfa .mini-kutu.acilmadi .mini, .kayit-sayfa .mini-kutu.acilmadi .mini-etiket { display: none; }
+.kayit-sayfa .mini-kutu.acilmadi:not(.bos)::after { content: 'Link açılmıyor'; color: #991b1b; font-weight: 700; font-size: 10.5px; text-align: center; padding: 0 3px; }
+[data-theme="dark"] .kayit-sayfa .mini-kutu.acilmadi:not(.bos)::after { color: #fca5a5; }
+.kayit-sayfa .kart-gorsel.acilmadi img, .kayit-sayfa .galeri-gorsel.acilmadi img { display: none; }
+.kayit-sayfa .kart-gorsel.acilmadi::after, .kayit-sayfa .galeri-gorsel.acilmadi::after { content: 'Gyazo linki açılmıyor'; display: flex; align-items: center; justify-content: center; color: #b91c1c; font-weight: 700; font-size: 13px; }
+.kayit-sayfa .galeri-gorsel.acilmadi::after { position: absolute; inset: 0; color: #fca5a5; }
+[data-theme="dark"] .kayit-sayfa .kart-gorsel.acilmadi::after { color: #fca5a5; }
+/* 2.6.0-P (düzeltme): arama çipi telefonda uzadı ("(personel kodu — tam eşleşme) · Tüm alanlarda ara · Aramayı temizle");
+   tek satıra sığmayan parçalar alt satıra geçer, aranan kod hane hane kırılmaz. Çok uzun aramada overflow-wrap yine işler. */
+.kayit-sayfa .arama-rozet { flex-wrap: wrap; row-gap: 2px; }
+.kayit-sayfa .arama-rozet b { flex: 0 1 auto; }
+/* Yeniden deneme süresi doldu, görsel hâlâ hazırlanıyor (panel.js): kutunun altında "Sayfayı yenileyin" şeridi. */
+.kayit-sayfa .gorsel-yenileyin { position: relative; }
+.kayit-sayfa .gorsel-yenileyin::after { content: 'Sayfayı yenileyin'; position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 2px; background: rgba(15, 23, 42, .72); color: #fff; font-size: 10px; font-weight: 700; line-height: 1.2; text-align: center; pointer-events: none; }

@@ -73,6 +73,23 @@ Proje adminlerinin her şeyine ek olarak:
   yetkiniz yok" sayfası çıkar. Kimin onayladığı kayıt penceresinin üstünde yazmaya devam eder. Proje admini **Kişiler**
   sayfasını ve kişi geçmişini görmeye devam eder.
 
+### 2.6.0-P: Kayıtlarda personel kodu araması ve "Link açılmıyor"
+
+- **Ara kutusu**: yalnız rakam yazarsanız (ör. `115`) ve seçili projelerde bu kodda bir personel varsa, yalnız o
+  personelin kayıtları gelir; `1150`, `2115` ya da üye ID'sinde 115 geçen kayıtlar gelmez. Sonuç satırında
+  "Arama: **115** (personel kodu — tam eşleşme)" yazar. Aynı sayıyı üye ID, lead, link ve açıklamada da aramak için
+  hemen yanındaki **Tüm alanlarda ara** bağlantısına basın; geri dönmek için **Yalnız personel kodu**. Bu kodda personel
+  yoksa ya da harf yazdıysanız arama eskisi gibi bütün alanlarda yapılır. `0115` ile `115` farklı kod sayılır.
+- **Gelişmiş filtreler → Personel kodu (tam)**: bir personelin kayıtlarını başka süzgeçlerle (Ara kutusu dahil)
+  birlikte görmek için kodu buraya yazın.
+- **"Link açılmıyor"** kutusu (kırmızı): kaydın Gyazo linki şu an açılmıyor (görsel Gyazo'dan silinmiş ya da Gyazo yanıt
+  vermiyor). Kayda tıklayıp linki kendiniz açmayı deneyebilir ya da ekleyenden yeni link isteyebilirsiniz. Sistem yaklaşık
+  10 dakika sonra linki kendiliğinden yeniden dener. Turuncu **"Dosya yok"** ise sunucudaki dosyanın kaybolduğunu söyler.
+- Yeni eklenen bir Gyazo kanıtında küçük resim birkaç saniye "Görsel hazırlanıyor" görünebilir; sayfayı yenilemeniz
+  gerekmez, görsel kendiliğinden gelir. Sayfada çok sayıda yeni görsel varsa bu bir iki dakika sürebilir; 2 dakika
+  içinde gelmeyen kutunun altında **"Sayfayı yenileyin"** yazar.
+- Rapordan gelen "(boş)" personel süzgeci açıkken Personel kodu (tam) alanına bir kod yazarsanız süzgeç o koda geçer.
+
 ## Neyi görmezsiniz ve neden
 
 Aşağıdakiler **teknik** bölümlerdir ve yalnız sistem sahibine açıktır. Yanlış bir tıklamanın sistemi durdurmasını önler

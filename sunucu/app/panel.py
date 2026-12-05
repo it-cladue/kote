@@ -1047,12 +1047,50 @@ def _kt_projeleri(projeler_listesi):
     yk=g.get('yk') or yetki.coz('')
     return [p for p in projeler_listesi if yetki.izin(yk,p,'kt')]
 
+# 2.6.0-P: Ara kutusunda personel kodu tam eşleşmesi. q yalnız rakamsa ve görünürlük tabanında (seçili projeler + gizli/kapsam
+# koşulu; sekme, dönem, silindi, kt ve öteki süzgeçler HARİÇ) bu koda birebir eşit (kırpılmış) personel varsa q yalnız personel
+# sütununda tam eşleşme arar; yoksa eski 8 sütunlu parça araması sürer. 'arama=genis' kuralı kapatır. API q'su bunu kullanmaz.
+_Q_PERSONEL_RX=re.compile(r'^[0-9]{1,30}$')
+
+def _q_personel_var(c,q,selected,taban_sql,taban_par):
+    """İki aşamalı varlık kontrolü (ikisi de LIMIT 1): önce personel=? (ix_kayit_personel), boşsa kırpılmış yazım (eski kayıtlar)."""
+    yer=','.join('?'*len(selected)); ek=(' AND '+taban_sql) if taban_sql else ''
+    if c.execute(f'SELECT 1 FROM kayitlar WHERE personel=? AND proje IN ({yer}){ek} LIMIT 1',[q,*selected,*taban_par]).fetchone(): return True
+    return c.execute(f"SELECT 1 FROM kayitlar WHERE {personel_ozeti.kirp_sql('personel')}=? AND proje IN ({yer}){ek} LIMIT 1",[q,*selected,*taban_par]).fetchone() is not None
+
+def _q_personel_modu(args,q,selected):
+    """Arama modu: '' (q yok) | 'genis' (arama=genis) | 'personel' (tam eşleşme) | 'parca' (eski parça araması).
+    Sonuç istek başına g üzerinde önbelleklenir (_filtre_sql bir sayfada 6-8 kez çağrılır)."""
+    if not q: return ''
+    if str(args.get('arama','') or '').strip().lower()=='genis': return 'genis'
+    if not _Q_PERSONEL_RX.match(q): return 'parca'
+    taban_sql,taban_par=_gizli_kayit_sql('',selected)  # görünmeyen (gizli / kapsam dışı) kayıt modu değiştirmez
+    anahtar=(q,tuple(selected),taban_sql,tuple(taban_par))
+    onbellek=g.get('_q_personel')
+    if onbellek is None: onbellek={}; g._q_personel=onbellek
+    if anahtar not in onbellek: onbellek[anahtar]=_q_personel_var(baglanti(),q,selected,taban_sql,taban_par)
+    return 'personel' if onbellek[anahtar] else 'parca'
+
+def _personel_tekle(args):
+    """2.6.0-P: rapordaki "(boş)" süzgeci (personel=__bos__) gizli alanla taşınırken kullanıcı görünür "Personel kodu (tam)"
+    alanına kod yazarsa tarayıcı ikisini birden gönderir (personel=__bos__&personel=115). Yazılan kod öncelikli: boş olmayan ve
+    '__bos__' olmayan SON değer alınır; yoksa '__bos__' sürer. Tek değerli istekte args aynen döner."""
+    try: degerler=args.getlist('personel')
+    except AttributeError: return args
+    if len(degerler)<2: return args
+    kirpik=[personel_ozeti.kirp(x) for x in degerler]
+    dolu=[v for v in kirpik if v and v!=personel_ozeti.BOS_DEGER]
+    secilen=dolu[-1] if dolu else (personel_ozeti.BOS_DEGER if personel_ozeti.BOS_DEGER in kirpik else '')
+    from werkzeug.datastructures import MultiDict
+    yeni=MultiDict(args); yeni.setlist('personel',[secilen])
+    return yeni
+
 def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     """bekleyen_kapsam=True (2.4.0, Kayıtlar listesi/sekme sayacı ve 'bu görünüm' Excel'i): proje seçilmemişken "Onay bekleyen"
     yalnız kullanıcının onay yetkisi olan projeleri kapsar (en az bir onay projesi varsa); diğerleri f['bekleyen_disi']'na yazılır."""
     explicit=_explicit_projects(args,izinli)
     selected=explicit or list(izinli)
-    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',kategori_yazim='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,bant='',kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[])
+    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',kategori_yazim='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,bant='',kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[],arama_modu='',arama_genis=False)
     where=['proje IN (%s)' % ','.join('?'*len(selected))]; par=list(selected)
     gizle=_onaysiz_modu()=='gizle'; kt_yok=_kt_yok(selected); yalniz_onayli=gizle and len(kt_yok)==len(selected)
     state=args.get('durum','bekleyen')
@@ -1095,8 +1133,12 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     # (yalnız baş/son boşluk kırpılır, harf duyarsız); başlığa çevrilmez, böylece açılan liste satırdaki Toplam'la aynıdır.
     yazim=str(args.get('kategori_yazim','') or '')[:120].strip(' ')
     if yazim: where.append("TRIM(COALESCE(kategori,'')) COLLATE UNICODE_NOCASE=?"); par.append(yazim)
+    args=_personel_tekle(args)  # 2.6.0-P: "(boş)" gizli alanı + görünür personel alanı birlikte gelirse yazılan kod geçerli
     q=args.get('q','').strip()[:200]
-    if q:
+    arama_modu=_q_personel_modu(args,q,selected)  # 2.6.0-P: personel kodu tam eşleşmesi (bkz. _q_personel_modu)
+    if arama_modu=='personel':
+        where.append(personel_ozeti.kirp_sql('personel')+'=?'); par.append(q)
+    elif q:
         where.append('(personel LIKE ? OR uye_id LIKE ? OR ana_uye_id LIKE ? OR lead_id LIKE ? OR link LIKE ? OR aciklama LIKE ? OR ekleyen_ad LIKE ? OR kategori LIKE ?)'); par += ['%'+q+'%']*8
     by=args.get('ekleyen','').strip()[:100]
     if by: where.append('(ekleyen_ad LIKE ? OR ekleyen_id=?)'); par += ['%'+by+'%',by]
@@ -1127,6 +1169,7 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     if dates.get('tarih1') and dates.get('tarih2') and dates['tarih1']>dates['tarih2']:abort(400)
     return ' AND '.join(where),par,dict(proje=explicit,proje_etkin=selected,durum=state,kategori=cat,kategori_yazim=yazim,q=q,ekleyen=by,tarihsiz=undated,bekleme=bekleme,bant=bant,
                                       kt_yok=kt_yok,gizli_onaysiz=gizle and bool(kt_yok),yalniz_onayli=yalniz_onayli,silinmemis=silinmemis,
+                                      arama_modu=arama_modu,arama_genis=arama_modu=='genis',  # 2.6.0-P
                                       tarih_alani=tarih_alani,bekleyen_disi=bekleyen_disi,**tam,**dates)
 
 def _su_an():
@@ -1191,6 +1234,21 @@ def _metin(value):
         except UnicodeDecodeError: return value.decode('latin-1','replace')
     return value
 
+def _gorsel_bekleme_alanlari(d,path,source,gyazo_erisim):
+    """2.6.0-P: gorsel_bekliyor = uzak kaynak ve sunucuda henüz kopyası yok (liste küçük resmi yer tutucuyla gelir, panel.js
+    yeniden dener); gyazo_yeniden_sn = 'gyazo_acilmadi' iken .yok işaretinin kalan ömrü (yaklaşık, saniye)."""
+    bekliyor=False
+    if not path:
+        if source=='gyazo': bekliyor=gyazo_erisim=='bekliyor'
+        elif source in ('snappark','teamzone'):
+            try: bekliyor=not COZUCU.dis_onbellek(d)
+            except Exception: bekliyor=False
+    yeniden=None
+    if source=='gyazo_acilmadi':
+        try: yeniden=COZUCU.gyazo_olumsuz_kalan(d)
+        except Exception: yeniden=None
+    return dict(gorsel_bekliyor=bool(bekliyor),gyazo_yeniden_sn=yeniden)
+
 def kayit_sozluk(row):
     d={k:_metin(v) for k,v in dict(row).items()}
     d.setdefault('anahtar',None); d['anahtar']=d['anahtar'] if isinstance(d['anahtar'],str) and d['anahtar'] else 'id:'+str(d.get('id'))
@@ -1202,7 +1260,10 @@ def kayit_sozluk(row):
     # 2.3.2: gorsel_kaynak = yerel | gyazo | snappark | teamzone (sunucu üzerinden getirilir) | onedrive (kopyası yok) | kayip | yok
     try: link_kaynak=gorsel.link_turu_ve_kimlik(d.get('link') or '')[0]
     except Exception: link_kaynak='bos'
-    if not path and COZUCU.gyazo_mumkun(d): source='gyazo'
+    # 2.6.0-P: Gyazo erişimi tek yerde (gyazo_erisim: kopya | bekliyor | acilmadi | None); 'acilmadi' = taze .yok işareti.
+    try: gyazo_erisim=None if path else COZUCU.gyazo_erisim(d,yerel_bak=False)
+    except Exception: gyazo_erisim=None
+    if not path and gyazo_erisim in ('kopya','bekliyor'): source='gyazo'
     elif not path:
         try: source=COZUCU.dis_mumkun(d) or source
         except Exception: pass
@@ -1211,11 +1272,13 @@ def kayit_sozluk(row):
     uzak=source in ('gyazo','snappark','teamzone')
     if kayip and not uzak: source='kayip'
     elif source=='yok' and link_kaynak=='onedrive': source='onedrive'
+    elif source=='yok' and gyazo_erisim=='acilmadi': source='gyazo_acilmadi'  # 2.6.0-P: "Link açılmıyor" (gorsel_var False kalır)
     try: ikinci=COZUCU.ikinci_dosya(d)[0] or COZUCU.gyazo_mumkun(dict(d,_gorsel2=True)) or COZUCU.dis_mumkun(dict(d,_gorsel2=True))
     except Exception: ikinci=None
     d.update(gorsel_var=bool(path) or uzak,gorsel_yerel=bool(path),gorsel_kaynak=source,link_kaynak=link_kaynak,gorsel2_var=bool(ikinci),renk=renk(d['proje']),
              gorsel_kayip=kayip,gorsel_dosya_adi=(os.path.basename(str(dosya).replace('\\','/').rstrip('/')) or None) if kayip else None,
              izin_gyazo=kayit_izin(d,'kt') and kayit_izin(d,'gorsel') and bool(path) and not d['silindi'],izin_kt=kayit_izin(d,'kt'),izin_yorum=kayit_izin(d,'kt'),izin_duzenle=kayit_izin(d,'duzenle'),izin_sil=kayit_izin(d,'sil'),geri_al_olur=bool(d['silindi']))
+    d.update(_gorsel_bekleme_alanlari(d,path,source,gyazo_erisim))  # 2.6.0-P: gorsel_bekliyor, gyazo_yeniden_sn (ayrı satır)
     # 2.3.1: kt yetkisi olmayan kullanıcı için onaysız kayıt 'uyar' modunda kırmızı rozet/şeritle işaretlenir.
     d['onay_uyari']=bool(_onaysiz_modu()=='uyar' and not d['izin_kt'] and not d['kt'] and not d['silindi'])
     link=d.get('link') or ''; d['dis_link']=link if re.match(r'^https?://',link) else None
@@ -1450,7 +1513,7 @@ def kayitlar():
         listelenen=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {where} AND kt=0 AND silindi=0 AND proje IN ({places})',(*par,*f['kt_yok'])).fetchone()[0]
         tum=args.to_dict(flat=False);tum['durum']=['hepsi'];w_tum,p_tum,_=_filtre_sql(MultiDict(tum),allowed)
         onayli_tum=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w_tum} AND kt=1 AND silindi=0',p_tum).fetchone()[0]
-        if listelenen and not onayli_tum: onaysiz_uyari='Aradığınız ID için onaylı kanıt yok; %d onaysız kayıt listelendi.' % listelenen
+        if listelenen and not onayli_tum: onaysiz_uyari=('Aradığınız personel için onaylı kanıt yok; %d onaysız kayıt listelendi.' if f.get('arama_modu')=='personel' else 'Aradığınız ID için onaylı kanıt yok; %d onaysız kayıt listelendi.') % listelenen  # 2.6.0-P
         elif onayli_tum and f['durum'] in ('bekleyen','silinen'): onayli_notu=onayli_tum
     ekle=_ekleme_baglami() if _ekleme_projeleri() else None  # 2.3.6: 'Kanıt ekle' düğmesi ve penceresi (jeton pencere açılınca alınır)
     etkin=_etkin_suzgec_sayisi(f)
@@ -2001,7 +2064,7 @@ def gorsel_goster(kid):
 @giris_gerekli
 def kucuk_goster(kid):
     path,bozuk=_gorsel_yolu(kid,True)
-    if bozuk=='hazirlaniyor': return _yer_tutucu_yaniti(True,'Görsel hazırlanıyor','Dış siteden alınıyor; birkaç saniye sonra sayfayı yenileyin','hazirlaniyor')
+    if bozuk=='hazirlaniyor': return _yer_tutucu_yaniti(True,'Görsel hazırlanıyor','Dış siteden alınıyor; biraz sonra kendiliğinden yenilenir','hazirlaniyor')
     if not path: abort(404)
     if bozuk: return _bozuk_gorsel_yaniti(True)
     def yeniden():
@@ -2954,6 +3017,15 @@ def cikti_dosya_adi(f,onaysiz=0):
     if onaysiz: parca.append('ONAYSIZ-%d' % onaysiz)
     return re.sub(r'[^A-Za-z0-9_.+-]','',('-'.join(parca)))+'.xlsx'
 
+def _arama_bilgi_satiri(f,satirlar):
+    """2.6.0-P: Bilgi sayfasındaki 'Arama' satırı arama modunu söyler: "115 (personel kodu, tam eşleşme)" ya da
+    "115 (tüm alanlarda)" (geniş arama ya da eşleşen personeli olmayan rakam). Harfli aramada değer aynen kalır."""
+    q=f.get('q') or ''; modu=f.get('arama_modu') or ''
+    ek=' (personel kodu, tam eşleşme)' if modu=='personel' else (' (tüm alanlarda)' if modu=='genis' or (modu=='parca' and _Q_PERSONEL_RX.match(q)) else '')
+    if not ek: return
+    for i,(etiket,deger) in enumerate(satirlar):
+        if etiket=='Arama': satirlar[i]=(etiket,str(deger)+ek)
+
 def _cikti_bilgi_satirlari(f,adet,olusturma):
     """Excel "Bilgi" sayfası: hangi süzgeçlerle, kim tarafından, ne zaman, kaç kayıt."""
     tarih_adi='Onay zamanı' if f.get('tarih_alani')=='onay' else 'Eklenme tarihi'
@@ -2970,6 +3042,7 @@ def _cikti_bilgi_satirlari(f,adet,olusturma):
               ('Kategori',personel_ozeti.kategori_adi(f.get('kategori')) or 'Tüm kategoriler')]
     for ad,etiket in (('kategori_yazim','Kategori (kayıttaki yazım)'),('q','Arama'),('ekleyen','Ekleyen'),('personel','Personel'),('ekleyen_ad','Ekleyen (rapordan)'),('tip','Tip')):
         if f.get(ad): satirlar.append((etiket,'(boş)' if f[ad]==personel_ozeti.BOS_DEGER else f[ad]))
+    _arama_bilgi_satiri(f,satirlar)  # 2.6.0-P
     if f.get('bekleme'): satirlar.append(('Bekleme süresi','En az %d gün' % f['bekleme']))
     if f.get('bant'):
         from . import bekleyen as _bekleyen

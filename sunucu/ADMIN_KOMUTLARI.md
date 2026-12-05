@@ -57,6 +57,27 @@ Görsel sonrası bot kayıt biçimini sorar. Doğrudan görsel seçimi Gyazo'ya 
 
 Telegram tema düğmesi veya `/tema` renkli/sade tercihini kullanıcı bazında saklar. Telegram'ın native buton renkleri mavi/yeşil/kırmızıyla sınırlıdır; diğer proje renkleri işaretlerle ayrılır. Site koyu modu varsayılandır, sağ üstteki açık/koyu tema düğmesi tarayıcıda saklanır. Eski global onaylı listesi yeni bot kimliğinde ilk parola girişini atlamaz; her fotoğrafta yeniden değil, bu bota ilk güvenli girişte şifre gerekir.
 
+### 2.6.0-P: Gyazo önbelleği tekrar taraması (`gyazo-onbellekle --tekrar-tara`)
+
+Gyazo bazen henüz hazır olmayan bir görsel için geçici bir "hazırlanıyor" resmi verebilir; bu resim önbelleğe yazıldıysa
+farklı kayıtlarda aynı görsel görünür. Tarama ağ kullanmaz, yalnız sunucudaki önbelleğe bakar:
+
+```bash
+cd /opt/kanit-paneli
+sudo runuser -u kanit -- .venv/bin/python -m app.cli gyazo-onbellekle --tekrar-tara            # yalnız rapor
+sudo runuser -u kanit -- .venv/bin/python -m app.cli gyazo-onbellekle --tekrar-tara --esik 5   # en az 5 farklı link
+sudo runuser -u kanit -- .venv/bin/python -m app.cli gyazo-onbellekle --tekrar-tara --sil      # raporlananları sil
+```
+
+- Aynı görseli (SHA-256) **3** ya da daha fazla farklı Gyazo/Snappark/Teamzone kimliğinde taşıyan önbellek dosyaları
+  listelenir; rapor ekrana ve `data/gyazo-tekrar-tara.json` dosyasına yazılır. Son satır
+  `GYAZO_TEKRAR_TARA: N grup …` biçimindedir.
+- `--sil` yalnız `data/tmp/gyazo` ve `data/tmp/dis` altındaki bu dosyaları ve küçük resimlerini siler; kayıtlar değişmez.
+  Silinen görseller bir sonraki gece işinde ya da ilk görüntülemede yeniden indirilir.
+- Görsel klasörüne (`gorseller`, kalıcı Gyazo kopyaları `gorseller/gyazo_kopya` dahil) **asla dokunmaz**; oradaki eş
+  dosyalar raporda "korunan" olarak görünür.
+- Aynı ekran görüntüsü gerçekten 3 kez yüklendiyse de raporlanır; silmeden önce raporu kontrol edin.
+
 ## Veri aktarımı (2.5.0, yalnız sahip)
 
 Bütün kanıt verisini başka bir panelin veritabanına taşımak için sunucuda tek komut (ZIP paketi `/opt/kanit-paneli/data/disa/` altına yazılır; panelde **Yönetim → Veri aktarımı** listesinde de görünür ve oradan indirilebilir):

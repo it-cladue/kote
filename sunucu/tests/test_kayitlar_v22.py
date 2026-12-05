@@ -228,7 +228,8 @@ def test_gyazo_proxy_refuses_other_hosts_sizes_and_negative_caches(web, fake_gya
     kid = insert(a, link='https://gyazo.com/' + ('f' * 32), link_turu='gyazo', personel='YOK')
     assert c.get(f'/gorsel/{kid}').status_code == 404 and c.get(f'/kucuk/{kid}').status_code == 404
     detail = c.get(f'/kayit/{kid}').json
-    assert detail['gorsel_kaynak'] == 'yok' and not detail['gorsel_var'] and detail['gorsel_url'] is None and detail['dis_link']
+    # 2.6.0-P: taze .yok işaretli Gyazo kimliği 'gyazo_acilmadi' (Link açılmıyor); gorsel_var False, rotalar 404 kalır
+    assert detail['gorsel_kaynak'] == 'gyazo_acilmadi' and not detail['gorsel_var'] and detail['gorsel_url'] is None and detail['dis_link']
     assert cozucu.gyazo_indir({'link': 'https://teamzone.gyazo.com/x/' + GID}) is None
     assert cozucu.gyazo_indir({'link': 'https://example.com/' + GID}) is None
     cozucu.gyazo_hostlar = ('gyazo.com', 'i.gyazo.com'); cozucu.dis_test_host = None

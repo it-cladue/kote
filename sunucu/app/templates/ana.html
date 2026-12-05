@@ -14,10 +14,10 @@
   <form class="arama-buyuk" method="get" action="{{ url_for('kayitlar') }}" role="search">
     <input type="hidden" name="durum" value="hepsi">
     <label class="ekran-okuyucu" for="ana-arama">Kayıtlarda hızlı ara</label>
-    <input id="ana-arama" name="q" placeholder="Personel, üye ID, lead, açıklama veya ekleyen ile ara" autocomplete="off" aria-describedby="ana-arama-ipucu">
+    <input id="ana-arama" name="q" placeholder="Personel kodu, üye ID, lead, açıklama veya ekleyen ile ara" autocomplete="off" aria-describedby="ana-arama-ipucu">
     <button class="btn birincil" type="submit">Ara</button>
   </form>
-  <p class="kucukyazi arama-ipucu" id="ana-arama-ipucu">Aranan alanlar: personel, üye ID, ana üye ID, lead, bağlantı, açıklama, ekleyen ve kategori. Sonuçlar bekleyen, onaylı ve silinen tüm kayıtları kapsar.</p>
+  <p class="kucukyazi arama-ipucu" id="ana-arama-ipucu">Yalnız personel kodu yazarsanız o personelin kayıtları gelir; diğer aramalar personel, üye ID, ana üye ID, lead, bağlantı, açıklama, ekleyen ve kategori içinde yapılır. Sonuçlar bekleyen, onaylı ve silinen tüm kayıtları kapsar.</p>
   </div>
 </section>
 
