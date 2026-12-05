@@ -13,7 +13,7 @@
   function kokAl() { return document.getElementById('kayit-sonuclari'); }
   if (!sayfa || !kokAl() || !window.Panel) return;
   var P = window.Panel, PARCA = 300, BANTLAR = ['7+', '3-6', '1-2', 'bugun'];
-  var BANT_ADI = {'7+': '7+ gün', '3-6': '3–6 gün', '1-2': '1–2 gün', 'bugun': 'Bugün'};
+  var BANT_ADI = {'7+': '7+ gün', '3-6': '3–6 gün', '1-2': '1–2 gün', 'bugun': 'Son 24 saat'};  // 2.6.0-S2 (S2-04)
   var anahtar = sayfa.getAttribute('data-suzgec-anahtar') || ('kp.bekleyen.' + (window.PANEL_KULLANICI || ''));
   var secProje = document.getElementById('bo-proje'), secKategori = document.getElementById('bo-kategori');
   var temizleDugme = document.getElementById('bo-temizle');

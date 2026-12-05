@@ -94,3 +94,30 @@
 /* 2.5.6 (N): yaş süzgeci çipleri Kayıtlar süzgecindeki proje seçicileriyle aynı boyda (bilgisayarda 32 px, telefonda 40 px). */
 .bo-cip { min-height: var(--filtre-cip-yukseklik, 32px); box-sizing: border-box; }
 @media (max-width: 700px) { .bo-cip { min-height: var(--dokunma-yukseklik, 40px); } }
+
+/* ==== 2.6.0 (S2) ==== */
+/* 2.6.0-S2 (S2-02): bekleme süresi çipleri dar ekranda alt satıra sarılır (yana kaydırma şeridi belli değildi: '1–2 gün' ve
+   'Son 24 saat' ekranın dışında kalıyordu). */
+.bo-bant-cipleri { flex-wrap: wrap; overflow-x: visible; row-gap: 6px; }
+.bo-geciken-bos { margin: 8px 0 0; }
+/* 2.6.0-S2 (S2-02): 'Projeye göre geciken' telefonda tablo değil kart: proje başlığı üstte, sayılar dört sütunda, onay yetkilileri
+   tam genişlikte alt satırda (son sütun kesiliyor, satırlar görünmeyen içerik yüzünden yüksek görünüyordu). Hücre başlıkları
+   sütun sırasıyla verilir (şablondaki tablo düzeni değişmez). */
+@media (max-width: 700px) {
+  .bo-geciken .tablo-sarmal { overflow-x: visible; }
+  .bo-geciken-tablo, .bo-geciken-tablo tbody { display: block; width: 100%; }
+  .bo-geciken-tablo thead { display: none; }
+  .bo-geciken-tablo tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--cizgi); }
+  .bo-geciken-tablo tr:last-child { border-bottom: 0; }
+  .bo-geciken-tablo th, .bo-geciken-tablo td { display: block; padding: 0; border: 0; white-space: normal; min-width: 0; text-align: left; }
+  .bo-geciken-tablo .sayi { text-align: left; }
+  .bo-geciken-tablo th[scope="row"] { grid-column: 1 / -1; }
+  .bo-geciken-tablo td:last-child { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .bo-geciken-tablo td::before { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--soluk); }
+  .bo-geciken-tablo td:nth-child(2)::before { content: "Bekleyen"; }
+  .bo-geciken-tablo td:nth-child(3)::before { content: "3+ gün"; }
+  .bo-geciken-tablo td:nth-child(4)::before { content: "7+ gün"; }
+  .bo-geciken-tablo td:nth-child(5)::before { content: "En eski"; }
+  .bo-geciken-tablo td:nth-child(6)::before { content: "Onay yetkilileri"; }
+}
+/* ==== 2.6.0 (S2) sonu ==== */

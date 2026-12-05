@@ -17,6 +17,11 @@ def test_detay_ve_cikti_tum_alanlar(web):
     assert d['giris_tipi_metni'] == 'Görsel' and d['kaynak_metni'] == 'Telegram' and d['dis_link2'].startswith('https://i.gyazo.com/') and d['tip'] == 'sessiz'
     r = c.get('/disa-aktar.xlsx?durum=hepsi')
     assert r.status_code == 200
+    # 2.6.0-S2 (devir): form "Bu ay" ile açılır (ayın 1'i → bugün); tarih verilmeyen istek (yukarıda) yine tüm tarihleri yazar.
+    from app import panel
+    bas, son = panel.kayit_donem_araligi('bu_ay')
+    html = c.get('/disa-aktar').get_data(as_text=True)
+    assert 'name="tarih1" value="%s"' % bas.isoformat() in html and 'name="tarih2" value="%s"' % son.isoformat() in html and bas.day == 1
     ws = openpyxl.load_workbook(io.BytesIO(r.data))['Kayıtlar']
     hdr = [x.value for x in ws[1]]
     for beklenen in ('Sessiz / Telesekreter', 'Lead ID', 'Durum', 'Onay zamanı', 'Ekleyen Telegram ID', 'Giriş tipi', 'Kaynak', 'Görsel bağlantısı', '2. görsel bağlantısı', 'Açıklama', 'Ek not', 'Yorum sayısı', 'Son yorum', 'Panel bağlantısı'):

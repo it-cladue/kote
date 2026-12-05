@@ -461,7 +461,7 @@ def test_denetim_arama_ip_okunur_ayrinti_ve_csv(web):
     assert 'HYPERLINK' in c.get('/denetim?q=HYPERLINK').data.decode()
     # Rol değişikliği okunur biçimde, ham değer "Ham" altında
     html = c.get('/denetim?islem=kullanici_guncelle').data.decode()
-    assert 'Rol: OF: oku, gorsel → OF: oku, gorsel, kt' in html and '<summary>Ham</summary>' in html
+    assert 'Rol: OF: Görüntüleyici → OF: Onay' in html and '<summary>Ham</summary>' in html  # 2.6.0-S2 (S2-06): seviye adıyla
     # Hızlı tarih düğmeleri ve CSV bağlantısı filtreyi taşır
     html = c.get('/denetim?q=00123').data.decode()
     for ad in ('Bugün', 'Son 7 gün', 'Son 30 gün', 'Bu ay'):

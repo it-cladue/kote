@@ -14,19 +14,21 @@
   <form method="get" action="{{ url_for('disa_aktar_xlsx') }}" id="cikti-form">
     <fieldset class="proje-secimi" style="padding:0 0 14px;margin-bottom:14px"><legend>Proje</legend>
       <div class="proje-secim-satiri">
-        <div class="proje-cipleri">{% for p in izinli %}<label class="cip" style="--renk: {{ renk(p) }}; --cipyazi: {{ metin_rengi(renk(p)) }}"><input type="checkbox" name="proje" value="{{ p }}" {{ 'checked' if p in f.get('proje',[]) }}><span>{{ p }}</span></label>{% endfor %}</div>
+        {# 2.6.0-S2 (S2-09): Kayıtlar'daki gibi renk noktalı proje çipi #}
+        <div class="proje-cipleri">{% for p in izinli %}<label class="cip cikti-proje-cip" style="--renk: {{ renk(p) }}; --cipyazi: {{ metin_rengi(renk(p)) }}"><input type="checkbox" name="proje" value="{{ p }}" {{ 'checked' if p in f.get('proje',[]) }}><span><i class="cip-nokta" aria-hidden="true"></i>{{ p }}</span></label>{% endfor %}</div>
         <small>Hiçbiri seçili değilse yetkili olduğunuz tüm projeler dahil edilir.</small>
       </div>
     </fieldset>
-    <div class="hizli-donem" role="group" aria-label="Hızlı tarih aralığı" data-hizli-donem data-hedef1="cikti-tarih1" data-hedef2="cikti-tarih2" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px"><span class="kucukyazi">Hızlı seçim:</span>{% for kod, ad in hizli_donemler %}<button type="button" class="btn kucuk" data-donem="{{ kod }}">{{ ad }}</button>{% endfor %}</div>
+    <div class="hizli-donem" role="group" aria-label="Hızlı tarih aralığı" data-hizli-donem data-hedef1="cikti-tarih1" data-hedef2="cikti-tarih2"{% if f.get('donem') %} data-aktif="{{ f.get('donem') }}"{% endif %} style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px"><span class="kucukyazi">Hızlı seçim:</span>{% for kod, ad in hizli_donemler %}<button type="button" class="btn kucuk" data-donem="{{ kod }}">{{ ad }}</button>{% endfor %}</div>
     <div class="form-iki">
       <label for="cikti-tarih-alani">Tarih ölçütü<select id="cikti-tarih-alani" name="tarih_alani"><option value="eklenme">Eklenme tarihi</option><option value="onay" {{ 'selected' if f.get('tarih_alani') == 'onay' }}>Onay zamanı (yalnız onaylılar)</option></select></label>
       <label for="cikti-tarih1">Başlangıç tarihi<input id="cikti-tarih1" type="date" name="tarih1" value="{{ f.get('tarih1','') }}"></label>
       <label for="cikti-tarih2">Bitiş tarihi<input id="cikti-tarih2" type="date" name="tarih2" value="{{ f.get('tarih2','') }}" aria-describedby="cikti-tarih-hata"></label>
       <label for="cikti-durum">Onay durumu<select id="cikti-durum" name="durum">{% for v,t in [('hepsi','Hepsi'),('onayli','Onaylılar'),('bekleyen','Onaysızlar (onay bekleyen)'),('silinen','Silinenler')] if not yalniz_onayli or v == 'onayli' %}<option value="{{ v }}" {{ 'selected' if (f.get('durum','hepsi')==v) or (yalniz_onayli and v == 'onayli') }}>{{ t }}</option>{% endfor %}</select>{% if gizli_onaysiz %}<small class="kucukyazi onaysiz-not">Onay bekleyen kayıtlar size gösterilmez; dosyaya yalnız onaylılar girer.</small>{% endif %}</label>
       <label for="cikti-kategori">Kategori<select id="cikti-kategori" name="kategori"><option value="">Tüm kategoriler</option>{% for s in kategoriler %}<option value="{{ s.deger }}" {{ 'selected' if f.get('kategori','')|lower==s.deger|lower }}>{{ s.ad }}</option>{% endfor %}</select></label>
-      <label for="cikti-q">Arama <small>(personel, üye ID, lead, açıklama, ekleyen, kategori)</small><input id="cikti-q" name="q" value="{{ f.get('q','') }}" placeholder="İsteğe bağlı" autocomplete="off"></label>
-      <label for="cikti-ekleyen">Ekleyen kişi<input id="cikti-ekleyen" name="ekleyen" value="{{ f.get('ekleyen','') }}" placeholder="Telegram adı veya ID (isteğe bağlı)"></label>
+      {# 2.6.0-S2 (S2-09): tek satırlık etiket (açıklama alanın altında), girdiler aynı hizada; Ekleyen kişi iki sütun genişliğinde #}
+      <div class="cikti-arama"><label for="cikti-q">Arama<input id="cikti-q" name="q" value="{{ f.get('q','') }}" placeholder="İsteğe bağlı" autocomplete="off" aria-describedby="cikti-q-aciklama"></label><small id="cikti-q-aciklama">Personel, üye ID, lead, açıklama, ekleyen, kategori</small></div>
+      <label for="cikti-ekleyen" class="cikti-ekleyen">Ekleyen kişi<input id="cikti-ekleyen" name="ekleyen" value="{{ f.get('ekleyen','') }}" placeholder="Telegram adı veya ID"></label>
     </div>
     <p id="cikti-tarih-hata" class="form-hata gizli" role="alert"></p>
     <label class="satir-label"><input type="checkbox" name="tarihsiz" value="1" id="cikti-tarihsiz" {{ 'checked' if f.get('tarihsiz') }}> Yalnız tarihsiz (eski) kayıtlar</label>

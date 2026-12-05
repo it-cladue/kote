@@ -413,7 +413,9 @@ def test_excel_bu_gorunum_donemi_izler(kasim):
     r = c.get('/disa-aktar.xlsx', query_string={'durum': 'hepsi'})
     wb = openpyxl.load_workbook(io.BytesIO(r.data))
     assert wb['Kayıtlar'].max_row - 1 == 7
-    assert c.get('/disa-aktar').status_code == 200
+    html = c.get('/disa-aktar').get_data(as_text=True)
+    # 2.6.0-S2 (devir): Çıktı formu da Kayıtlar ve Rapor gibi "Bu ay" ile açılır (eskiden son 30 gün).
+    assert 'name="tarih1" value="2026-11-01"' in html and 'name="tarih2" value="2026-11-15"' in html and 'data-aktif="bu_ay"' in html
 
 
 # =============================================================== 5b. inceleme düzeltmeleri (2.5.4 K2 düzeltme turu)

@@ -29,7 +29,8 @@ def test_menu_links_per_role_and_version(web):
     html = client.get('/').data.decode()
     for text in ('>Ana sayfa<', 'href="/kayitlar"', 'href="/disa-aktar"', '>Çıktı<', '>Liste karşılaştırma<', '>Bildirimler<', '>İşlem Geçmişi<',
                  'Yönetim', 'href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"',
-                 'data-menu-dugme', 'id="zil"', 'id="bildirim-kutu"', 'Tümünü okundu say', 'Süperadmin', 'stil.css?v=2.5.7', 'panel.js?v=2.5.7'):
+                 'data-menu-dugme', 'id="zil"', 'id="bildirim-kutu"', 'Tümünü okundu işaretle',  # 2.6.0-S2 (S2-08): tek terim
+                 'Süperadmin', 'stil.css?v=2.5.7', 'panel.js?v=2.5.7'):
         assert text in html, text
     # 2.5.0: Bot ve Arşiv teknik sayfa; süperadmin (firma yöneticisi) menüsünde yok, sahipte "Yalnız sahip" altında.
     for text in ('href="/bot"', 'href="/arsiv"'):

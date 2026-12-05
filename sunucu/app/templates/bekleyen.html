@@ -3,7 +3,7 @@
 {% block icerik %}
 <link rel="stylesheet" href="{{ url_for('static', filename='kayit.css', v=SURUM) }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='bekleyen.css', v=SURUM) }}">
-{# 2.5.0 (D): onay işinin tek sayfası. Satırlar projeye göre gruplu, her projede bekleme bantları (7+ gün → Bugün), en eski önce.
+{# 2.5.0 (D): onay işinin tek sayfası. Satırlar projeye göre gruplu, her projede bekleme bantları (7+ gün → Son 24 saat), en eski önce.
    Kayıt penceresi Kayıtlar sayfasıyla aynıdır (Panel.kayitSayfasi); süzgeçler bu tarayıcıda kişi başına hatırlanır. #}
 <div class="kayit-sayfa bekleyen-sayfa" id="bekleyen-sayfa" data-suzgec-anahtar="kp.bekleyen.{{ k.kullanici_adi }}">
 <section class="sayfa-baslik bo-baslik">
@@ -26,12 +26,16 @@
 </section>
 
 {% if geciken %}
+{# 2.6.0-S2 (S2-02, S2-03): 'Onay yetkilileri' (kilitli hesap yok, görünen ad); bekleyeni olmayan projeler satır değil, altta tek not.
+   Telefonda (≤ 700 px) her proje bir kart olur; hücre başlıkları bekleyen.css'te (sütun sırasıyla). #}
+{% set gec_dolu = geciken|selectattr('toplam')|list %}{% set gec_bos = geciken|rejectattr('toplam')|map(attribute='proje')|list %}
 <details class="kart bo-geciken" id="bo-geciken" open>
-  <summary><b>Projeye göre geciken</b> <span class="kucukyazi">— 3 günden ve 7 günden eski bekleyenler; proje adminleriyle</span></summary>
-  <div class="tablo-sarmal"><table class="bo-geciken-tablo">
-    <thead><tr><th scope="col">Proje</th><th scope="col" class="sayi">Bekleyen</th><th scope="col" class="sayi">3+ gün</th><th scope="col" class="sayi">7+ gün</th><th scope="col">En eski</th><th scope="col">Proje adminleri</th></tr></thead>
-    <tbody>{% for s in geciken %}<tr data-geciken-proje="{{ s.proje }}"><th scope="row"><span class="rozet" style="background:{{ s.renk }};color:{{ metin_rengi(s.renk) }}">{{ s.proje }}</span>{% if s.etiket != s.proje %} <small>{{ s.etiket }}</small>{% endif %}</th><td class="sayi">{{ s.toplam }}</td><td class="sayi{{ ' uyari' if s.eski }}">{{ s.eski }}</td><td class="sayi{{ ' kritik' if s.yedi }}">{{ s.yedi }}</td><td>{{ sure_metni(s.en_eski_sn) if s.en_eski_sn is not none else '—' }}</td><td>{{ s.adminler|join(', ') or '—' }}</td></tr>{% endfor %}</tbody>
-  </table></div>
+  <summary><b>Projeye göre geciken</b> <span class="kucukyazi">— 3 günden ve 7 günden eski bekleyenler; onay yetkilileriyle</span></summary>
+  {% if gec_dolu %}<div class="tablo-sarmal"><table class="bo-geciken-tablo">
+    <thead><tr><th scope="col">Proje</th><th scope="col" class="sayi">Bekleyen</th><th scope="col" class="sayi">3+ gün</th><th scope="col" class="sayi">7+ gün</th><th scope="col">En eski</th><th scope="col">Onay yetkilileri</th></tr></thead>
+    <tbody>{% for s in gec_dolu %}<tr data-geciken-proje="{{ s.proje }}"><th scope="row"><span class="rozet" style="background:{{ s.renk }};color:{{ metin_rengi(s.renk) }}">{{ s.proje }}</span>{% if s.etiket != s.proje %} <small>{{ s.etiket }}</small>{% endif %}</th><td class="sayi">{{ s.toplam }}</td><td class="sayi{{ ' uyari' if s.eski }}">{{ s.eski }}</td><td class="sayi{{ ' kritik' if s.yedi }}">{{ s.yedi }}</td><td>{{ sure_metni(s.en_eski_sn) if s.en_eski_sn is not none else '—' }}</td><td>{{ s.adminler|join(', ') or '—' }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+  {% if gec_bos %}<p class="kucukyazi bo-geciken-bos" data-geciken-bos>Bekleyen kaydı olmayan projeler: {{ gec_bos|join(', ') }}</p>{% endif %}
 </details>
 {% endif %}
 

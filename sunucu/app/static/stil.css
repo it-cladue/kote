@@ -1437,3 +1437,49 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):
 .arsiv-izgara > .arsiv-bos { grid-column: 1 / -1; }
 /* 2.6.0-S4 (S4-08): Telegram kişi detayındaki işlem düğmeleri satır satır sarılır. */
 .bot-kisi-islem .satir-form { display: flex; flex-wrap: wrap; gap: var(--b1); }
+
+/* ==== 2.6.0 (S2): ana sayfa, Bildirimler, Rapor, Çıktı, Liste karşılaştırma, İşlem Geçmişi ==== */
+/* 2.6.0-S2 (S2-11): KPI ızgarasında tek kalan son kart (telefonda iki sütun) bütün satırı kaplar; yarım genişlikte yalnız kalmaz. */
+@media (max-width: 620px) { .kpi-izgara > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+
+/* 2.6.0-S2 (S2-10): Rapor kişi kartındaki onay oranı rozeti eşiğe göre renk alır (%0 artık yeşil değil). Açık ve koyu temada
+   yumuşak zemin üzerinde metin kontrastı ≥ 4,5:1 (belirteçler). */
+.po-lider-sayi .po-oran.oran-orta { color: var(--sari); background: var(--sari-yumusak); }
+.po-lider-sayi .po-oran.oran-dusuk { color: var(--kirmizi); background: var(--kirmizi-yumusak); }
+:root:not([data-theme="dark"]) .po-lider-sayi .po-oran.oran-iyi { color: #166534; }  /* açık temada yeşil rozet 4,45:1 idi */
+
+/* 2.6.0-S2 (S2-09): Çıktı — 'Arama' tek satır etiket, açıklaması alanın altında (girdiler aynı hizada); Ekleyen kişi iki sütun
+   genişliğinde (yer tutucu kesilmez); proje çipleri Kayıtlar'daki gibi renk noktalı ve süzgeç çipi yüksekliğinde. */
+.cikti-arama { min-width: 0; }
+.cikti-arama > label { margin-bottom: 4px; }
+.cikti-arama > small { display: block; margin-bottom: 12px; }
+@media (min-width: 621px) { .form-iki > .cikti-ekleyen { grid-column: span 2; } }
+.cip.cikti-proje-cip span { display: inline-flex; align-items: center; gap: 6px; min-height: var(--filtre-cip-yukseklik); box-sizing: border-box; padding: 0 12px 0 9px; }
+.cikti-proje-cip .cip-nokta { width: 10px; height: 10px; border-radius: 50%; background: var(--renk); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); flex: none; }
+.cikti-proje-cip input:checked + span .cip-nokta { background: var(--cipyazi); opacity: .85; }
+
+/* 2.6.0-S2 (S2-13): Liste karşılaştırma dosya seçicisi panelin düğmesiyle aynı ölçü ve stilde ('Choose File' biçimsiz kalmıyordu). */
+.yukleme-kutusu input[type=file] { min-height: var(--girdi-yukseklik); padding: 4px; line-height: calc(var(--girdi-yukseklik) - 10px); font-size: 14px; color: var(--yazi-2); box-sizing: border-box; }
+.yukleme-kutusu input[type=file]::file-selector-button { height: calc(var(--girdi-yukseklik) - 10px); margin: 0 10px 0 0; padding: 0 14px; border: 1px solid var(--cizgi-koyu); border-radius: var(--yuvarlak-kucuk); background: var(--kart); color: var(--yazi); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.yukleme-kutusu input[type=file]:hover::file-selector-button { background: var(--yuzey-3); border-color: var(--soluk); }
+.yukleme-kutusu > .btn { min-height: var(--girdi-yukseklik); }
+
+/* 2.6.0-S2 (S2-05): İşlem Geçmişi telefonda (≤ 640 px) kart görünümü: her satır bir kart, hücre başlığı data-etiket'ten. İşlem
+   kodu bölünmez (harf harf kırılıyordu), Hedef ve Ayrıntı tam genişlikte. */
+.denetim-tablo td.denetim-islem code { white-space: nowrap; }
+@media (max-width: 640px) {
+  .tablo-sarici:has(> .denetim-tablo) { overflow: visible; border: 0; background: none; box-shadow: none; }
+  .tablo.denetim-tablo { min-width: 0; display: block; border: 0; background: none; box-shadow: none; }
+  .denetim-tablo thead { display: none; }
+  .denetim-tablo tbody { display: block; }
+  .denetim-tablo tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 12px; margin-bottom: 10px; background: var(--kart); border: 1px solid var(--cizgi); border-radius: var(--yuvarlak); box-shadow: var(--golge); }
+  .denetim-tablo tbody tr > td { display: block; padding: 0; border: 0; max-width: none; min-width: 0; background: none !important; }
+  .denetim-tablo td[data-etiket]::before { content: attr(data-etiket); display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--soluk); margin-bottom: 2px; }
+  .denetim-tablo td.denetim-hedef, .denetim-tablo td.denetim-ayrinti { grid-column: 1 / -1; }
+  .denetim-tablo td.denetim-ayrinti p { margin: 0 0 4px; }
+  .denetim-tablo td[colspan] { grid-column: 1 / -1; }
+  .denetim-tablo td[data-etiket]:empty { display: none; }  /* projesi olmayan satırda boş 'PROJE' başlığı görünmez */
+}
+/* 2.6.0-S2: Çıktı'da (ve Kayıtlar dışındaki her hızlı dönem grubunda) seçili dönem Kayıtlar'daki gibi vurgulu; form 'Bu ay' ile açılır. */
+.hizli-donem .btn.secili { border-color: var(--birincil, #2457d6); color: var(--birincil, #2457d6); font-weight: 650; }
+/* ==== 2.6.0 (S2) sonu ==== */

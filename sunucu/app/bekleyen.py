@@ -22,11 +22,13 @@ BAYRAK = 'core_schema_250_bekleyen'
 GUN = 86400
 # (kod, ad, alt sınır sn, üst sınır sn) — en eskiden en yeniye (sayfa ve kart bu sırayla gösterir)
 BANTLAR = (('7+', '7+ gün', 7 * GUN, None), ('3-6', '3–6 gün', 3 * GUN, 7 * GUN),
-           ('1-2', '1–2 gün', GUN, 3 * GUN), ('bugun', 'Bugün', 0, GUN))
+           ('1-2', '1–2 gün', GUN, 3 * GUN), ('bugun', 'Son 24 saat', 0, GUN))
+# 2.6.0-S2 (S2-04): en yeni bandın adı 'Son 24 saat' ('Bugün' ana sayfada ve Kişiler'de takvim günü demektir; bant ise 24 saatlik
+# süredir, dünkü kayıt da bu banda düşebilir). Kod ('bugun') adreslerde ve süzgeçte aynı kalır.
 BANT_ADLARI = {k: ad for k, ad, _, _ in BANTLAR}
 BANT_KODLARI = tuple(k for k, _, _, _ in BANTLAR)
 # Kayıtlar "Bekleme süresi" süzgecinde ek seçenek: 3 günden eski (3–6 + 7+)
-SUZGEC_BANTLARI = (('bugun', 'Bugün (24 saatten az)'), ('1-2', '1–2 gün'), ('3-6', '3–6 gün'), ('7+', '7 gün ve üzeri'),
+SUZGEC_BANTLARI = (('bugun', 'Son 24 saat'), ('1-2', '1–2 gün'), ('3-6', '3–6 gün'), ('7+', '7 gün ve üzeri'),
                    ('3+', '3 günden eski'))
 ESKI_SN = 3 * GUN       # "M tanesi 3 günden eski"
 GUNLUK_ESIK_SN = GUN    # günlük satır yalnız 1 günden eski kayıt varsa gider
@@ -285,14 +287,21 @@ def gosterilmeyenler(conn, projeler, gosterilen, an=None, harita=None, ek=None):
     return sonuc
 
 
-def proje_adminleri(conn, projeler):
-    """{proje: [kullanıcı adı, …]} — projede açık onay hakkı olan etkin kullanıcılar (süperadmin özeti için)."""
+def proje_adminleri(conn, projeler, an=None):
+    """{proje: [görünen ad, …]} — projede açık onay hakkı olan etkin ve kilitli olmayan kullanıcılar (süperadmin özetinin
+    'Onay yetkilileri' sütunu). 2.6.0-S2 (S2-03): kilidi süren hesap (kilit_bitis > şimdi) listelenmez; kullanıcı adı yerine
+    görünen ad (yoksa kullanıcı adı) yazılır; sıra görünen ada göre."""
     sonuc = {p: [] for p in projeler}
-    for u in conn.execute('SELECT kullanici_adi,yetki FROM panel_kullanicilari WHERE aktif=1 ORDER BY kullanici_adi'):
+    simdi = an_metni(an)
+    for u in conn.execute('SELECT kullanici_adi,ad,yetki,kilit_bitis FROM panel_kullanicilari WHERE aktif=1 ORDER BY kullanici_adi'):
+        if u['kilit_bitis'] and u['kilit_bitis'] > simdi:
+            continue
         yk = yetki.coz(u['yetki'])
         for p in projeler:
             if acik_kt(yk, p):
-                sonuc[p].append(u['kullanici_adi'])
+                sonuc[p].append((u['ad'] or u['kullanici_adi']).strip() or u['kullanici_adi'])
+    for p in sonuc:
+        sonuc[p].sort(key=str.casefold)
     return sonuc
 
 
@@ -404,7 +413,7 @@ def sayfa():
     sirali.sort(key=lambda x: (-x['en_eski_sn'], x['proje']))
     geciken = None
     if yk.get('admin'):
-        adminler = proje_adminleri(c, izinli)
+        adminler = proje_adminleri(c, izinli, an)
         geciken = [dict(proje=p, etiket=etiketler.get(p, p), renk=panel.renk(p), adminler=adminler.get(p, []),
                         **{k: (o['projeler'].get(p) or {}).get(k, 0) for k in ('toplam', 'eski', 'yedi')},
                         en_eski_sn=(o['projeler'].get(p) or {}).get('en_eski_sn'))

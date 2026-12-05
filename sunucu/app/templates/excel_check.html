@@ -6,6 +6,8 @@
 {% set kolonlar = secenekler.get('columns', {}) %}
 {% set secili_alanlar = secenekler.get('match_fields', []) %}
 {% set kaynak_bicimi = workbook.get('format', 'xlsx') if workbook else 'xlsx' %}
+{# 2.6.0-S2 (S2-07): eşleştirme hatası (hata_alan='eslestirme') 3. bölümde, hatayı doğuran alanların yanında gösterilir. #}
+{% set eslestirme_hatasi = hata if (hata and hata_alan|default(none) == 'eslestirme' and workbook and workbook.get('sheets')) else none %}
 {% set text_mode = secenekler.get('text_mode', workbook.get('text_mode', 'table') if workbook else 'table') %}
 {% set alanlar = [('proje', 'Proje'), ('kategori', 'Kategori'), ('personel', 'Personel'), ('uye_id', 'Üye ID'), ('ana_uye_id', 'Ana üye ID'), ('tip', 'Tür'), ('lead_id', 'Lead ID')] %}
 {% set durumlar = {
@@ -22,7 +24,7 @@
 </section>
 <section class="kart" aria-labelledby="yukleme-baslik">
   <h2 id="yukleme-baslik" class="adim-baslik"><span class="adim-no">1</span> Kontrol dosyasını yükleyin</h2>
-  {% if hata %}<div class="hata" role="alert">{{ hata }}</div>{% endif %}
+  {% if hata and not eslestirme_hatasi %}<div class="hata" role="alert">{{ hata }}</div>{% endif %}
   <form method="post" action="{{ url_for('excel_kontrol') }}" enctype="multipart/form-data" class="yukleme-kutusu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="islem" value="yukle">
@@ -83,6 +85,7 @@
 
 <section class="kart" aria-labelledby="eslestirme-baslik">
   <h2 id="eslestirme-baslik" class="adim-baslik"><span class="adim-no">3</span> Kapsam ve eşleştirme</h2>
+  {% if eslestirme_hatasi %}<div class="hata" role="alert" id="eslestirme-hata" tabindex="-1" data-eslestirme-hata>{{ eslestirme_hatasi }} Aşağıdaki "Alan eşleştirmesi" tablosunda düzeltin.</div>{% endif %}
   <p class="kucukyazi">En az bir anahtar alan (Personel, Üye ID, Ana üye ID veya Lead ID) seçilmelidir. Bir satırın "bulundu" sayılması için seçilen alanların tamamı eşleşmelidir. Dosyadaki sütun başlıkları kendiliğinden eşlenmez; eşlemeyi aşağıda siz seçersiniz.</p>
   <form method="post" action="{{ url_for('excel_kontrol') }}" id="excel-kontrol-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -182,5 +185,6 @@
 {% endblock %}
 
 {% block script %}<script nonce="{{ csp_nonce }}">
+(() => { const h=document.querySelector('[data-eslestirme-hata]'); if(h){ h.scrollIntoView({block:'center'}); try{h.focus({preventScroll:true});}catch(_){} } })();  /* 2.6.0-S2 (S2-07) */
 (() => { const mode=document.getElementById('text-mode'), header=document.getElementById('header-row'), delimiter=document.getElementById('delimiter');if(!mode)return;function sync(){const ids=mode.value==='ids';if(header){header.disabled=ids;if(ids)header.value='0';}if(delimiter)delimiter.disabled=ids;}mode.addEventListener('change',sync);sync();})();
 </script>{% endblock %}

@@ -88,7 +88,7 @@ async function ekran(page, ad) { await page.screenshot({ path: path.join(EKRAN, 
     await page.fill('#denetim-ara', 'okur');
     await Promise.all([page.waitForNavigation(), page.click('form.filtre button.birincil')]);
     const tablo = await page.textContent('table.denetim-tablo');
-    dogrula(tablo.includes('Rol: OF: oku, gorsel → Süperadmin'), 'okunur rol satırı: ' + tablo.slice(0, 400));
+    dogrula(tablo.includes('Rol: OF: Görüntüleyici → Süperadmin')  /* 2.6.0-S2 (S2-06): seviye adıyla */, 'okunur rol satırı: ' + tablo.slice(0, 400));
     dogrula(await page.isVisible('th:has-text("IP")'), 'IP sütunu');
     dogrula(!!(await page.$('details.denetim-ham summary')), 'Ham düğmesi');
     await page.click('details.denetim-ham summary');

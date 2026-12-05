@@ -25,7 +25,12 @@ MAX_MATCH_IDS = 1_000
 
 
 class ExcelCheckError(ValueError):
-    """Kullanıcıya gösterilebilecek, dosya yolu içermeyen doğrulama hatası."""
+    """Kullanıcıya gösterilebilecek, dosya yolu içermeyen doğrulama hatası.
+    2.6.0-S2 (S2-07): ``alan`` hatanın sayfadaki yerini söyler ('eslestirme': 3. bölüm "Kapsam ve eşleştirme"; yoksa 1. bölüm)."""
+
+    def __init__(self, *args, alan=None):
+        super().__init__(*args)
+        self.alan = alan
 
 
 def yerel_zaman_metni(value: Any) -> str:
@@ -163,7 +168,7 @@ def _get_options(path: str | Path, options: dict[str, Any], allowed_projects: An
         header_row = int(inspected.get("header_row", 1))
         for field, source_column in raw_columns.items():
             if field not in FIELDS:
-                raise ExcelCheckError("Desteklenmeyen alan eşleştirmesi seçildi.")
+                raise ExcelCheckError("Desteklenmeyen alan eşleştirmesi seçildi.", alan="eslestirme")
             if source_column in (None, "", "-"):
                 continue
             try:
@@ -172,16 +177,16 @@ def _get_options(path: str | Path, options: dict[str, Any], allowed_projects: An
                 raise _as_error(exc) from exc
             letter = _column_letter(index)
             if header_row and letter not in available:
-                raise ExcelCheckError("Seçilen sütunun başlığı seçilen başlık satırında bulunamadı.")
+                raise ExcelCheckError("Seçilen sütunun başlığı seçilen başlık satırında bulunamadı.", alan="eslestirme")
             columns[field] = index
 
     if not match_fields:
-        raise ExcelCheckError("En az bir karşılaştırma alanı seçin.")
+        raise ExcelCheckError("En az bir karşılaştırma alanı seçin.", alan="eslestirme")
     if not any(field in KEY_FIELDS for field in match_fields):
-        raise ExcelCheckError("En az bir anahtar alan (personel, üye ID, ana üye ID veya Lead ID) seçin.")
+        raise ExcelCheckError("En az bir anahtar alan (personel, üye ID, ana üye ID veya Lead ID) seçin.", alan="eslestirme")
     missing = [field for field in match_fields if field not in columns]
     if missing:
-        raise ExcelCheckError("Seçili karşılaştırma alanının sütun eşleştirmesi eksik.")
+        raise ExcelCheckError("Seçili karşılaştırma alanının sütun eşleştirmesi eksik.", alan="eslestirme")
 
     allowed, allowed_normal = _allowed_projects(allowed_projects)
     requested_project = str(options.get("project") or "").strip()

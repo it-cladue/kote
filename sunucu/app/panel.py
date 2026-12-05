@@ -756,12 +756,23 @@ def islem_adi(code,adlar=None):
 def _onay_metni(value):
     return 'onaylı' if str(value or '').strip().lower() in ('1','true','onayli','onaylı') else 'bekliyor'
 
+# 2.6.0-S2 (S2-06): dosya çıktısı işlemlerinin 'biçim:sayı' değeri → (ad, sayı birimi).
+DENETIM_CIKTI_ADLARI={'rapor_aktar':('Rapor dosyası','kişi'),'denetim_aktar':('İşlem Geçmişi dosyası','satır')}
+
 def _denetim_ayrinti(item):
     """İşlem Geçmişi "Ayrıntı" sütunu: kt/silindi gibi 0/1 değerleri okunur metne çevrilir.
     Dönüş: (satırlar, açılır-kapanır mı). Serbest eski/yeni değerleri "Önceki / yeni" olarak katlanır."""
     code=str(item.get('islem') or '');eski=item.get('eski');yeni=item.get('yeni')
     if code in ('onayla','onay_kaldir'):return ['Onay: '+_onay_metni(eski)+' → '+_onay_metni(yeni)],False
     if code in ('sil','geri_al'):return ['Silindi' if code=='sil' else 'Geri alındı'],False
+    # 2.6.0-S2 (S2-06): dosya çıktıları ham 'csv:5' yerine 'Rapor dosyası: CSV · 5 kişi'.
+    if code in DENETIM_CIKTI_ADLARI and isinstance(yeni,str):
+        m=re.fullmatch(r'(csv|xlsx):(\d+)',yeni.strip())
+        if m:
+            ad,birim=DENETIM_CIKTI_ADLARI[code]
+            return ['%s: %s · %s %s' % (ad,{'csv':'CSV','xlsx':'Excel (XLSX)'}[m.group(1)],m.group(2),birim)],False
+    # 2.6.0-S2: Excel çıktısı (disa_aktar) yalnız kayıt sayısını yazar ('12') → 'Excel dosyası: 12 kayıt'.
+    if code=='disa_aktar' and isinstance(yeni,str) and yeni.strip().isdigit():return ['Excel dosyası: %s kayıt' % int(yeni.strip())],False
     if code=='bildirim_okundu':
         try:adet=int(json.loads(yeni or '{}').get('adet') or 0)
         except (ValueError,TypeError,AttributeError):adet=0
@@ -777,16 +788,20 @@ def ana():
     # 2.5.0 (D): proje kartları tek GROUP BY ile; "Onay bekleyen kayıt" kutusu ve "N gündür bekleyen" rozetleri yerine tek
     # "Bekleyen onaylar" kartı (bekleyen.ozet: aynı ölçü, /bekleyen sayfasıyla aynı sayılar).
     from . import bekleyen as _bekleyen
+    from . import kisi_kisit
     cards=[];allowed=_allowed();kpi=dict(bugun=0,bugun_onay=0,toplam=0,onayli=0)
     gizli_sql,gizli_par=_gizli_kayit_sql('',allowed)
     gizli_projeler=set(_kt_yok(allowed)) if _onaysiz_modu()=='gizle' else set()  # gizle: kt'siz projelerde yalnız onaylılar sayılır
     satirlar={}
+    # 2.6.0-S2 (S2-04): "Bugün eklenen / onaylanan" İstanbul gün başlangıcından (kisi_kisit.gun_baslangici; Kişiler sayfasıyla aynı
+    # kaynak). SQLite'ın date('now','localtime') ifadesi sunucunun saat dilimine bakıyordu. Bant 'Son 24 saat' ayrı bir ölçüdür.
+    _an=kisi_kisit._an();gun_bas=kisi_kisit.gun_baslangici(_an);gun_son=kisi_kisit.gun_baslangici(_an+timedelta(days=1))
     if allowed:
         for row in baglanti().execute('''SELECT proje,SUM(kt=0 AND silindi=0) bekleyen,
             SUM(kt=1 AND silindi=0) onayli,SUM(silindi=1) silinen,
-            SUM(date(tarih)=date('now','localtime') AND silindi=0) bugun,
-            SUM(kt=1 AND silindi=0 AND date(kt_zaman)=date('now','localtime')) bugun_onay,COUNT(*) toplam
-            FROM kayitlar WHERE proje IN (%s)''' % ','.join('?'*len(allowed))+(' AND '+gizli_sql if gizli_sql else '')+' GROUP BY proje',(*allowed,*gizli_par)):
+            SUM(datetime(tarih)>=? AND datetime(tarih)<? AND silindi=0) bugun,
+            SUM(kt=1 AND silindi=0 AND datetime(kt_zaman)>=? AND datetime(kt_zaman)<?) bugun_onay,COUNT(*) toplam
+            FROM kayitlar WHERE proje IN (%s)''' % ','.join('?'*len(allowed))+(' AND '+gizli_sql if gizli_sql else '')+' GROUP BY proje',(gun_bas,gun_son,gun_bas,gun_son,*allowed,*gizli_par)):
             satirlar[row['proje']]={k:row[k] or 0 for k in row.keys() if k!='proje'}
     etiketler={x['code']:x['label'] for x in _all_project_info()}
     for p in allowed:
@@ -797,6 +812,10 @@ def ana():
         cards.append(card)
         for key in kpi: kpi[key]+=card[key]
     kpi['acik_soru']=_acik_sorular(allowed)
+    # 2.6.0-S2 (S2-11): soru yalnız onay yetkili hesaba yöneltilebilir (discussion.recipients: oku + kt); kart yalnız onlarda
+    # (yetkisi sonradan kalkmış ama açık sorusu kalan hesapta da görünür).
+    kpi['soru_alabilir']=any(yetki.izin(g.yk,p,'kt') for p in allowed) or bool(kpi['acik_soru'])
+    kpi['gun']=_an.strftime('%Y-%m-%d')  # KPI bağlantılarının tarihi (İstanbul takvimi)
     kapsam=_bekleyen.kapsam(g.yk,allowed)
     bo=dict(_bekleyen.ozet(baglanti(),kapsam,_su_an(),_kapsam_kayit_sql()),bantlar_sirali=[(k,ad) for k,ad,_,_ in _bekleyen.BANTLAR]) if kapsam else None
     if bo: bo['en_eski_metni']=_bekleyen.sure_metni(bo['en_eski_sn']) if bo['en_eski_sn'] is not None else None
@@ -882,6 +901,10 @@ def _personel_ozet_hazirla(allowed,ana_sayfa=False):
     bilgi=o['sutun_bilgi']
     if ana_sayfa:
         # Ana sayfa kartı: sıfır toplamlı sütunlar gizlenir, ilk 10 satır gösterilir.
+        bilgi=[b for b in bilgi if b['toplam']] or bilgi[:6]
+    elif not f.get('kategori'):
+        # 2.6.0-S2 (S2-10): rapor tablosunda da hiç kaydı olmayan kategori sütunu yok (hepsi 0 sütunlar tabloyu yana taşırıyordu).
+        # Kategori süzgeci seçiliyse o tek sütun 0 da olsa kalır. Excel/CSV dosyası bütün sütunları yazmaya devam eder.
         bilgi=[b for b in bilgi if b['toplam']] or bilgi[:6]
     for b in bilgi:b['url']=_personel_ozet_kayit_url(f,sutun=b) if b['toplam'] else None
     satirlar=o['satirlar'][:ANA_OZET_SATIR] if ana_sayfa else o['satirlar']
@@ -1006,7 +1029,7 @@ def rapor_personel_csv():
     w.writerow(toplam)
     db.denetim_yaz(baglanti(),g.k['kullanici_adi'],'rapor_aktar',proje=f['proje'] or None,yeni='csv:%d' % po['kisi_sayisi'],ip=ip())
     from flask import Response
-    resp=Response(('\ufeff'+out.getvalue()).encode('utf-8'),mimetype='text/csv; charset=utf-8')
+    resp=Response(('\ufeff'+out.getvalue()).encode('utf-8'),mimetype='text/csv')  # 2.6.0-S2 (S2-12): Werkzeug charset'i kendisi ekler
     resp.headers['Content-Disposition']='attachment; filename="%s"' % _personel_ozet_dosya_adi(f,'csv')
     return resp
 
@@ -2729,6 +2752,25 @@ DENETIM_ALAN_ADLARI={'yetki':'Rol','aktif':'Durum','ad':'Görünen ad','sifre_de
                      'lead_id':'Lead','link':'Link','proje':'Proje','izinli_ipler':'İzinli adresler','adresler':'Adresler','projeler':'Projeler',
                      'yalniz_onayli':'Yalnız onaylı','sql_izni':'SQL izni','gorsel_izni':'Görsel izni','son_kullanma':'Son kullanma','onek':'Önek',
                      'hatali_giris':'Hatalı deneme','kilit_bitis':'Kilit bitişi','liste':'Liste','kaynak':'Kaynak'}
+# 2.6.0-S2 (S2-06): ham alan adları ('iki adim zorunlu', 'kategoriler') ayrıntıda görünmesin.
+DENETIM_ALAN_ADLARI.update({'iki_adim_zorunlu':'İki adımlı doğrulama zorunlu','kategoriler':'Kategori kapsamı'})
+
+def _denetim_rol(value):
+    """2.6.0-S2 (S2-06): rol değeri seviye adıyla ('GA: Düzenleyici', 'OF: Proje admini'); süperadmin/sahip yetki.ozet ile."""
+    parsed=yetki.coz(value)
+    if parsed['sahip'] or parsed['admin'] or not parsed['gecerli']:return yetki.ozet(value)
+    return '; '.join(p+': '+yetki.kisa_seviye_adi(a) for p,a in sorted(parsed['projeler'].items())) or 'Proje yetkisi yok'
+
+def _denetim_kapsam(value):
+    """2.6.0-S2 (S2-06): kategori kapsamı {PROJE: [kod, …]} → 'OF: Manuel kayıt, CVPS, DDS' (katalog adları)."""
+    if not isinstance(value,dict) or not value:return 'yok (bütün kategoriler)'
+    from . import kategori_baslik as kb
+    harita=kb.baslik_haritasi(baglanti())
+    def ad(d):
+        d=str(d)
+        if d in (kb.MANUEL_DEGER,kb.BOS_DEGER):return kb.deger_adi(d)
+        return harita.kod.get(kb.anahtar(d)) or d
+    return '; '.join('%s: %s' % (p,', '.join(ad(d) for d in (v if isinstance(v,list) else [v]))) for p,v in sorted(value.items()))
 CSV_EN_COK_SATIR=50000
 
 def _json_sozluk(value):
@@ -2737,7 +2779,9 @@ def _json_sozluk(value):
     return data if isinstance(data,dict) else None
 
 def _denetim_deger(alan,value):
-    if alan=='yetki':return yetki.ozet(value) if value is not None else '—'
+    if alan=='yetki':return _denetim_rol(value) if value is not None else '—'  # 2.6.0-S2 (S2-06): seviye adı
+    if alan=='kategoriler':return _denetim_kapsam(value)  # 2.6.0-S2 (S2-06)
+    if alan=='iki_adim_zorunlu':return 'Evet' if value in (1,True,'1') else 'Hayır'  # 2.6.0-S2 (S2-06)
     if alan=='aktif':return 'Aktif' if value in (1,True,'1') else 'Pasif'
     if alan in ('sifre_degistir','yalniz_onayli','sql_izni','gorsel_izni'):return 'evet' if value in (1,True,'1') else 'hayır'
     if alan=='parola_degisti':return 'değiştirildi'
@@ -2816,6 +2860,12 @@ def _denetim_satiri(row):
     item['islem_adi']=islem_adi(item['islem'],DENETIM_ADLARI);item['islem_bilinen']=item['islem'] in DENETIM_ADLARI
     item['ayrinti'],item['ayrinti_katla']=_denetim_ayrinti(item)
     item['okunur']=_denetim_okunur(item)
+    # 2.6.0-S2: hesap ekleme / 2FA güncelleme açıklaması ('2FA zorunluluğu: …') aynı bilgiyi okunur 'İki adımlı doğrulama zorunlu'
+    # satırıyla tekrar ediyordu: açıklama tek terimle ('İki adımlı doğrulama zorunluluğu') gösterilir, tekrar eden satır atlanır.
+    aciklama=item.get('aciklama')
+    if isinstance(aciklama,str) and aciklama.startswith('2FA zorunluluğu'):
+        item['aciklama']='İki adımlı doğrulama zorunluluğu'+aciklama[len('2FA zorunluluğu'):]
+        if item['okunur']:item['okunur']=[x for x in item['okunur'] if not x.startswith(DENETIM_ALAN_ADLARI['iki_adim_zorunlu']+':')] or None
     item['sebep_etiketi']='Sebep' if item['islem'] in ('sil','geri_al') else 'Açıklama'
     if not yetki.teknik_mi(g.yk):item['ip']=None  # 2.5.0: IP adresleri yalnız sahibe görünür (teknik yüzey)
     return item
@@ -2864,7 +2914,7 @@ def denetim_csv():
         hucreler=[r.get('zaman'),r.get('kullanici'),r.get('islem_adi'),r.get('islem'),hedef,r.get('proje'),r.get('kayit_personel'),r.get('sonuc'),ayrinti,r.get('aciklama')]+([r.get('ip')] if ip_goster else [])
         w.writerow([personel_ozeti.guvenli_hucre('' if v is None else str(v)) for v in hucreler])
     db.denetim_yaz(baglanti(),g.k['kullanici_adi'],'denetim_aktar',yeni='csv:%d' % adet,ip=ip(),hedef_turu='sistem',aciklama='İşlem Geçmişi CSV')
-    resp=Response(('\ufeff'+out.getvalue()).encode('utf-8'),mimetype='text/csv; charset=utf-8')
+    resp=Response(('\ufeff'+out.getvalue()).encode('utf-8'),mimetype='text/csv')  # 2.6.0-S2 (S2-12): Werkzeug charset'i kendisi ekler
     resp.headers['Content-Disposition']='attachment; filename="islem-gecmisi-%s.csv"' % datetime.now().strftime('%Y%m%d-%H%M')
     return resp
 
@@ -3047,9 +3097,11 @@ def arsiv_gorsel(aid):
 
 def _cikti_secimi(args):
     """Çıktı formunun gönderilen değerleri; hata/uyarı halinde form aynı değerlerle yeniden gösterilir."""
-    today=datetime.now().date()
     if args is None:
-        return dict(proje=[],tarih1=(today-timedelta(days=30)).isoformat(),tarih2=today.isoformat(),durum='hepsi',kategori='',q='',ekleyen='',tarihsiz=False,tarih_alani='eklenme')
+        # 2.6.0-S2 (devir): Kayıtlar ve Rapor gibi "Bu ay" ile açılır (2.5.4 isteği: kayıt kontrol alanlarında varsayılan bu ay);
+        # eskiden son 30 gün. Takvim Kayıtlar'la aynı (_istanbul_bugun).
+        bas,son=kayit_donem_araligi('bu_ay')
+        return dict(proje=[],tarih1=bas.isoformat(),tarih2=son.isoformat(),durum='hepsi',kategori='',q='',ekleyen='',tarihsiz=False,tarih_alani='eklenme',donem='bu_ay')
     return dict(proje=[str(x).strip().upper() for x in args.getlist('proje') if str(x).strip()],tarih1=args.get('tarih1','').strip()[:10],tarih2=args.get('tarih2','').strip()[:10],
                 durum=args.get('durum','hepsi'),kategori=args.get('kategori','').strip()[:120],q=args.get('q','').strip()[:200],ekleyen=args.get('ekleyen','').strip()[:100],tarihsiz=args.get('tarihsiz')=='1',tarih_alani=_tarih_alani(args))
 
@@ -3330,7 +3382,7 @@ def excel_kontrol():
     from . import excel_check,file_sources
     allowed=_allowed()
     if not allowed:abort(403)
-    folder=_check_folder();workbook=None;report=None;options={};hata=None
+    folder=_check_folder();workbook=None;report=None;options={};hata=None;hata_alan=None
     if folder and (folder/'source.json').exists():options=json.loads((folder/'source.json').read_text()).get('options',{})
     if request.method=='POST':
         try:
@@ -3380,7 +3432,9 @@ def excel_kontrol():
                     (folder/'result.json').unlink(missing_ok=True)
                 (folder/'source.json').write_text(json.dumps({'file':path.name,'options':options},ensure_ascii=False))
             else:raise ValueError('Bilinmeyen işlem.')
-        except (ValueError,OSError) as error:hata=str(error)
+        except (ValueError,OSError) as error:
+            hata=str(error)
+            hata_alan=getattr(error,'alan',None)  # 2.6.0-S2 (S2-07): 'eslestirme' → hata 3. bölümde gösterilir
     path=_source_path(folder)
     if workbook is None and path and path.exists():
         try:workbook=excel_check.inspect_source(path,options)
@@ -3398,7 +3452,7 @@ def excel_kontrol():
         report=dict(report,rows=[dict(row,ids=row['ids'][:20],display_remaining=max(0,len(row['ids'])-20)) for row in rows[(report_page-1)*100:report_page*100]])
     if workbook and path:workbook['extension']=path.suffix
     kontrol_zamani=excel_check.yerel_zaman_metni((report or {}).get('metadata',{}).get('checked_at','')) if report else ''
-    return render_template('excel_check.html',workbook=workbook,report=report,options=options,hata=hata,izinli=allowed,upload_ready=bool(path),report_page=report_page,report_pages=report_pages,report_status=report_status,kontrol_zamani=kontrol_zamani)
+    return render_template('excel_check.html',workbook=workbook,report=report,options=options,hata=hata,izinli=allowed,upload_ready=bool(path),report_page=report_page,report_pages=report_pages,report_status=report_status,kontrol_zamani=kontrol_zamani,hata_alan=hata_alan)
 
 def eski_kontrolleri_temizle(yas_sn=86400):
     """data/checks altındaki 24 saatten eski kontrol klasörlerini siler (yüklemede ve uygulama başlangıcında; hata yutar)."""
