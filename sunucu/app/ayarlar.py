@@ -33,6 +33,10 @@ class Ayar:
         self.okuyan, self.yeniden, self.sifir = okuyan, yeniden, sifir
 
 
+# 2.6.0-S4 (S4-09): etkisiz (yalnız geriye uyum için kabul edilen) ayarlar Çalışma ayarları sayfasında listelenmez; CLI
+# ('ayar --listele', 'ayar AD DEGER') ve .env okuması değişmez.
+PANELDE_GIZLI = frozenset({'BEKLEYEN_OZET_YONETICI'})
+
 GRUPLAR = ('Hatırlatmalar', 'Bildirimler', 'Görünürlük', 'API', 'Görseller', 'Güvenlik', 'Eski kayıt başına hatırlatma')
 GRUPLAR += ('Telegram ve Gyazo',)  # 2.6.0-Q
 _EVET = [('1', 'Açık'), ('0', 'Kapalı')]

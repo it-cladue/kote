@@ -134,3 +134,14 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
   anahtarı kur → `sudo systemctl restart kanit-web kanit-bot` → `gyazo-yukle --bekleyenler`. Bot sayfasında
   "Gyazo kuyruğu: bekleyen N, yükleniyor N, son 24 saatte tamam N, hata N" satırı vardır.
 - Ayarlar **Çalışma ayarları → Telegram ve Gyazo**'dadır (TELEGRAM_KANIT_MODU, dakika sınırları, hatalı eşiği).
+
+### 2.6.0-S4: Teknik sayfalarda değişenler
+
+- **Yedek indirme:** Yedek dosyaları (`.db.gz`) güvenlik gereği panelden indirilmez; sunucudan alınır (ör. SSH ile `scp`).
+  Dosyada bütün kayıtlar, kullanıcılar ve ayarlar vardır. Yedekler sayfası bunu yazar; geri yükleme komutları listede durur.
+- **Bot sayfası:** Onayla ve Engelle Telegram ID'yi yalnız rakam kabul eder (en çok 16 hane). Kayıtlı olmayan ID için "Onayı
+  kaldır", "Engeli kaldır" ve "Tam sıfırla" hata verir; ileti sayfanın üstünde görünür, girdiğiniz ID kartta kalır. Eski
+  sürümden kalan rakam dışı ID'ler listede görünür ve kaldırılabilir. İşlemden sonra sayfa yenilense de işlem tekrarlanmaz; ileti neyin kime yapıldığını söyler.
+  Kişi detay sayfasında da (Bot → kullanıcı ID'si) aynı işlem düğmeleri vardır.
+- **API anahtarları:** Yeni anahtar oluşturduktan sonra sayfayı yenilemek ikinci anahtar oluşturmaz (anahtar bir kez gösterilir).
+  Dolu bir anahtar IP listesini tamamen boşaltmak için onay kutusuna anahtarın adını yazın.

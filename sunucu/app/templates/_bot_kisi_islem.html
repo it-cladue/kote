@@ -1,0 +1,6 @@
+{# 2.6.0-S4 (S4-08): Telegram kişisine satır işlemleri. Bot sayfasındaki kullanıcı tablosu ve kişi detay sayfası (/bot/kullanici/<id>)
+   aynı makroyu kullanır: {% from "_bot_kisi_islem.html" import kisi_islemleri with context %}. geri='kullanici' verilirse form Bot
+   sayfasına gönderilir ve işlemden sonra detay sayfasına dönülür (Post/Redirect/Get). #}
+{% macro kisi_islemleri(u, geri='') -%}
+<form method="post" class="satir-form"{% if geri %} action="{{ url_for('bot_sayfasi') }}"{% endif %} data-onay="Bu kullanıcıya seçtiğiniz işlem uygulansın mı?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="tg_id" value="{{ u.id }}">{% if geri %}<input type="hidden" name="geri" value="{{ geri }}">{% endif %}{% if u.engelli %}<button class="btn kucuk" name="islem" value="engel_kaldir">Engeli kaldır</button>{% elif u.onayli %}<button class="btn kucuk" name="islem" value="onay_kaldir">Onayı kaldır</button>{% else %}<button class="btn kucuk" name="islem" value="onayla">Onayla</button>{% endif %} <button class="btn kucuk" name="islem" value="tam_sifirla">Tam sıfırla</button> <button class="btn kucuk" name="islem" value="oturum_temizle">Oturumu temizle</button></form>
+{%- endmacro %}

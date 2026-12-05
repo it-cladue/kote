@@ -166,6 +166,7 @@ def ayarlar():
     satirlar = calisma_ayarlari.tablo(c)
     for s in satirlar:
         s['gosterim'] = calisma_ayarlari.gosterim(s)
+    satirlar = [s for s in satirlar if s['ad'] not in calisma_ayarlari.PANELDE_GIZLI]  # 2.6.0-S4 (S4-09)
     gruplar = [(grup, [s for s in satirlar if s['grup'] == grup]) for grup in calisma_ayarlari.GRUPLAR]
     return render_template('ayarlar.html', gruplar=gruplar, hatalar=hatalar, girilen=girilen, duzenleyebilir=duzenleyebilir), (400 if hatalar else 200)
 

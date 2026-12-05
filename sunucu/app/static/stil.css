@@ -1426,3 +1426,14 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):
   .profil-ana-proje .btn { flex: 1 1 auto; }
 }
 /* ==== 2.6.0-S3 sonu ==== */
+
+/* ===================================================================== 2.6.0 (S4): sahip teknik sayfaları */
+/* 2.6.0-S4 (S4-15): Bot sayfası üst eylemleri telefonda 2 sütunlu ızgara ("Hatalar" tek başına tam genişlikte kalmaz). */
+@media (max-width: 620px) {
+  .bot-ust-eylemler { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .bot-ust-eylemler .btn { justify-content: center; text-align: center; }
+}
+/* 2.6.0-S4 (S4-14): Arşiv boş durum kartı ızgaranın tek hücresine değil tüm genişliğe yayılır. */
+.arsiv-izgara > .arsiv-bos { grid-column: 1 / -1; }
+/* 2.6.0-S4 (S4-08): Telegram kişi detayındaki işlem düğmeleri satır satır sarılır. */
+.bot-kisi-islem .satir-form { display: flex; flex-wrap: wrap; gap: var(--b1); }

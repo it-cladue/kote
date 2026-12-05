@@ -426,7 +426,9 @@ def test_yonetim_sayfasi_olustur_goster_iptal(web):
     assert ('nonce="' + nonce + '"').encode() in r.data
     r = c.post('/yonetim/api-anahtarlari', data={'csrf': csrf(c), 'islem': 'olustur', 'ad': 'Rapor', 'kapsam': 'secili', 'projeler': ['OF'],
                                                   'yalniz_onayli': '1', 'sql_izni': '1'})
-    assert r.status_code == 200
+    # 2.6.0-S4 (S4-03): Post/Redirect/Get; anahtar yönlendirilen ilk sayfada bir kez görünür
+    assert r.status_code == 302
+    r = c.get(r.headers['Location'])
     k = re.search(rb'<code>(kp_[A-Za-z0-9]{40})</code>', r.data).group(1).decode()
     row = satirlar(a, 'SELECT * FROM api_anahtarlari')[0]
     assert row['ozet'] == aa.ozet(k) and row['sql_izni'] == 1 and row['gorsel_izni'] == 0 and row['projeler'] == '["OF"]'

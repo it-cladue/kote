@@ -5,7 +5,7 @@
 {% set durum_adlari = {'etkin':'Etkin','iptal':'İptal edildi','suresi_doldu':'Süresi doldu'} %}
 {% set durum_sinifi = {'etkin':'aktif','iptal':'pasif','suresi_doldu':'bekliyor'} %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Sahip yönetimi</p><h1>API anahtarları</h1><p>Başka bir sistemin panel verisini salt okunur çekmesi için anahtar oluşturun. Anahtarlar yalnız okuma yapar; kayıt ekleyemez, değiştiremez, silemez.</p></div>
+  <div><p class="ust-etiket">Yalnız sahip</p><h1>API anahtarları</h1><p>Başka bir sistemin panel verisini salt okunur çekmesi için anahtar oluşturun. Anahtarlar yalnız okuma yapar; kayıt ekleyemez, değiştiremez, silemez.</p></div>
   <div class="baslik-eylemler"><a class="btn birincil" href="#yeni-anahtar">Yeni anahtar</a><a class="btn" href="#kullanim-kilavuzu">Kullanım kılavuzu</a><a class="btn" href="#api-gunlugu">Son istekler</a></div>
 </section>
 {% if not api_acik %}<div class="hata" role="status">API şu an kapalı (.env: API_ACIK=0). Anahtar oluşturabilirsiniz ama /api/v1 adresleri 404 döner.</div>{% endif %}
@@ -32,6 +32,7 @@
     <td class="islem-hucre">{% if not a.iptal %}<details class="anahtar-islem"><summary class="btn kucuk">Yönet</summary>
       <form method="post" class="anahtar-ip-form" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="ip"><input type="hidden" name="id" value="{{ a.id }}">
         <label>İzinli IP adresleri <small>(boş = her adres; virgül ya da satır sonuyla)</small><textarea name="izinli_ipler" rows="2" placeholder="85.105.12.34">{{ a.izinli_ipler or '' }}</textarea></label>
+        {% if a.izinli_ipler %}<label>Listeyi tamamen boşaltırken onay <small>(anahtar her adrese açılır; anahtarın adını yazın: <b>{{ a.ad }}</b>)</small><input name="onay" autocomplete="off" spellcheck="false" placeholder="{{ a.ad }}" data-ip-onay></label>{% endif %}{# 2.6.0-S4 (S4-11) #}
         <button class="btn kucuk">IP listesini kaydet</button></form>
       <form method="post" autocomplete="off" data-iptal-form data-anahtar-ad="{{ a.ad }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="iptal"><input type="hidden" name="id" value="{{ a.id }}">
         <label>İptal onayı <small>(geri alınamaz; anahtarın adını yazın: <b>{{ a.ad }}</b>)</small><input name="onay" required autocomplete="off" spellcheck="false" placeholder="{{ a.ad }}" data-onay-girdi></label>

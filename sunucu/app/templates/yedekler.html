@@ -21,6 +21,7 @@
 <section class="kart" aria-labelledby="yedek-liste-baslik" style="margin-top:var(--b3)">
   <div class="kart-baslik"><h2 id="yedek-liste-baslik">Yedek listesi</h2><span class="kucukyazi">{{ yedekler|length }} yedek</span></div>
   {% include "_yedekler_tablo.html" %}
+  <p class="kucukyazi" id="yedek-indirme-notu"><b>Yedek dosyaları güvenlik gereği panelden indirilmez; sunucudan alınır.</b> Dosyada bütün kayıtlar, kullanıcılar ve ayarlar vardır; bir kopyaya ihtiyacınız varsa sunucudan SSH ile (ör. <code>scp</code>) alın.</p>
   <p class="kucukyazi">Gece yedekleri root'a ait klasördedir (panel onları silemez); liste, yedek betiğinin her çalışmada yazdığı özetten okunur. Sunucudaki tam liste: <code>sudo {{ yedek_betik }} --liste</code></p>
 </section>
 

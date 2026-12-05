@@ -54,7 +54,7 @@ def test_bot_invalid_time_filter_is_ignored(web):
 def test_bot_approve_keeps_names_and_manual_name_only_sets_first_name(web):
     c, a = web; sahip_web(a); login(c)
     tg_user(a, '1003', '', 'İsimsiz')
-    assert c.post('/bot', data={'csrf': csrf(c), 'islem': 'onayla', 'tg_id': '1003'}).status_code == 200
+    assert c.post('/bot', data={'csrf': csrf(c), 'islem': 'onayla', 'tg_id': '1003'}).status_code == 302  # 2.6.0-S4: PRG
     row = tg_row(a, '1003')
     assert row['onayli'] == 1 and row['first_name'] == 'İsimsiz' and row['username'] == ''
     # Satır formu artık ad göndermez; eski biçimde ad=ID gelse bile ID ada yazılmaz.

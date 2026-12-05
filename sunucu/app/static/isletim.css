@@ -18,7 +18,8 @@
 .sd-deger { color: var(--yazi-2); overflow-wrap: anywhere; }
 .sd-aciklama { grid-column: 3; color: var(--yazi-2); font-size: 13px; }
 .sd-komut { grid-column: 3; display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
-.sd-komut code, .komut-kutu code { white-space: pre-wrap; word-break: break-all; display: block; padding: 6px 8px; flex: 1 1 240px; }
+/* 2.6.0-S4 (S4-06): komutlar kelime ortasından değil, gerekirse yalnız sığmayan yerde bölünür (break-all yerine anywhere). */
+.sd-komut code, .komut-kutu code { white-space: pre-wrap; overflow-wrap: anywhere; display: block; padding: 6px 8px; flex: 1 1 240px; min-width: 0; }
 .sd-alt { display: flex; gap: var(--b1); flex-wrap: wrap; margin-top: var(--b2); }
 @media (max-width: 720px) {
   .sd-satir { grid-template-columns: 14px 1fr; }
@@ -55,3 +56,5 @@
 .ay-kaynak.env { background: var(--yesil-yumusak); color: var(--yesil); }
 .ay-gecerli b { overflow-wrap: anywhere; }
 @media (max-width: 900px) { .ay-satir { grid-template-columns: 1fr; } }
+/* 2.6.0-S4 (S4-15): Sistem durumu çipi tek satır (kısa metin; uzun cümle title ve ekran okuyucuda). */
+.sd-kart .sd-genel { white-space: nowrap; flex: none; }

@@ -13,14 +13,23 @@
 .va-suren{border-left:4px solid var(--uyari,#d97706)}
 .va-tablo td,.va-tablo th{vertical-align:top}
 .va-tablo .va-suzgec{max-width:340px;font-size:.92em}
-.va-komut code{display:block;white-space:pre-wrap;word-break:break-all;padding:6px 8px;border-radius:6px;background:var(--zemin-2,rgba(127,127,127,.12))}
+/* 2.6.0-S4 (S4-10): yalnız komut kartının kendi komut satırları blok; cümle içindeki kod satır içinde kalır. */
+.va-komut > code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 8px;border-radius:6px;background:var(--zemin-2,rgba(127,127,127,.12))}
+/* 2.6.0-S4 (S4-04): uzun yol/değer satırı taşırmaz. Geçersiz artımlı değer kırmızı ve okunur. */
+.va-sayfa code{overflow-wrap:anywhere}
+.va-gecersiz{color:var(--kirmizi);font-weight:600}
+#va-sonra[aria-invalid="true"]{border-color:var(--kirmizi);box-shadow:0 0 0 1px var(--kirmizi)}
+#va-mesaj.flash-hata{color:var(--kirmizi);font-weight:600;font-size:14px}
 @media (max-width:820px){.va-izgara{grid-template-columns:1fr}
 .va-tablo thead{display:none}.va-tablo,.va-tablo tbody,.va-tablo tr,.va-tablo td{display:block;width:100%}
 .va-tablo tr{border:1px solid var(--cizgi,rgba(127,127,127,.3));border-radius:8px;padding:6px 10px;margin-bottom:10px}
 .va-tablo td{border:0;padding:3px 0}.va-tablo .va-suzgec{max-width:none}
-.va-tablo td::before{content:attr(data-etiket);display:block;font-size:.8em;font-weight:600;opacity:.75}}
+.va-tablo td::before{content:attr(data-etiket);display:block;font-size:.8em;font-weight:600;opacity:.75}
+/* 2.6.0-S4 (S4-04): kart düzeninde tablo 620 px'e zorlanmaz ve iç kaydırma (max-height:480px) İndir/Sil'i saklamaz. */
+.va-kaydir{max-height:none;overflow:visible;border:0}.va-tablo{min-width:0}}
 </style>{% endblock %}
 {% block icerik %}
+<div class="va-sayfa">
 <section class="sayfa-baslik">
   <div><p class="ust-etiket">Yalnız sahip</p><h1>Veri aktarımı</h1>
   <p>Kanıt kayıtlarını, yorumları, projeleri, kategorileri ve (isterseniz) görselleri tek bir ZIP paketinde alın; paket başka bir panelin veritabanına (MySQL, PostgreSQL, SQLite) ya da Excel'e doğrudan yüklenir. Şifreler, iki adımlı doğrulama bilgileri, API anahtarları, IP adresleri ve ham Telegram verisi pakete <b>hiçbir zaman</b> girmez.</p></div>
@@ -59,7 +68,8 @@
     </div>
     <div>
       <div class="va-alan"><label for="va-sonra"><span>Yalnız şu andan sonra değişenler (artımlı)</span></label>
-        <input type="text" id="va-sonra" name="sonra" value="" placeholder="YYYY-AA-GG SS:DD:ss (boş = hepsi)" maxlength="19" inputmode="numeric">
+        <input type="text" id="va-sonra" name="sonra" value="" placeholder="YYYY-AA-GG SS:DD:ss (boş = hepsi)" maxlength="19" inputmode="numeric" aria-describedby="va-sonra-hata">
+        <p class="kucukyazi va-gecersiz" id="va-sonra-hata" hidden>Geçersiz değer: <span id="va-sonra-deger"></span>. Biçim YYYY-AA-GG SS:DD:ss ya da YYYY-AA-GG (ör. 2026-11-20 14:05:00); bu değerle aktarım başlamaz.</p>
         {% if son_imlec %}<div class="va-eylemler"><button type="button" class="btn kucuk" id="va-son-imlec" data-imlec="{{ son_imlec }}">Yalnız son aktarımdan beri değişenler</button><button type="button" class="btn kucuk hayalet" id="va-imlec-temizle">Temizle (bütün kayıtlar)</button></div>{% endif %}
         <p class="kucukyazi" id="va-artimli-uyari" hidden><b>Artımlı aktarım açık:</b> yalnız <span id="va-artimli-zaman"></span> sonrasında değişen kayıtlar gelir. Bütün kayıtlar için alanı boşaltın.<br><span id="va-artimli-durum">Durum seçimi uygulanmaz (değişen her kayıt gelir); proje ya da tarih seçerseniz bu aktarım eşitleme noktası olmaz.</span></p>
         <small class="kucukyazi">Boş bırakılırsa bütün kayıtlar gelir. Doluysa düzenlenen, onaylanan, onayı kaldırılan, silinen ya da yorum yazılan kayıtlar (bütün yorumlarıyla) gelir; bu durumda durum süzgeci uygulanmaz, silinenler <code>silindi=1</code> ile yer alır.</small></div>
@@ -82,7 +92,7 @@
 <section class="kart" aria-labelledby="va-liste-baslik" style="margin-top:var(--b3)">
   <div class="kart-baslik"><h2 id="va-liste-baslik">Son aktarımlar</h2><span class="kucukyazi">En yeni {{ sakla_adet }} paket saklanır; {{ sakla_gun }} günden eski paketler silinir (en yenisi kalır).</span></div>
   {% if isler %}
-  <div class="kaydir"><table class="tablo kucuk va-tablo" id="va-liste"><thead><tr><th>No</th><th>Zaman</th><th>Kim</th><th>Süzgeç</th><th>Durum</th><th>Kayıt</th><th>Boyut</th><th></th></tr></thead><tbody>
+  <div class="kaydir va-kaydir"><table class="tablo kucuk va-tablo" id="va-liste"><thead><tr><th>No</th><th>Zaman</th><th>Kim</th><th>Süzgeç</th><th>Durum</th><th>Kayıt</th><th>Boyut</th><th></th></tr></thead><tbody>
   {% for x in isler %}<tr data-is="{{ x.id }}" data-durum="{{ x.durum }}">
     <td data-etiket="No">{{ x.id }}</td>
     <td class="nowrap" data-etiket="Zaman">{{ x.baslangic }}{% if x.bitis %}<br><small>bitiş {{ x.bitis }}</small>{% endif %}</td>
@@ -111,6 +121,7 @@
   <code>psql -d VERITABANI -v ON_ERROR_STOP=1 -f veritabani-postgresql.sql</code>
   <p class="kucukyazi">Paketin içindeki <code>README_VERI.md</code> her alanın anlamını ve adım adım yüklemeyi anlatır. Sürekli eşitleme için API: <code>/api/v1/degisiklikler</code> (API_KULLANIM.md).</p>
 </section>
+</div>
 
 <script nonce="{{ csp_nonce }}">
 (function(){
@@ -132,18 +143,27 @@
   }
   if(!surenK.hidden){izle=setInterval(yokla,2000);}
   form.addEventListener('submit',function(e){
-    e.preventDefault();baslat.disabled=true;mesaj.textContent='Başlatılıyor…';
+    e.preventDefault();
+    if(!artimliGecerli()){hataGoster('Hata: artımlı aktarım değeri geçersiz; YYYY-AA-GG SS:DD:ss biçiminde yazın ya da alanı boşaltın.');sonraA.focus();return;}
+    baslat.disabled=true;mesaj.className='kucukyazi';mesaj.textContent='Başlatılıyor…';
     fetch(form.action,{method:'POST',body:new FormData(form),headers:{'X-Requested-With':'fetch','Accept':'application/json'},credentials:'same-origin'})
       .then(function(r){return r.json();}).then(function(d){
         if(d.ok){mesaj.textContent='Aktarım başladı (no '+d.id+').';surenK.hidden=false;surenM.textContent='No '+d.id+' · başlıyor';if(!izle)izle=setInterval(yokla,2000);}
-        else{mesaj.textContent='Hata: '+d.hata;baslat.disabled=false;}
-      }).catch(function(){mesaj.textContent='Başlatılamadı; sayfayı yenileyin.';baslat.disabled=false;});
+        else{hataGoster('Hata: '+d.hata);baslat.disabled=false;if(/art[ıi]ml[ıi]/i.test(d.hata||'')){sonraA.setAttribute('aria-invalid','true');}}
+      }).catch(function(){hataGoster('Başlatılamadı; sayfayı yenileyin.');baslat.disabled=false;});
   });
   // Sil onayı panel.js'teki genel form[data-onay] işleyicisiyle bir kez sorulur.
   var sonraA=document.getElementById('va-sonra'),uyari=document.getElementById('va-artimli-uyari'),uyariZ=document.getElementById('va-artimli-zaman');
   // Artımlıda durum süzgeci uygulanmaz: Durum seçenekleri kapanır (kapalı seçenek gönderilmez; sunucu 'hepsi' alır).
   var durumR=document.querySelectorAll('#va-durum input[name="durum"]');
-  function artimliGoster(){var v=sonraA.value.trim();uyari.hidden=!v;uyariZ.textContent=v;for(var i=0;i<durumR.length;i++){durumR[i].disabled=!!v;}}
+  // 2.6.0-S4 (S4-10): geçersiz değer (ör. 'abc') "yalnız abc sonrasında…" diye kabul edilmiş gibi gösterilmez; alan kırmızı
+  // (aria-invalid) ve altında okunur hata; hata iletisi flash-hata sınıfıyla (gri küçük yazı değil). Sunucu da aynı biçimi ister.
+  var ZAMAN=/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/,sonraHata=document.getElementById('va-sonra-hata'),sonraDeger=document.getElementById('va-sonra-deger');
+  function artimliGecerli(){var v=sonraA.value.trim();return !v||ZAMAN.test(v);}
+  function hataGoster(t){mesaj.className='kucukyazi flash-hata';mesaj.setAttribute('role','alert');mesaj.textContent=t;}
+  function artimliGoster(){var v=sonraA.value.trim(),gecerli=artimliGecerli();uyari.hidden=!v||!gecerli;uyariZ.textContent=gecerli?v:'';
+    sonraHata.hidden=gecerli;sonraDeger.textContent=v;if(gecerli){sonraA.removeAttribute('aria-invalid');}else{sonraA.setAttribute('aria-invalid','true');}
+    for(var i=0;i<durumR.length;i++){durumR[i].disabled=!!v&&gecerli;}}
   sonraA.addEventListener('input',artimliGoster);
   var sonD=document.getElementById('va-son-imlec'),temizD=document.getElementById('va-imlec-temizle');
   if(sonD)sonD.addEventListener('click',function(){sonraA.value=sonD.getAttribute('data-imlec');artimliGoster();tahminP.textContent='';});

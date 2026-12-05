@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block baslik %}Telegram kullanıcısı {{ u.id }} — Kanıt Paneli{% endblock %}
 {% block icerik %}
+{% from "_bot_kisi_islem.html" import kisi_islemleri with context %}{# 2.6.0-S4 (S4-08) #}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Bot yönetimi</p><h1>{{ u.first_name or u.username or ('Telegram kullanıcısı #' ~ u.id) }}</h1><p>Telegram ID <code>{{ u.id }}</code>{% if u.username %} · @{{ u.username }}{% endif %} · Botla ilgili durum ve açık oturumlar.</p></div>
+  <div><p class="ust-etiket">Yalnız sahip</p><h1>Telegram kullanıcısı {{ u.id }}</h1><p>{% if u.first_name %}<b>{{ u.first_name }}</b>{% endif %}{% if u.username %}{{ ' · ' if u.first_name }}@{{ u.username }}{% endif %}{% if u.first_name or u.username %} · {% endif %}Botla ilgili durum, açık oturumlar ve işlemler.</p></div>
   <div class="baslik-eylemler"><a class="btn birincil" href="{{ url_for('telegram_kayitlari',tg_id=u.id) }}">Kişinin kanıtları</a><a class="btn" href="{{ url_for('bot_sayfasi',q=u.id) }}">Bot yönetimine dön</a></div>
 </section>
 <div class="iki-kolon">
@@ -13,8 +14,12 @@
     <dt>Engel</dt><dd>{% if u.engelli %}<span class="durum-etiket silinen">Engelli</span>{% if u.engel_sebep %} <small>{{ u.engel_sebep }}</small>{% endif %}{% else %}Yok{% endif %}</dd>
     <dt>Hatalı deneme</dt><dd>{{ u.deneme }}</dd>
     <dt>Son görülme</dt><dd>{{ u.last_seen or '—' }}</dd>
-    <dt>Yeni kayıt sayacı</dt><dd>{{ u.kayit_sayisi }}</dd>
+    <dt>Bottan gönderdiği kanıt</dt><dd data-bot-sayac>{{ u.kayit_sayisi }} <small class="kucukyazi">Botla gönderilip kaydedilen kanıt sayısı (sayaç); panelden ya da içe aktarmayla eklenenler sayılmaz.</small></dd>
+    <dt>Paneldeki kanıtları</dt><dd data-panel-kanit><a href="{{ url_for('telegram_kayitlari',tg_id=u.id) }}">{{ u.panel_kanit }} kanıt</a> <small class="kucukyazi">Bu kişinin eklediği, silinmemiş kayıtlar.</small></dd>
   </dl>
+  <h3 style="margin-top:16px">İşlemler</h3>
+  <div class="bot-kisi-islem">{{ kisi_islemleri(u, 'kullanici') }}</div>
+  <p class="kucukyazi">Engel kaldır: deneme/oturum sıfırlanır, varsa onay korunur. Tam sıfırla: onay da kaldırılır; kişi yeniden bot parolası girer.</p>
 </section>
 <section class="kart" aria-labelledby="oturum-baslik">
   <h2 id="oturum-baslik">Açık oturumlar</h2>

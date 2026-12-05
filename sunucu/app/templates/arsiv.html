@@ -2,7 +2,7 @@
 {% block baslik %}Görsel arşivi — Kanıt Paneli{% endblock %}
 {% block icerik %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Yalnız sahip</p><h1>Telegram görsel arşivi</h1><p>Sunucuya taşıdığınız <code>telegram_gorseller</code> klasörü burada listelenir. İndeks veya dosya kimliğiyle kesin eşleşmeyen görseller tahmin edilmez; bir kayıt numarası girerek kendiniz ilişkilendirebilirsiniz.</p></div>
+  <div><p class="ust-etiket">Yalnız sahip</p><h1>Görsel arşivi</h1><p>Telegram görselleri: sunucuya taşıdığınız <code>telegram_gorseller</code> klasörü burada listelenir. İndeks veya dosya kimliğiyle kesin eşleşmeyen görseller tahmin edilmez; bir kayıt numarası girerek kendiniz ilişkilendirebilirsiniz.</p></div>
   <div class="baslik-eylemler"><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="tara"><button class="btn birincil">Klasörü tara / indeksi yenile</button></form></div>
 </section>
 <form method="get" class="filtre filtre-kapsamli" aria-label="Arşiv filtreleri">
@@ -12,7 +12,7 @@
     <button class="btn birincil">Filtrele</button>{% if q or durum != 'eslesmeyen' %}<a class="btn" href="{{ url_for('arsiv') }}">Temizle</a>{% endif %}
   </div>
 </form>
-<p class="sonuc-ozeti"><b>{{ toplam }}</b> görsel{% if sayfa_sayisi > 1 %} · sayfa {{ sayfa }} / {{ sayfa_sayisi }}{% endif %}</p>
+<p class="sonuc-ozeti"><b>{{ toplam }}</b> görsel{% if sayfa_sayisi > 1 %} · sayfa {{ sayfa }} / {{ sayfa_sayisi }}{% endif %} · <span data-arsiv-sira>dosya adına göre sıralı</span></p>
 <div class="arsiv-izgara">
 {% for d in dosyalar %}<article class="kart arsiv-kart">
 <a href="{{ url_for('arsiv_gorsel',aid=d.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('arsiv_gorsel',aid=d.id,kucuk=1) }}" loading="lazy" alt="Arşiv görseli {{ d.ad }}"></a>
@@ -24,7 +24,7 @@
 <label class="satir-label"><input type="checkbox" name="ikinci" value="1"> İkinci görsel olarak bağla</label>
 <label class="satir-label" style="margin-top:6px!important"><input type="checkbox" name="degistir" value="1"> Varsa mevcut görsel bağını değiştir</label>
 <button class="btn" style="margin-top:10px">Kayıtla ilişkilendir</button></form></article>
-{% else %}<div class="bos-durum"><h2>Görsel yok</h2><p>Bu filtrede görsel bulunmuyor. Klasörü sunucuya taşıdıktan sonra taramayı çalıştırın.</p></div>{% endfor %}
+{% else %}<div class="bos-durum arsiv-bos"><h2>Görsel yok</h2><p>Bu filtrede görsel bulunmuyor. Klasörü sunucuya taşıdıktan sonra taramayı çalıştırın.</p></div>{% endfor %}
 </div>
 {% if sayfa_sayisi > 1 %}<nav class="sayfalama" aria-label="Arşiv sayfaları">{% if sayfa>1 %}<a class="btn" href="{{ url_degistir(s=sayfa-1) }}">‹ Önceki</a>{% endif %}<span>{{ sayfa }} / {{ sayfa_sayisi }}</span>{% if sayfa<sayfa_sayisi %}<a class="btn" href="{{ url_degistir(s=sayfa+1) }}">Sonraki ›</a>{% endif %}</nav>{% endif %}
 {% endblock %}

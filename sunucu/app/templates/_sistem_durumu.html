@@ -5,7 +5,8 @@
 <section class="kart sd-kart" id="sistem-durumu" aria-labelledby="sistem-durumu-baslik">
   <div class="kart-baslik">
     <div><p class="ust-etiket">Yalnız sahip</p><h2 id="sistem-durumu-baslik">Sistem durumu</h2></div>
-    <span class="durum-etiket {{ {'yesil':'onayli','sari':'bekliyor','kirmizi':'silinen'}.get(sd.ozet.genel,'notr') }} sd-genel" data-sd-genel="{{ sd.ozet.genel }}">{{ sd.ozet.metin }}</span>
+    {# 2.6.0-S4 (S4-15): çip kısa (tek satır); uzun cümle başlıkta (title) ve ekran okuyucuda #}
+    <span class="durum-etiket {{ {'yesil':'onayli','sari':'bekliyor','kirmizi':'silinen'}.get(sd.ozet.genel,'notr') }} sd-genel" data-sd-genel="{{ sd.ozet.genel }}" title="{{ sd.ozet.metin }}">{% set sd_kisa = {'yesil':'Normal','sari':'Dikkat','kirmizi':'Sorun var'}.get(sd.ozet.genel, sd.ozet.metin) %}{{ sd_kisa }}{# 2.6.0-S4: ekran okuyucu kısa adı iki kez okumaz #}{% set sd_ek = sd.ozet.metin[sd_kisa|length:]|trim if sd.ozet.metin.startswith(sd_kisa) else sd.ozet.metin %}{% if sd_ek.startswith(':') %}{% set sd_ek = sd_ek[1:]|trim %}{% endif %}{% if sd_ek %}<span class="ekran-okuyucu">: {{ sd_ek }}</span>{% endif %}</span>
   </div>
   <ul class="sd-liste">
   {% for r in sd.satirlar %}
@@ -22,7 +23,7 @@
   <div class="sd-alt">
     <a class="btn kucuk" href="{{ url_for('isletim.yedekler') }}">Yedekler</a>
     <a class="btn kucuk" href="{{ url_for('isletim.ayarlar') }}">Çalışma ayarları</a>
-    <a class="btn kucuk hayalet" href="{{ url_for('bot_sayfasi') }}">Bot sayfası</a>
+    <a class="btn kucuk" href="{{ url_for('bot_sayfasi') }}">Bot sayfası</a>
   </div>
 </section>
 {% endif %}

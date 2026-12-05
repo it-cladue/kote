@@ -424,7 +424,7 @@ def test_api_genel_ve_anahtar_basina_ip_listesi(web):
     # Oluştururken IP listesi
     adres(c, '85.1.2.3')
     r = c.post('/yonetim/api-anahtarlari', data={'csrf': csrf(c), 'islem': 'olustur', 'ad': 'Yeni', 'kapsam': 'hepsi', 'izinli_ipler': '198.51.100.0/24'})
-    assert r.status_code == 200 and satirlar(a, "SELECT izinli_ipler FROM api_anahtarlari WHERE ad='Yeni'")[0]['izinli_ipler'] == '198.51.100.0/24'
+    assert r.status_code == 302 and satirlar(a, "SELECT izinli_ipler FROM api_anahtarlari WHERE ad='Yeni'")[0]['izinli_ipler'] == '198.51.100.0/24'  # 2.6.0-S4: PRG
 
 
 def test_eski_veritabani_izinli_ipler_sutunu_eklenir(tmp_path):

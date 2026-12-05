@@ -103,7 +103,7 @@ def test_bot_sayfasi_yedek_dugmesi_yedekler_sayfasi_ve_temizlik_kancasi(web):
     insert(a)
     html = c.get('/bot').get_data(as_text=True)
     assert 'Yedek al (geri yüklenebilir)' in html and 'SQLite yedeği al' not in html and 'id="yedekler"' in html
-    r = c.post('/bot', data={'csrf': csrf(c), 'islem': 'yedek'})
+    r = c.post('/bot', data={'csrf': csrf(c), 'islem': 'yedek'}, follow_redirects=True)  # 2.6.0-S4: PRG
     html = r.get_data(as_text=True)
     assert 'Yedek alındı:' in html and 'kanit-yedek.sh --geri-yukle' in html and '1 kayıt' in html
     assert len(list((Path(a['BOT_KLASOR']) / 'yedekler').glob('panel-*.db.gz'))) == 1

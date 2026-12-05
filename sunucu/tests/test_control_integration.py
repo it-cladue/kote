@@ -31,10 +31,11 @@ def test_excel_web_check_does_not_create_evidence(web):
 
 def test_admin_management_and_category_persistence(web):
     c,a=web; sahip_web(a);login(c)
-    assert c.post('/bot',data={'csrf':csrf(c),'islem':'onayla','tg_id':'12345678','ad':'user'}).status_code==200
+    # 2.6.0-S4 (S4-03): Bot işlemleri Post/Redirect/Get (302)
+    assert c.post('/bot',data={'csrf':csrf(c),'islem':'onayla','tg_id':'12345678','ad':'user'}).status_code==302
     assert c.get('/bot/kullanici/12345678').status_code==200
-    assert c.post('/bot',data={'csrf':csrf(c),'islem':'engelle','tg_id':'12345678'}).status_code==200
-    assert c.post('/bot',data={'csrf':csrf(c),'islem':'engel_kaldir','tg_id':'12345678'}).status_code==200
+    assert c.post('/bot',data={'csrf':csrf(c),'islem':'engelle','tg_id':'12345678'}).status_code==302
+    assert c.post('/bot',data={'csrf':csrf(c),'islem':'engel_kaldir','tg_id':'12345678'}).status_code==302
     conn=db.baglan(a['DB']);r=conn.execute("SELECT * FROM tg_kullanicilar WHERE id='12345678'").fetchone();assert r['onayli']==1 and r['engelli']==0;conn.close()
     c.post('/bot',data={'csrf':csrf(c),'islem':'tam_sifirla','tg_id':'12345678'})
     c.post('/bot',data={'csrf':csrf(c),'islem':'kategori_sil','code':'ark'})

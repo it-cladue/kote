@@ -2518,10 +2518,44 @@ def yonetim_sifre_goster():
     return yanit(dict(ok=True,sifre=duz))
 
 
+YENI_ANAHTAR_OMRU_DK=10  # 2.6.0-S4 (S4-03): oluşturulan anahtarın tek kullanımlık gösterim kaydı en çok bu kadar kalır
+
+def _yeni_anahtar_sakla(kid,anahtar,ad):
+    """2.6.0-S4 (S4-03): Post/Redirect/Get için yeni anahtar, imzalı (şifrelenmemiş) oturum çerezine değil, sunucuda tek
+    kullanımlık kayda yazılır (geçici şifre kalıbı): değer sifre_kasasi ile oluşturan kullanıcıya bağlı şifreli, oturumda
+    yalnız rastgele belirteç. GET bir kez okur ve siler; sayfa yenilenince anahtar yeniden gösterilmez, yenisi oluşmaz."""
+    from . import sifre_kasasi
+    kim=g.k['kullanici_adi'];token=secrets.token_hex(16);c=baglanti()
+    esik=(datetime.now()-timedelta(minutes=YENI_ANAHTAR_OMRU_DK)).strftime('%Y-%m-%d %H:%M:%S')
+    with db.transaction(c):
+        for row in c.execute("SELECT anahtar,deger FROM ayarlar WHERE anahtar LIKE 'yeni_api_anahtari:%'").fetchall():
+            try:zaman=json.loads(row['deger']).get('zaman','')
+            except (ValueError,TypeError,AttributeError):zaman=''
+            if not zaman or zaman<esik:c.execute('DELETE FROM ayarlar WHERE anahtar=?',(row['anahtar'],))
+        db.ayar_yaz(c,'yeni_api_anahtari:'+token,json.dumps({'id':kid,'ad':ad,'kim':kim,'zaman':simdi(),
+                                                            'anahtar':sifre_kasasi.sifrele(app.secret_key,kim,anahtar)},ensure_ascii=False))
+    session['yeni_api_anahtari']=token
+
+def _yeni_anahtar_al():
+    token=session.pop('yeni_api_anahtari',None)
+    if not isinstance(token,str) or not re.fullmatch('[a-f0-9]{32}',token):return None
+    c=baglanti()
+    with db.transaction(c):
+        raw=db.ayar_al(c,'yeni_api_anahtari:'+token)
+        c.execute('DELETE FROM ayarlar WHERE anahtar=?',('yeni_api_anahtari:'+token,))
+    try:data=json.loads(raw) if raw else None
+    except ValueError:return None
+    if not isinstance(data,dict) or data.get('kim')!=g.k['kullanici_adi']:return None
+    if data.get('zaman','')<(datetime.now()-timedelta(minutes=YENI_ANAHTAR_OMRU_DK)).strftime('%Y-%m-%d %H:%M:%S'):return None
+    from . import sifre_kasasi
+    anahtar=sifre_kasasi.coz(_kasa_anahtarlari(),data['kim'],data.get('anahtar') or '')
+    return dict(id=data.get('id'),anahtar=anahtar,ad=data.get('ad','')) if anahtar else None
+
 @app.route('/yonetim/api-anahtarlari',methods=['GET','POST'])
 @sahip_gerekli
 def yonetim_api_anahtarlari():
-    """2.3.2: dış sistemler için salt okunur API anahtarları. Yeni anahtar yalnız oluşturma yanıtında bir kez gösterilir (saklanmaz)."""
+    """2.3.2: dış sistemler için salt okunur API anahtarları. Yeni anahtar yalnız oluşturmadan sonraki ilk sayfada bir kez
+    gösterilir (2.6.0-S4: Post/Redirect/Get; panel yalnız özetini saklar)."""
     c=baglanti();mesaj=None;yeni=None;durum=200
     if request.method=='POST':
         try:
@@ -2532,12 +2566,13 @@ def yonetim_api_anahtarlari():
                     sql_izni=request.form.get('sql_izni')=='1',gorsel_izni=request.form.get('gorsel_izni')=='1',
                     son_kullanma=request.form.get('son_kullanma') or None,olusturan=kim,ip=ip(),tanimli_projeler=projeler(),
                     izinli_ipler=request.form.get('izinli_ipler',''))
-                yeni=dict(id=kid,anahtar=anahtar,ad=db.metin_temizle(request.form.get('ad',''),80).strip())
-                mesaj='Anahtar oluşturuldu. Aşağıdaki değeri şimdi kopyalayın; bir daha gösterilmez.'
+                _yeni_anahtar_sakla(kid,anahtar,db.metin_temizle(request.form.get('ad',''),80).strip())
+                flash('Anahtar oluşturuldu. Aşağıdaki değeri şimdi kopyalayın; bir daha gösterilmez.')
+                return redirect(url_for('yonetim_api_anahtarlari')+'#yeni-anahtar-deger')
             elif op in ('iptal','ip'):
                 try:kid=_kimlik(request.form.get('id',''))
                 except ValueError:raise ValueError('Anahtar bulunamadı.')
-                row=c.execute('SELECT ad,iptal FROM api_anahtarlari WHERE id=?',(kid,)).fetchone()
+                row=c.execute('SELECT ad,iptal,izinli_ipler FROM api_anahtarlari WHERE id=?',(kid,)).fetchone()  # 2.6.0-S4: +izinli_ipler
                 if not row:raise ValueError('Anahtar bulunamadı.')
                 if op=='iptal':
                     # 2.4.0: iptal geri alınamaz; anahtarın adı yazılarak onaylanır (sunucuda doğrulanır).
@@ -2545,6 +2580,11 @@ def yonetim_api_anahtarlari():
                         raise ValueError('İptal için onay kutusuna anahtarın adını ("'+row['ad']+'") yazın.')
                     mesaj='Anahtar iptal edildi; bu anahtarla gelen istekler artık reddedilir.' if api_anahtarlari.iptal(c,kid,kim,ip()) else 'Anahtar zaten iptal edilmişti.'
                 else:
+                    # 2.6.0-S4 (S4-11): dolu listeyi tamamen boşaltmak (anahtarı her adrese açmak) yazılı onay ister;
+                    # Erişim sınırı sayfasındaki "listeyi temizle" ile aynı kural (sunucuda doğrulanır).
+                    if (row['izinli_ipler'] or '').strip() and not erisim.normalle(request.form.get('izinli_ipler','')) \
+                            and not kullanicilar.onay_dogru(row['ad'],request.form.get('onay','')):
+                        raise ValueError('Dolu IP listesini boşaltmak anahtarı her adrese açar: onay kutusuna anahtarın adını ("'+row['ad']+'") yazın.')
                     yeni_liste=api_anahtarlari.ip_guncelle(c,kid,request.form.get('izinli_ipler',''),kim,ip())
                     mesaj=('"'+row['ad']+'" anahtarı artık yalnız şu adreslerden kullanılabilir: '+yeni_liste.replace('\n',', ')) if yeni_liste else ('"'+row['ad']+'" anahtarı için ek IP sınırı kaldırıldı.')
                 flash(mesaj);return redirect(url_for('yonetim_api_anahtarlari'))
@@ -2552,6 +2592,7 @@ def yonetim_api_anahtarlari():
         except ValueError as e:mesaj='Hata: '+str(e);durum=400
     # Oluşturma hatasında girilenler forma geri yazılır (ad, kapsam, projeler, izinler, tarih, IP listesi).
     giris=request.form if (request.method=='POST' and durum==400 and request.form.get('islem')=='olustur') else None
+    if request.method=='GET':yeni=_yeni_anahtar_al()
     return render_template('api_anahtarlari.html',anahtarlar=api_anahtarlari.listele(c),gunluk=api_anahtarlari.son_gunluk(c,50),
                            tum_projeler=projeler(),yeni=yeni,mesaj=mesaj,giris=giris,api_acik=api.acik_mi(),dakika_siniri=api.dakika_siniri(),
                            bugun=datetime.now().strftime('%Y-%m-%d'),kilavuz=_api_kilavuz(),erisim_durum=erisim.durum_ozeti(c,request)),durum
@@ -2603,37 +2644,72 @@ def _api_kilavuz():
     from . import api_kilavuz
     return api_kilavuz.kilavuz(request.url_root,api.dakika_siniri())
 
+# 2.6.0-S4 (S4-07): Bot sayfası iletileri işleme özgü (neyin kime yapıldığı); önceden her işlem "İşlem sunucuya uygulandı." derdi.
+BOT_ISLEM_MESAJLARI={'onayla':'{tg} onaylandı; kişi bot parolası girmeden kanıt gönderebilir.','onay_kaldir':'{tg} kişisinin onayı kaldırıldı.',
+                     'engelle':'{tg} engellendi; bot mesajları işlenmez.','engel_kaldir':'{tg} kişisinin engeli kaldırıldı.',
+                     'tam_sifirla':'{tg} tam sıfırlandı; kişi yeniden bot parolası girecek.','bakim_ac':'Bakım modu açıldı; kullanıcı akışları bakım iletisi alır.',
+                     'bakim_kapat':'Bakım modu kapatıldı.','bot_duraklat':'Bot duraklatıldı; Sürdür seçilene kadar mesaj işlenmez.',
+                     'bot_surdur':'Bot sürdürüldü; mesaj işleme yeniden başladı.','kategori_ekle':'Kategori kaydedildi: {code}.',
+                     'kategori_sil':'Kategori kaldırıldı: {code}.','kategori_yayinla':'Kategori değişiklikleri kaydedildiği anda geçerlidir.'}
+
+def _bot_geri_adres(tg):
+    """2.6.0-S4 (S4-03/S4-08): işlemden sonra Post/Redirect/Get. Kişi detayından gelen form (geri=kullanici) detaya döner;
+    Bot sayfasında arama/süzgeç (q, tg_durum, sure) korunur. Yalnız bilinen uçlara yönlendirilir.
+    2.6.0-S4: '#kullanicilar' çapası kullanılmaz; çapa sayfayı kullanıcı bölümüne kaydırıyor, üstteki hata/başarı iletisi
+    görünmüyordu."""
+    if request.form.get('geri')=='kullanici':
+        try:return url_for('bot_kullanici_detay',tg_id=bot_yonetim._var_olan_id(tg))
+        except ValueError:pass
+    args={k:request.args.get(k,'')[:100] for k in ('q','tg_durum','sure') if request.args.get(k)}
+    return url_for('bot_sayfasi',**args)
+
 @app.route('/bot',methods=['GET','POST'])
 @sahip_gerekli  # 2.5.0: teknik (yalnız sahip)
 def bot_sayfasi():
     c=baglanti(); mesaj=None
     if request.method=='POST':
         op=request.form.get('islem'); tg=request.form.get('tg_id','').strip(); ad=request.form.get('ad','').strip(); kim=g.k['kullanici_adi']
+        adres=ip(); kategori='message'
         try:
             # Ad boşsa kullanıcının Telegram'dan gelen adı korunur; sayısal ID ada yazılmaz.
-            if op=='onayla': bot_yonetim.onayla(AYAR,c,tg,ad,kim)
-            elif op=='onay_kaldir': bot_yonetim.onay_kaldir(AYAR,c,tg,kim)
-            elif op=='engelle': bot_yonetim.engelle(AYAR,c,tg,ad,request.form.get('sebep') or 'panel',kim)
-            elif op=='engel_kaldir': bot_yonetim.engel_kaldir(AYAR,c,tg,kim)
-            elif op in ('bakim_ac','bakim_kapat'): bot_yonetim.bakim_modu_ayarla(AYAR,c,op=='bakim_ac',kim)
-            elif op=='oturum_temizle': bot_yonetim.oturum_temizle(AYAR,c,tg or None,kim)
+            # 2.6.0-S4 (S4-02): her işlem İşlem Geçmişi'ne isteğin IP'siyle (kişi işlemlerinde hedef kişiyle) yazılır.
+            if op=='onayla': bot_yonetim.onayla(AYAR,c,tg,ad,kim,ip=adres)
+            elif op=='onay_kaldir': bot_yonetim.onay_kaldir(AYAR,c,tg,kim,ip=adres)
+            elif op=='engelle': bot_yonetim.engelle(AYAR,c,tg,ad,request.form.get('sebep') or 'panel',kim,ip=adres)
+            elif op=='engel_kaldir': bot_yonetim.engel_kaldir(AYAR,c,tg,kim,ip=adres)
+            elif op in ('bakim_ac','bakim_kapat'): bot_yonetim.bakim_modu_ayarla(AYAR,c,op=='bakim_ac',kim,ip=adres)
+            elif op=='oturum_temizle':
+                bot_yonetim.oturum_temizle(AYAR,c,tg or None,kim,ip=adres)
+                mesaj=(tg+' kişisinin açık oturumu temizlendi.') if tg else 'Tüm açık oturumlar temizlendi.'
             elif op=='kategori_ekle':
                 from . import katalog
                 katalog.save_category(c,request.form.get('code',''),request.form.get('label',''),mode=request.form.get('mode','tek_uye'),projects=projeler(),questions=None,actor=kim)
-            elif op=='kategori_sil': bot_yonetim.kategori_sil(AYAR,c,request.form.get('code',''),kim)
-            elif op=='yedek': mesaj=bot_yonetim.geri_yuklenebilir_yedek_al(AYAR,c,kim,ip())  # 2.4.0: --geri-yukle ile açılır (.db.gz)
-            elif op=='tam_sifirla': bot_yonetim.tam_sifirla(AYAR,c,tg,kim)
-            elif op in ('bot_duraklat','bot_surdur'): bot_yonetim.bot_kontrol(AYAR,c,op=='bot_duraklat',kim)
-            elif op=='kategori_yayinla': mesaj='Kategori değişiklikleri kaydedildiği anda geçerlidir.'
-            elif op=='inbox_tekrar': bot_yonetim.tekrar_dene(AYAR,c,request.form.get('update_id') or None,kim)
+            elif op=='kategori_sil': bot_yonetim.kategori_sil(AYAR,c,request.form.get('code',''),kim,ip=adres)
+            elif op=='yedek': mesaj=bot_yonetim.geri_yuklenebilir_yedek_al(AYAR,c,kim,adres)  # 2.4.0: --geri-yukle ile açılır (.db.gz)
+            elif op=='tam_sifirla': bot_yonetim.tam_sifirla(AYAR,c,tg,kim,ip=adres)
+            elif op in ('bot_duraklat','bot_surdur'): bot_yonetim.bot_kontrol(AYAR,c,op=='bot_duraklat',kim,ip=adres)
+            elif op=='kategori_yayinla': pass
+            elif op=='inbox_tekrar':
+                n=bot_yonetim.tekrar_dene(AYAR,c,request.form.get('update_id') or None,kim,ip=adres)
+                mesaj='%d başarısız güncelleme tekrar kuyruğuna alındı.' % n
             elif op=='yenile': pass
             else: raise ValueError('Bilinmeyen işlem.')
-            mesaj=mesaj or 'İşlem sunucuya uygulandı.'
-        except (ValueError,OSError) as e: mesaj='Hata: '+str(e)
+            if not mesaj and op in BOT_ISLEM_MESAJLARI:
+                mesaj=BOT_ISLEM_MESAJLARI[op].format(tg=tg,code=str(request.form.get('code','')).strip().lower()[:48])
+        except (ValueError,OSError) as e:
+            mesaj='Hata: '+str(e); kategori='hata'
+            # 2.6.0-S4: hatalı işlemde girilen ID, yönlendirilen sayfada işlemin kartına bir kez geri doldurulur (düzeltmesi kolay olsun).
+            if tg and op in ('onayla','engelle','tam_sifirla') and request.form.get('geri')!='kullanici':
+                session['bot_hatali_tg']={'islem':op,'tg':tg[:64]}
+        # 2.6.0-S4 (S4-03): Post/Redirect/Get — F5 işlemi (onay, engel, yedek, sıfırlama) yeniden göndermez.
+        if mesaj: flash(mesaj,kategori)
+        return redirect(_bot_geri_adres(tg))
     sure=bot_yonetim.sure_normalle(request.args.get('sure',''))
     if request.args.get('sure','') and not sure and not mesaj: mesaj='Son görülme filtresi tanınmadı; tüm zamanlar gösteriliyor.'
     tg_durum=request.args.get('tg_durum','hepsi') if request.args.get('tg_durum','hepsi') in ('hepsi','onayli','engelli','onaysiz') else 'hepsi'
-    return render_template('bot.html',mesaj=mesaj,durum=durum_bilgisi(),istatistik=bot_yonetim.istatistik(c),kullanici_q=request.args.get('q','')[:100],kullanici_durum=tg_durum,kullanici_sure=sure,tg_kullanicilar=bot_yonetim.kullanicilari_ara(c,request.args.get('q',''),tg_durum,sure,limit=500),olu_mektuplar=[dict(r) for r in c.execute("SELECT bot_id,update_id,deneme,hata,guncelleme FROM tg_gelen WHERE durum='olu' ORDER BY guncelleme DESC LIMIT 50")],kategoriler=bot_yonetim.kategoriler(AYAR),bakim=bot_yonetim.bakim_modu(AYAR),oturumlar=bot_yonetim.oturumlar(AYAR),log=bot_yonetim.son_log(AYAR,150),hatalar=bot_yonetim.son_log(AYAR,40,True),cfg=bot_yonetim.config(AYAR),islemler=bot_yonetim.son_islemler(c))
+    hatali_tg=session.pop('bot_hatali_tg',None)  # 2.6.0-S4
+    if not isinstance(hatali_tg,dict): hatali_tg=None
+    return render_template('bot.html',hatali_tg=hatali_tg,mesaj=mesaj,durum=durum_bilgisi(),istatistik=bot_yonetim.istatistik(c),kullanici_q=request.args.get('q','')[:100],kullanici_durum=tg_durum,kullanici_sure=sure,tg_kullanicilar=bot_yonetim.kullanicilari_ara(c,request.args.get('q',''),tg_durum,sure,limit=500),olu_mektuplar=[dict(r) for r in c.execute("SELECT bot_id,update_id,deneme,hata,guncelleme FROM tg_gelen WHERE durum='olu' ORDER BY guncelleme DESC LIMIT 50")],kategoriler=bot_yonetim.kategoriler(AYAR),bakim=bot_yonetim.bakim_modu(AYAR),oturumlar=bot_yonetim.oturumlar(AYAR),log=bot_yonetim.son_log(AYAR,150),hatalar=bot_yonetim.son_log(AYAR,40,True),cfg=bot_yonetim.config(AYAR),islemler=bot_yonetim.son_islemler(c))
 
 @app.route('/bot/islemler.json')
 @sahip_gerekli
@@ -2931,7 +3007,7 @@ def arsiv():
                 if not path.is_relative_to(root) or not path.is_file(): flash('Arşiv dosyası diskte yok ya da arşiv klasörünün dışında; arşivi yeniden tarayın.','hata'); return redirect(url_for('arsiv'))
                 column='gorsel2_dosya' if request.form.get('ikinci')=='1' else 'gorsel_dosya'
                 if r[column] and request.form.get('degistir')!='1':
-                    flash('#%d numaralı kayıtta zaten bir görsel bağı var (%s). Değiştirmek istiyorsanız "Varsa mevcut görsel bağını değiştir" kutusunu işaretleyip tekrar "İlişkilendir" deyin.' % (kid,Path(str(r[column])).name),'hata'); return redirect(url_for('arsiv'))
+                    flash('#%d numaralı kayıtta zaten bir görsel bağı var (%s). Değiştirmek istiyorsanız "Varsa mevcut görsel bağını değiştir" kutusunu işaretleyip tekrar "Kayıtla ilişkilendir" deyin.' % (kid,Path(str(r[column])).name),'hata'); return redirect(url_for('arsiv'))
                 c.execute(f'UPDATE kayitlar SET {column}=?,surum=surum+1,guncelleme=? WHERE id=?',(str(path),simdi(),kid))
                 c.execute('UPDATE arsiv_dosyalar SET kayit_id=?,guncelleme=? WHERE id=?',(kid,simdi(),aid))
                 db.denetim_yaz(c,g.k['kullanici_adi'],'arsiv_esle',r['proje'],r['anahtar'],r[column],a['ad'],ip()); db.degisti(c)
@@ -2942,7 +3018,8 @@ def arsiv():
     q=request.args.get('q','')[:100]; state=request.args.get('durum','eslesmeyen')
     where='ad LIKE ?'+(' AND kayit_id IS NULL' if state=='eslesmeyen' else '')
     total=c.execute(f'SELECT COUNT(*) FROM arsiv_dosyalar WHERE {where}',('%'+q+'%',)).fetchone()[0]
-    rows=c.execute(f'SELECT * FROM arsiv_dosyalar WHERE {where} ORDER BY id LIMIT 48 OFFSET ?',('%'+q+'%',(page-1)*48))
+    # 2.6.0-S4 (S4-14): sıra belirli ve sayfada yazılı: dosya adına göre (Telegram dosya adları tarih/saat taşır), eşitlikte tarama sırası.
+    rows=c.execute(f'SELECT * FROM arsiv_dosyalar WHERE {where} ORDER BY ad COLLATE NOCASE, id LIMIT 48 OFFSET ?',('%'+q+'%',(page-1)*48))
     return render_template('arsiv.html',dosyalar=[dict(r) for r in rows],toplam=total,sayfa=page,sayfa_sayisi=max(1,(total+47)//48),q=q,durum=state)
 
 def _arsiv_rapor_metni(report):
@@ -3215,8 +3292,12 @@ def disa_aktar_xlsx():
 @app.route('/bot/kullanici/<tg_id>')
 @sahip_gerekli
 def bot_kullanici_detay(tg_id):
-    try: data=bot_yonetim.kullanici_durum(baglanti(),tg_id)
+    c=baglanti()
+    try: data=bot_yonetim.kullanici_durum(c,tg_id)
     except ValueError: abort(404)
+    # 2.6.0-S4 (S4-08): "Yeni kayıt sayacı" yalnız botla gönderilen kanıtları sayar; paneldeki (silinmemiş) kanıt sayısı yanında
+    # gösterilir ki iki sayının farkı anlaşılsın.
+    data['panel_kanit']=c.execute('SELECT COUNT(*) FROM kayitlar WHERE ekleyen_id=? AND silindi=0',(data['id'],)).fetchone()[0]
     return render_template('bot_kullanici.html',u=data)
 
 def _check_folder():

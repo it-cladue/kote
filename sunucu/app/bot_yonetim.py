@@ -31,11 +31,38 @@ def _baglan(ayar):
     return db.baglan(ayar["DB"])
 
 
+# 2.6.0-S4 (S4-01): Telegram kullanıcı ID'si yalnız rakamdır (0 ile başlamaz, en çok 16 hane: Telegram ID'leri 52 bite,
+# yani 2^52 ≈ 4,5e15'e kadar çıkar). Önceden yalnız "boş değil ve 64 karakteri aşmıyor" denetleniyordu: 'abc', '-5' ya da
+# 30 haneli değer onaylı kişi olarak kaydediliyordu. Biçim denetimi yalnız YENİ kayıt oluşturan işlemlerde (onayla, engelle)
+# uygulanır; var olan kişiyi değiştiren/kaldıran işlemler eski gevşek denetimi (_var_olan_id) kullanır ki eski sürümde
+# kaydedilmiş rakam dışı ID'ler panelden geri alınabilsin (mevcut veri çalışmaya devam eder).
+_TG_ID_KALIBI = re.compile(r"[1-9][0-9]{0,15}")
+TG_ID_HATASI = "Telegram ID yalnız rakamlardan oluşur (en çok 16 hane, 0 ile başlamaz)."
+KULLANICI_YOK = "Bu ID ile kayıtlı Telegram kullanıcısı yok."
+
+
 def _id(tg_id) -> str:
+    """Yeni kayıt oluşturan işlemler için sıkı denetim (yalnız rakam)."""
+    value = str(tg_id or "").strip()
+    if not _TG_ID_KALIBI.fullmatch(value):
+        raise ValueError(TG_ID_HATASI)
+    return value
+
+
+def _var_olan_id(tg_id) -> str:
+    """2.6.0-S4: var olan kişiye uygulanan işlemler için gevşek denetim (2.6.0 öncesiyle aynı): boş değil, en çok 64 karakter.
+    Kişinin gerçekten kayıtlı olduğu ayrıca denetlenir (_guncelle_var_mi / kullanici_durum)."""
     value = str(tg_id or "").strip()
     if not value or len(value) > 64:
         raise ValueError("Telegram ID geçersiz.")
     return value
+
+
+def _guncelle_var_mi(cur) -> None:
+    """2.6.0-S4 (S4-01): var olan kişiyi değiştiren işlem (onayı/engeli kaldır, tam sıfırla) hiçbir satırı değiştirmediyse
+    "başarılı" denmez; transaction geri alınır ve kullanıcıya kayıtlı kişi olmadığı söylenir."""
+    if cur.rowcount == 0:
+        raise ValueError(KULLANICI_YOK)
 
 
 def _islem(conn, op: str, kim: str, ozet: str, mesaj: str = "tamamlandı") -> str:
@@ -48,8 +75,10 @@ def _islem(conn, op: str, kim: str, ozet: str, mesaj: str = "tamamlandı") -> st
     return iid
 
 
-def _denetle(conn, kim, islem, eski=None, yeni=None):
-    db.denetim_yaz(conn, kim or "panel", islem, eski=eski, yeni=yeni)
+def _denetle(conn, kim, islem, eski=None, yeni=None, ip=None, hedef_id=None):
+    # 2.6.0-S4 (S4-02): İşlem Geçmişi satırı isteğin IP'sini ve hedef Telegram kişisini taşır (önceden IP boş, hedef 'Sistem').
+    db.denetim_yaz(conn, kim or "panel", islem, eski=eski, yeni=yeni, ip=ip,
+                   hedef_turu="tg_kisi" if hedef_id else None, hedef_id=hedef_id)
     db.degisti(conn)
 
 
@@ -76,7 +105,7 @@ def engellenenler(ayar):
 
 
 # CONTRACT.md'deki imzalar korunur.
-def onayla(ayar, conn, tg_id, ad, kim="panel"):
+def onayla(ayar, conn, tg_id, ad, kim="panel", ip=None):
     """Panelden girilen ad yalnız görünen ada (first_name) yazılır; boşsa Telegram'dan gelen adlar korunur."""
     tg_id = _id(tg_id)
     ad = str(ad or "").strip()[:120]
@@ -94,22 +123,22 @@ def onayla(ayar, conn, tg_id, ad, kim="panel"):
         conn.execute("DELETE FROM tg_oturumlar WHERE user_id=?", (tg_id,))
         conn.execute("DELETE FROM tg_girisler WHERE user_id=?", (tg_id,))
         iid = _islem(conn, "onayla", kim, f"Onayla {tg_id}")
-        _denetle(conn, kim, "bot_onayla", yeni=tg_id)
+        _denetle(conn, kim, "bot_onayla", yeni=tg_id, ip=ip, hedef_id=tg_id)
     return iid
 
 
-def onay_kaldir(ayar, conn, tg_id, kim="panel"):
-    tg_id = _id(tg_id)
+def onay_kaldir(ayar, conn, tg_id, kim="panel", ip=None):
+    tg_id = _var_olan_id(tg_id)
     with db.transaction(conn):
-        conn.execute("UPDATE tg_kullanicilar SET onayli=0,deneme=0 WHERE id=?", (tg_id,))
+        _guncelle_var_mi(conn.execute("UPDATE tg_kullanicilar SET onayli=0,deneme=0 WHERE id=?", (tg_id,)))
         conn.execute("DELETE FROM tg_oturumlar WHERE user_id=?", (tg_id,))
         conn.execute("DELETE FROM tg_girisler WHERE user_id=?", (tg_id,))
         iid = _islem(conn, "onay_kaldir", kim, f"Onayı kaldır {tg_id}")
-        _denetle(conn, kim, "bot_onay_kaldir", yeni=tg_id)
+        _denetle(conn, kim, "bot_onay_kaldir", yeni=tg_id, ip=ip, hedef_id=tg_id)
     return iid
 
 
-def engelle(ayar, conn, tg_id, ad, sebep, kim="panel"):
+def engelle(ayar, conn, tg_id, ad, sebep, kim="panel", ip=None):
     tg_id = _id(tg_id)
     ad, sebep = str(ad or "").strip()[:120], (sebep or "panel")[:300]
     if ad == tg_id:
@@ -126,39 +155,41 @@ def engelle(ayar, conn, tg_id, ad, sebep, kim="panel"):
         conn.execute("DELETE FROM tg_oturumlar WHERE user_id=?", (tg_id,))
         conn.execute("DELETE FROM tg_girisler WHERE user_id=?", (tg_id,))
         iid = _islem(conn, "engelle", kim, f"Engelle {tg_id}")
-        _denetle(conn, kim, "bot_engelle", yeni=json.dumps({"id": tg_id, "sebep": sebep}, ensure_ascii=False))
+        _denetle(conn, kim, "bot_engelle", yeni=json.dumps({"id": tg_id, "sebep": sebep}, ensure_ascii=False), ip=ip, hedef_id=tg_id)
     return iid
 
 
-def engel_kaldir(ayar, conn, tg_id, kim="panel"):
-    tg_id = _id(tg_id)
+def engel_kaldir(ayar, conn, tg_id, kim="panel", ip=None):
+    tg_id = _var_olan_id(tg_id)
     with db.transaction(conn):
-        conn.execute("UPDATE tg_kullanicilar SET engelli=0,engel_sebep=NULL,deneme=0 WHERE id=?", (tg_id,))
+        _guncelle_var_mi(conn.execute("UPDATE tg_kullanicilar SET engelli=0,engel_sebep=NULL,deneme=0 WHERE id=?", (tg_id,)))
         conn.execute("DELETE FROM tg_oturumlar WHERE user_id=?", (tg_id,))
         conn.execute("DELETE FROM tg_girisler WHERE user_id=?", (tg_id,))
         iid = _islem(conn, "engel_kaldir", kim, f"Engel kaldır {tg_id}")
-        _denetle(conn, kim, "bot_engel_kaldir", yeni=tg_id)
+        _denetle(conn, kim, "bot_engel_kaldir", yeni=tg_id, ip=ip, hedef_id=tg_id)
     return iid
 
 
-def bakim_modu_ayarla(ayar, conn, acik, kim="panel"):
+def bakim_modu_ayarla(ayar, conn, acik, kim="panel", ip=None):
     acik = bool(acik)
     with db.transaction(conn):
         db.ayar_yaz(conn, "bakim_modu", "1" if acik else "0")
         iid = _islem(conn, "bakim", kim, "Bakım modu " + ("AÇ" if acik else "KAPAT"))
-        _denetle(conn, kim, "bot_bakim", yeni="1" if acik else "0")
+        _denetle(conn, kim, "bot_bakim", yeni="1" if acik else "0", ip=ip)
     return iid
 
 
-def oturum_temizle(ayar, conn, tg_id=None, kim="panel"):
+def oturum_temizle(ayar, conn, tg_id=None, kim="panel", ip=None):
     target = str(tg_id or "").strip()
+    if target:
+        target = _var_olan_id(target)  # 2.6.0-S4
     with db.transaction(conn):
         if target:
             conn.execute("DELETE FROM tg_oturumlar WHERE user_id=?", (target,))
         else:
             conn.execute("DELETE FROM tg_oturumlar")
         iid = _islem(conn, "oturum_temizle", kim, f"Oturum temizle {target or '(hepsi)'}")
-        _denetle(conn, kim, "bot_oturum_temizle", yeni=target or "hepsi")
+        _denetle(conn, kim, "bot_oturum_temizle", yeni=target or "hepsi", ip=ip, hedef_id=target or None)
     return iid
 
 
@@ -182,7 +213,7 @@ def kategori_kaydet(ayar, conn, code, label, mode, kim="panel"):
     return iid
 
 
-def kategori_sil(ayar, conn, code, kim="panel"):
+def kategori_sil(ayar, conn, code, kim="panel", ip=None):
     code = str(code or "").strip().lower()
     if not _KOD.fullmatch(code):
         raise ValueError("Kategori kodu geçersiz.")
@@ -191,7 +222,7 @@ def kategori_sil(ayar, conn, code, kim="panel"):
         # Geçmiş kayıt ve devam eden akışın kategori anlık görüntüsü korunur.
         conn.execute("UPDATE kategoriler SET aktif=0 WHERE code=?", (code,))
         iid = _islem(conn, "kategori_sil", kim, f"Kategori sil {code}")
-        _denetle(conn, kim, "bot_kategori_sil", yeni=code)
+        _denetle(conn, kim, "bot_kategori_sil", yeni=code, ip=ip)
     return iid
 
 
@@ -219,7 +250,7 @@ def yedek_al(ayar, conn, kim="panel"):
 
 def geri_yuklenebilir_yedek_al(ayar, conn, kim="panel", ip=None):
     """2.4.0 — Panelin "Yedek al (geri yüklenebilir)" düğmesi: kanit-yedek.sh ile aynı biçimde .db.gz (app/yedek.py).
-    Dönüş: kullanıcıya gösterilecek Türkçe mesaj (dosya yolu ve geri yükleme komutuyla). Klasör yazılamıyorsa
+    Dönüş: kullanıcıya gösterilecek kısa Türkçe mesaj (dosya adı, boyut, kayıt sayısı; 2.6.0-S4). Klasör yazılamıyorsa
     yedek.YedekHatasi (OSError) — panel bunu 'Hata: …' olarak, sunucu komutuyla gösterir."""
     from . import yedek
     bilgi = yedek.yedek_al(ayar, kim)
@@ -228,8 +259,10 @@ def geri_yuklenebilir_yedek_al(ayar, conn, kim="panel", ip=None):
         db.denetim_yaz(conn, kim or "panel", "bot_yedek", yeni={"dosya": bilgi["yol"], "boyut": bilgi["boyut"], "kayit": bilgi["kayit"]},
                        ip=ip, hedef_turu="sistem", hedef_id=bilgi["ad"])
         db.degisti(conn)
-    return ("Yedek alındı: %s (%s, %d kayıt, bütünlük: ok). Geri yüklemek için sunucuda: %s"
-            % (bilgi["yol"], yedek.boyut_metni(bilgi["boyut"]), bilgi["kayit"], yedek.geri_yukleme_komutlari(bilgi["yol"])["uygula"]))
+    # 2.6.0-S4 (S4-07): ileti yalnız dosya adı, boyut ve kayıt sayısı; mutlak yol ve geri yükleme komutu Yedekler listesinde
+    # (kopyala düğmesiyle) zaten var, iletide üç satıra yayılıyordu.
+    return ("Yedek alındı: %s (%s, %d kayıt, bütünlük: ok). Geri yükleme komutu Yedekler listesinde."
+            % (bilgi["ad"], yedek.boyut_metni(bilgi["boyut"]), bilgi["kayit"]))
 
 
 def son_islemler(conn, n=30):
@@ -426,7 +459,7 @@ def kullanicilari_ara(conn,q='',durum='hepsi',sure='',limit=200):
 
 
 def kullanici_durum(conn,tg_id):
-    tg_id=_id(tg_id)
+    tg_id=_var_olan_id(tg_id)
     r=conn.execute('SELECT * FROM tg_kullanicilar WHERE id=?',(tg_id,)).fetchone()
     if not r:raise ValueError('Telegram kullanıcısı bulunamadı.')
     d=dict(r);d['oturumlar']=[]
@@ -437,33 +470,33 @@ def kullanici_durum(conn,tg_id):
     return d
 
 
-def tam_sifirla(ayar,conn,tg_id,kim='panel'):
-    tg_id=_id(tg_id)
+def tam_sifirla(ayar,conn,tg_id,kim='panel',ip=None):
+    tg_id=_var_olan_id(tg_id)
     with db.transaction(conn):
-        conn.execute('UPDATE tg_kullanicilar SET onayli=0,engelli=0,engel_sebep=NULL,deneme=0 WHERE id=?',(tg_id,))
+        _guncelle_var_mi(conn.execute('UPDATE tg_kullanicilar SET onayli=0,engelli=0,engel_sebep=NULL,deneme=0 WHERE id=?',(tg_id,)))
         conn.execute('DELETE FROM tg_oturumlar WHERE user_id=?',(tg_id,))
         conn.execute('DELETE FROM tg_girisler WHERE user_id=?',(tg_id,))
         iid=_islem(conn,'tam_sifirla',kim,'Kullanıcı tam sıfırlandı: '+tg_id)
-        _denetle(conn,kim,'bot_tam_sifirla',yeni=tg_id)
+        _denetle(conn,kim,'bot_tam_sifirla',yeni=tg_id,ip=ip,hedef_id=tg_id)
     return iid
 
 
-def bot_kontrol(ayar,conn,duraklat,kim='panel'):
+def bot_kontrol(ayar,conn,duraklat,kim='panel',ip=None):
     with db.transaction(conn):
         db.ayar_yaz(conn,'bot_durdur','1' if duraklat else '0')
         iid=_islem(conn,'bot_duraklat' if duraklat else 'bot_surdur',kim,'Bot duraklatıldı' if duraklat else 'Bot sürdürülüyor')
-        _denetle(conn,kim,'bot_kontrol',yeni='duraklat' if duraklat else 'surdur')
+        _denetle(conn,kim,'bot_kontrol',yeni='duraklat' if duraklat else 'surdur',ip=ip)
     return iid
 
 
-def tekrar_dene(ayar,conn,update_id=None,kim='panel'):
+def tekrar_dene(ayar,conn,update_id=None,kim='panel',ip=None):
     with db.transaction(conn):
         if update_id is not None:
             changed=conn.execute("UPDATE tg_gelen SET durum='bekliyor',deneme=0,hata=NULL,guncelleme=? WHERE update_id=? AND durum='olu'",(_simdi(),int(update_id))).rowcount
         else:
             changed=conn.execute("UPDATE tg_gelen SET durum='bekliyor',deneme=0,hata=NULL,guncelleme=? WHERE durum='olu'",(_simdi(),)).rowcount
         _islem(conn,'inbox_tekrar',kim,f'{changed} başarısız güncelleme tekrar kuyruğuna alındı')
-        _denetle(conn,kim,'bot_inbox_tekrar',yeni=str(changed))
+        _denetle(conn,kim,'bot_inbox_tekrar',yeni=str(changed),ip=ip)
     return changed
 
 
