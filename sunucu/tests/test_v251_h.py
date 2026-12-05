@@ -201,7 +201,7 @@ def test_kayit_penceresi_json_alanlari(web):
     bos = bos.get('kayit', bos)
     assert bos['kategori_basligi'] == '' and bos['kategori_gosterim'] == ''
     js = (ROOT / 'app' / 'static' / 'panel.js').read_text(encoding='utf-8')
-    assert "['Kategori',k.kategori_gosterim||k.kategori]" in js
+    assert "['Kategori',k.kategori_gosterim||k.kategori||KATEGORI_YOK]" in js  # 2.6.0-S1 (S1-08): boş kategori "Kategori yok"
 
 
 def test_kayitlar_excel_ham_sutun_ayni_baslik_sutunu_sonda(web):

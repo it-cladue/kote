@@ -515,3 +515,82 @@ body.lightbox-acik { overflow: hidden; }
 /* Yeniden deneme süresi doldu, görsel hâlâ hazırlanıyor (panel.js): kutunun altında "Sayfayı yenileyin" şeridi. */
 .kayit-sayfa .gorsel-yenileyin { position: relative; }
 .kayit-sayfa .gorsel-yenileyin::after { content: 'Sayfayı yenileyin'; position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 2px; background: rgba(15, 23, 42, .72); color: #fff; font-size: 10px; font-weight: 700; line-height: 1.2; text-align: center; pointer-events: none; }
+
+/* ===== 2.6.0-S1: Kayıtlar sayfası ve kayıt penceresi (rol denetimi düzeltmeleri) ===== */
+/* S1-03: telefonda dört durum sekmesi tek satırda ve ekranda (kaydırma ipucu gerekmez): "Onay bekleyen" kısa adla "Bekleyen" olur,
+   dolgu daralır; "+N" ve "onay bekleyenler gösterilmez" notları alt satıra geçer. Ekleyen adı kelime ortasından bölünmez. */
+.kayit-sayfa .sekme-ad-kisa { display: none; }
+@media (max-width: 620px) {
+  .kayit-sayfa .sekmeler { flex-wrap: wrap; overflow-x: visible; }
+  .kayit-sayfa .sekme { padding: 7px 10px; font-size: 13.5px; }
+  .kayit-sayfa .sekme b { margin-left: 3px; }
+  .kayit-sayfa .sekme-ad-uzun { display: none; }
+  .kayit-sayfa .sekme-ad-kisa { display: inline; }
+  .kayit-sayfa .sekmeler .bekleyen-disi-not, .kayit-sayfa .sekmeler .onaysiz-not { flex-basis: 100%; margin: 2px 4px; }
+}
+.kayit-sayfa .kayit-tablo td.k-ekleyen { overflow-wrap: break-word; }
+/* S1-04: "+N onay bekleyen daha" notu sekmelerden ayrı okunur */
+.kayit-sayfa .bekleyen-disi-not { align-self: center; }
+/* S1-06: koyu temada seçili "Tümü" çipi kart zemininden ayrışır (açık zemin, koyu yazı) */
+[data-theme="dark"] .kayit-sayfa .proje-cip.tumu { --renk: #e5e7eb; --cipyazi: #0b111d; }
+/* S1-07 / S1-08: kategori sütunu tek çip sistemi; Manuel kayıt çipi katalog çipiyle aynı ölçüde, boş kategori soluk "Kategori yok" */
+.kayit-sayfa td.k-kategori .kategori-manuel, .kayit-sayfa .kart-bilgi .kat .kategori-manuel, .kayit-sayfa #m-kategori.kategori-manuel {
+  min-height: var(--cip-yukseklik); padding: var(--cip-dolgu); font-size: var(--cip-yazi); line-height: var(--cip-satir); box-sizing: border-box; vertical-align: middle; }
+.kategori-yok { color: var(--soluk); font-weight: 500; }
+.kayit-sayfa .kart-bilgi .kat.kategori-rozet { font-size: var(--cip-yazi); line-height: var(--cip-satir); }  /* karttaki katalog çipi de çip ölçüsünde (.kart-bilgi .kat 12,5 px'i ezilir) */
+/* S1-09: kart görünümünde Bekliyor / ⏱ / Detay satırı kartın dibinde; aynı sıradaki kartlarda aynı hizada */
+.kayit-sayfa .kart-izgara .kayit-kart { display: flex; flex-direction: column; }
+.kayit-sayfa .kart-izgara .kart-bilgi { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.kayit-sayfa .kart-izgara .kart-eylem { order: 10; margin-top: auto; padding-top: 9px; margin-bottom: 5px; }
+/* S1-10: galerideki "Görsel yok" kutusu temaya uyar (kart görünümüyle aynı açık gri; koyu temada eski koyu zemin) */
+.kayit-sayfa .galeri-gorsel .gorsel-yok-kutu { background: var(--yuzey-3); color: var(--soluk); }
+.kayit-sayfa .galeri-gorsel .gorsel-yok-kutu.kayip { color: #9a3412; }
+.kayit-sayfa .galeri-gorsel .gorsel-yok-kutu.acilmadi { color: #b91c1c; }
+/* "Görsel açılamadı" (yükleme hatası) ve "Gyazo linki açılmıyor" kutuları da aynı zeminde */
+.kayit-sayfa .galeri-gorsel.hatali, .kayit-sayfa .galeri-gorsel.acilmadi { background: var(--yuzey-3); }
+.kayit-sayfa .galeri-gorsel.hatali::after { color: var(--soluk); }
+.kayit-sayfa .galeri-gorsel.acilmadi::after { color: #b91c1c; }
+[data-theme="dark"] .kayit-sayfa .galeri-gorsel.hatali, [data-theme="dark"] .kayit-sayfa .galeri-gorsel.acilmadi { background: #0f172a; }
+[data-theme="dark"] .kayit-sayfa .galeri-gorsel.hatali::after { color: #94a3b8; }
+[data-theme="dark"] .kayit-sayfa .galeri-gorsel.acilmadi::after { color: #fca5a5; }
+[data-theme="dark"] .kayit-sayfa .galeri-gorsel .gorsel-yok-kutu { background: #1f2937; color: #94a3b8; }
+[data-theme="dark"] .kayit-sayfa .galeri-gorsel .gorsel-yok-kutu.kayip { color: #fdba74; }
+[data-theme="dark"] .kayit-sayfa .galeri-gorsel .gorsel-yok-kutu.acilmadi { color: #fca5a5; }
+/* S1-13: telefonda satır seçim kutuları "Sayfadakileri seç" kutusuyla aynı boyda */
+@media (max-width: 700px) {
+  .kayit-sayfa .kayit-tablo td.sec-sutun .kayit-sec { width: 24px; height: 24px; margin: 8px 6px 8px 4px; }
+}
+/* S1-12: bilgisayarda pencerenin görsel sütunu pencere boyunca uzanır (altında boş alan kalmaz); kaydırma yalnız bilgi sütunundadır,
+   görsel ve Büyüt / İndir çubuğu her zaman görünür. Telefonda (≤900 px) eski akış (tek sütun) kalır. */
+@media (min-width: 901px) {
+  .kayit-sayfa .modal-govde { grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+  .kayit-sayfa .modal-bilgi { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+  .kayit-sayfa .modal-gorsel { position: relative; align-self: stretch; min-height: 0; max-height: none; }
+  .kayit-sayfa .modal-gorsel .gorsel-sahne { min-height: 0; }
+}
+/* Devir (dönem satırı): "N kayıt inceleme bekliyor" tek parça; dar ekranda bölünmez */
+.kayit-sayfa .sonuc-sayi { white-space: nowrap; }
+/* S1-11: sayfa içi onay çubuğu (confirm()/prompt() yerine; Bekleyen onaylar'daki çubukla aynı görünüm) */
+.kp-onay { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 95; width: min(640px, calc(100% - 24px)); box-sizing: border-box;
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 12px;
+  background: var(--kart); color: var(--yazi); border: 1px solid var(--cizgi-koyu); border-top: 4px solid var(--turuncu, #d97706); box-shadow: var(--golge-2); }
+.kp-onay.gizli { display: none; }
+.kp-onay.pencerede { bottom: 24px; }
+.kp-onay p { margin: 0; font-weight: 600; flex: 1 1 240px; overflow-wrap: anywhere; }
+.kp-onay .kp-onay-sebep { flex: 1 1 100%; display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.kp-onay .kp-onay-sebep.gizli { display: none; }
+.kp-onay .kp-onay-sebep input { min-height: var(--girdi-yukseklik, 40px); box-sizing: border-box; width: 100%; }
+.kp-onay-dugmeler { display: flex; gap: 8px; }
+.kp-onay-dugmeler .btn { min-height: var(--dugme-yukseklik, 40px); }
+/* İnceleme düzeltmeleri (2.6.0-S1):
+   S1-12 — Büyüt / İndir çubuğu gizliyken (görsel yok ya da açılmadı) ve küçük resim şeridi boşken kapsayıcı da gizlenir; görsel alanının
+   dibinde boş koyu kutu kalmaz. */
+.kayit-sayfa .gorsel-arac:has(> .gorsel-dugmeler.gizli):not(:has(> .gorsel-kucukler > *)) { display: none; }
+/* S1-11 — onay çubuğu akışta (satır içi): pencerede eylem düğmelerinin altında, sayfada toplu işlem çubuğunun altında; hiçbir düğmeyi örtmez. */
+.kp-onay.satir-ici { position: static; left: auto; bottom: auto; transform: none; width: auto; margin: 8px 0 0; box-shadow: none; z-index: auto; }
+.kayit-sayfa .toplu-arac + .kp-onay.satir-ici { margin-top: 8px; }
+/* S1-07 — galeri meta satırındaki katalog kategorisi de çip (tablo, kart ve pencere ile aynı biçim; Manuel kayıt çipiyle aynı ölçü) */
+.kayit-sayfa .galeri-bilgi .kategori-rozet, .kayit-sayfa .galeri-bilgi .kategori-manuel {
+  min-height: var(--cip-yukseklik); padding: var(--cip-dolgu); font-size: var(--cip-yazi); line-height: var(--cip-satir); box-sizing: border-box; vertical-align: middle; }
+.kayit-sayfa .galeri-bilgi .kategori-yok { display: inline-flex; align-items: center; min-height: var(--cip-yukseklik); vertical-align: middle; }  /* çipsiz satır da aynı yükseklikte */
+/* ===== 2.6.0-S1 sonu ===== */

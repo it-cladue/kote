@@ -78,7 +78,9 @@ async function ekran(page, ad, secici) {
     await page.waitForSelector('#m-duzenle:not(.gizli)');
     dogrula(!(await page.locator('#m-duzenle-link-alan').isVisible()), 'görselli kayıtta görsel alanı görünüyor');
     await page.click('#m-duzenle-iptal');
-    dogrula(await page.locator('#m-gorsel-araclar').isVisible(), 'görsel eklenince araç çubuğu geri gelmedi');
+    // 2.6.0-S1 (S1-12): görsel yüklenirse araç çubuğu geri gelir; yüklenemezse (testte ağ yok) çubuk yerine "Linki yeni sekmede aç" yer tutucusu.
+    await page.waitForFunction(() => { const a = document.getElementById('m-gorsel-araclar'), y = document.getElementById('m-gorsel-yok'); return !a.classList.contains('gizli') || !y.classList.contains('gizli'); });
+    dogrula(await page.locator('#m-gorsel-araclar').isVisible() || /Linki yeni sekmede aç/.test(await page.textContent('#m-gorsel-yok')), 'görsel eklenince araç çubuğu ya da bağlantılı yer tutucu gelmedi');
     await ekran(page, 'k1-pencere-gorsel-eklendi', '#modal .modal-icerik');
 
     adim('lider-talep-ipucu');

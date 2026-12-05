@@ -187,7 +187,7 @@ def test_a3_sayilar_admin_kt_karma_ve_yalniz_okuyan(web):
         assert _sayac(html, 'bekleyen') == sekme, ad
         assert html.count('class="kayit ') == sekme, ad                                    # liste sayıyla birebir
         if not_:
-            assert '+%d görüntüleyebildiğiniz projelerde' % not_ in html and 'id="bekleyen-disi-not"' in html, ad
+            assert '+%d onay bekleyen daha: PA (yalnız görüntüleme)' % not_ in html and 'id="bekleyen-disi-not"' in html, ad  # 2.6.0-S1 (S1-04): not metni
         else:
             assert 'id="bekleyen-disi-not"' not in html, ad
         ana = c.get('/').get_data(as_text=True)
@@ -417,7 +417,9 @@ def test_a6_js_sozdizimi_ve_kisayol_ipucu(web):
         assert r.returncode == 0, r.stderr
     c, a = web; login(c)
     html = c.get('/kayitlar').get_data(as_text=True)
-    assert 'O onayla ve sonraki · U geri al · S soru · D düzenle · Del sil · ? kısayollar' in html and 'id="m-kisayollar"' in html
+    # 2.6.0-S1 (S1-05): ipucu parçaları kaydın izinlerine göre gizlenir (data-kisayol); metin aynı kalır
+    assert ('<span data-kisayol="kt">O onayla ve sonraki · U geri al · </span><span data-kisayol="yorum">S soru · </span><span data-kisayol="duzenle">D düzenle · </span>'
+            '<span data-kisayol="sil">Del sil · </span>? kısayollar') in html and 'id="m-kisayollar"' in html
     assert '<kbd>U</kbd> son onayı geri al' in html
 
 

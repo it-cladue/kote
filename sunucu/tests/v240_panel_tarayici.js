@@ -67,7 +67,7 @@ async function bekleyenler(browser) {
   const sira = await page.$$eval('#kayit-sonuclari .kayit[data-id]', (els) => els.map((e) => +e.getAttribute('data-id')));
   dogrula(JSON.stringify(sira) === JSON.stringify([IDS.a, IDS.b, IDS.c, IDS.d]), 'en eski önce değil: ' + sira);
   dogrula((await page.textContent('#sayac-bekleyen')).trim() === '4', 'sekme sayısı yalnız onay projelerini saymalı');
-  dogrula((await page.textContent('#bekleyen-disi-not')).indexOf('+1 görüntüleyebildiğiniz projelerde') >= 0, '+N notu yok');
+  dogrula((await page.textContent('#bekleyen-disi-not')).indexOf('+1 onay bekleyen daha: ') /* 2.6.0-S1 (S1-04): not metni */ >= 0, '+N notu yok');
   const rozet = await page.$$eval('#kayit-sonuclari .kayit .bekleme-rozet', (els) => els.map((e) => e.className.replace('bekleme-rozet', '').trim() + ':' + e.textContent.trim()));
   dogrula(rozet.join('|') === 'kirmizi:4 gün|turuncu:5 sa|normal:30 dk|normal:10 dk', 'bekleme rozetleri: ' + rozet.join('|'));
   dogrula((await page.inputValue('#siralama')).indexOf('sirala=eski') >= 0, 'sıralama seçicisi eski önce göstermeli');
@@ -122,13 +122,15 @@ async function bekleyenler(browser) {
   await bekle(500);
   dogrula(await kayitDurumu(page, IDS.a) === 0, 'düzenleme formu açıkken O onaylamamalı');
   await page.click('#m-duzenle-iptal');
-  let sorulan = '';
-  page.once('dialog', async (d) => { sorulan = d.message(); await d.dismiss(); });
+  // 2.6.0-S1 (S1-11): silme onayı tarayıcının prompt() kutusu yerine sayfa içi onay çubuğu (#kp-onay); Esc vazgeçer.
   await page.locator('#modal .modal-kapat').focus();
   await page.keyboard.press('Delete');
-  await page.waitForFunction(() => true);
   await bekle(300);
+  const sorulan = await page.evaluate(() => { const e = document.querySelector('#kp-onay:not(.gizli)'); return e ? e.textContent : ''; });
   dogrula(sorulan.indexOf('silinenlere') >= 0, 'Delete silme onayını açmalı: ' + sorulan);
+  await page.keyboard.press('Escape');
+  await bekle(200);
+  dogrula(await page.locator('#modal .modal-icerik').isVisible() && !(await page.locator('#kp-onay').isVisible()), 'Esc onay çubuğunu kapatmalı, pencere açık kalmalı');
   dogrula(await kayitDurumu(page, IDS.a) === 0, 'vazgeçilen silme kaydı değiştirmemeli');
 
   adim('onayla-ve-sonraki-geri-al');

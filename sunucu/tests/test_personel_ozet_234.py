@@ -116,7 +116,7 @@ def B(k):
 
 
 def sonuc_sayisi(html):
-    m = re.search(r'<p class="sonuc-ozeti"><b>(\d+)</b> kayıt', html)
+    m = re.search(r'<p class="sonuc-ozeti">(?:<span class="sonuc-sayi" id="sonuc-sayi">)?<b>(\d+)</b> kayıt', html)  # 2.6.0-S1: sayı span içinde
     assert m, html[:500]
     return int(m.group(1))
 

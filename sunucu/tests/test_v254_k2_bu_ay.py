@@ -557,12 +557,12 @@ def test_yalniz_goruntulenen_bekleyen_notu_sekme_kuralina_uyar(web, monkeypatch)
     login(c, 'karma')
     html = sayfa(c, '/kayitlar', durum='bekleyen', tarih_alani='onay')
     assert sayac(html, 'bekleyen') == 1 and var(html, 'OFBEK')
-    assert 'id="bekleyen-disi-not"' in html and '+1 görüntüleyebildiğiniz projelerde' in html, re.findall(r'bekleyen-disi[^<]*', html)[:3]
+    assert 'id="bekleyen-disi-not"' in html and '+1 onay bekleyen daha: PA (yalnız görüntüleme)' in html, re.findall(r'bekleyen-disi[^<]*', html)[:3]
     # Ölçütsüz varsayılan ay da aynı sayıyı verir; tüm tarihlerde PA'nın iki bekleyeni sayılır.
     html = sayfa(c, '/kayitlar', durum='bekleyen')
-    assert '+1 görüntüleyebildiğiniz projelerde' in html
+    assert '+1 onay bekleyen daha: PA (yalnız görüntüleme)' in html
     html = sayfa(c, '/kayitlar', durum='bekleyen', donem='hepsi')
-    assert '+2 görüntüleyebildiğiniz projelerde' in html
+    assert '+2 onay bekleyen daha: PA (yalnız görüntüleme)' in html
 
 
 def test_excel_bu_gorunum_sekmenin_durumunu_tasir(kasim):

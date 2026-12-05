@@ -157,7 +157,7 @@ def test_sayfa_yonetici_icin_gruplari_ve_derin_baglantilari_gosterir(web):
     # 2.5.1 (H): bağlantı ham yazım süzgeciyle (kategori_yazim) açılır; başlığa çevrilmez, Toplam'la aynı kalır
     assert '/kayitlar?durum=hepsi&amp;donem=hepsi&amp;kategori_yazim=30+G%C3%9CN&amp;silinmemis=1' in html  # Toplam gibi silinmişler hariç; 2.5.4 (K2): tüm tarihler
     liste = c.get('/kayitlar?durum=hepsi&kategori=30+G%C3%9CN&gorunum=tablo').data.decode()
-    assert re.search(r'<p class="sonuc-ozeti"><b>2</b> kayıt', liste)
+    assert re.search(r'<p class="sonuc-ozeti">(?:<span class="sonuc-sayi" id="sonuc-sayi">)?<b>2</b> kayıt', liste)  # 2.6.0-S1: sayı span içinde
 
 
 def test_yetki_ve_csrf(web):
@@ -350,9 +350,9 @@ def test_kayitlar_suzgeci_personel_raporu_ve_katalog_sayilari(web):
     # Kayıtlar süzgeci (tüm durumlar = silinmişler dahil) birleşmiş değeri görür
     g2 = grup_haritasi(a)
     liste = c.get('/kayitlar?durum=hepsi&kategori=30g%C3%BCn&gorunum=tablo').data.decode()
-    assert int(re.search(r'<p class="sonuc-ozeti"><b>(\d+)</b> kayıt', liste).group(1)) == g2['30gün']['hepsi']
+    assert int(re.search(r'<p class="sonuc-ozeti">(?:<span class="sonuc-sayi" id="sonuc-sayi">)?<b>(\d+)</b> kayıt', liste).group(1)) == g2['30gün']['hepsi']
     bos = c.get('/kayitlar?durum=hepsi&kategori=30+G%C3%9CN&gorunum=tablo').data.decode()
-    assert re.search(r'<p class="sonuc-ozeti"><b>0</b> kayıt', bos)
+    assert re.search(r'<p class="sonuc-ozeti">(?:<span class="sonuc-sayi" id="sonuc-sayi">)?<b>0</b> kayıt', bos)
     # API kategori süzgeci de
     api_liste = c.get('/api/v1/kayitlar?kategori=btagsz&adet=500', headers=B).get_json()
     assert api_liste['toplam'] == g2['btagsz']['toplam']

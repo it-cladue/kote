@@ -217,7 +217,7 @@ def test_edit_category_must_come_from_project_catalog(web):
     cats = c.get('/kategoriler.json?proje=OF').json['kategoriler']; assert 'HGST' in cats
     # Süperadmin bile tanımsız kategori yazamaz: 400 + okunur mesaj
     r = c.post(f'/kayit/{kid}/duzenle', data={'csrf': csrf(c), 'kategori': 'YENIKAT'})
-    assert r.status_code == 400 and 'OF projesinde tanımlı değil' in r.json['hata'] and 'Katalog' in r.json['hata']
+    assert r.status_code == 400 and 'OF projesinde tanımlı değil' in r.json['hata'] and 'Proje / Kategoriler' in r.json['hata']  # 2.6.0-S1 (S1-14): menüdeki ad
     # Büyük/küçük harf farkı listedeki adla eşlenir
     assert c.post(f'/kayit/{kid}/duzenle', data={'csrf': csrf(c), 'kategori': 'hgst', 'personel': 'yeni'}).json['ok']
     con = db.baglan(a['DB']); row = con.execute('SELECT kategori FROM kayitlar WHERE id=?', (kid,)).fetchone(); con.close()

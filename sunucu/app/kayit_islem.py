@@ -104,6 +104,9 @@ def duzenle(c, r, degerler, kim, ip=None, kategori_adlari=None, admin=False, aci
     for v in vals.values():
         if KONTROL_RX.search(v):
             raise IslemHatasi(400, 'Alanlarda kontrol karakteri kullanılamaz.')
+    # 2.6.0-S1 (S1-01): dolu personel kodu boşaltılamaz (Kanıt ekle formunda da zorunludur); kodu zaten boş eski kayıt düzenlenebilir.
+    if 'personel' in vals and not vals['personel'] and str(r['personel'] or '').strip():
+        raise IslemHatasi(400, 'Personel kodu boş bırakılamaz.')
     if 'kategori' in vals and vals['kategori'] == str(r['kategori'] or '').strip()[:500]:
         del vals['kategori']   # kaydın kendi yazımı: dokunulmaz (ör. ' HGST ', 'CD', 'BTAGSZ' aynen kalır)
     if 'kategori' in vals:
@@ -111,7 +114,7 @@ def duzenle(c, r, degerler, kim, ip=None, kategori_adlari=None, admin=False, aci
             tanimli = list(kategori_adlari or [])
             eslesen = next((k for k in tanimli if tr_kucuk(k) == tr_kucuk(vals['kategori'])), None)
             if eslesen is None:
-                raise IslemHatasi(403 if not admin else 400, KATALOGDAN_SECILMELI + ' "' + vals['kategori'] + '" kategorisi ' + str(r['proje']) + ' projesinde tanımlı değil; yalnız listeden seçin. Yeni kategori gerekiyorsa Yönetim → Katalog bölümünden eklenir.')
+                raise IslemHatasi(403 if not admin else 400, KATALOGDAN_SECILMELI + ' "' + vals['kategori'] + '" kategorisi ' + str(r['proje']) + ' projesinde tanımlı değil; yalnız listeden seçin. Yeni kategori gerekiyorsa Yönetim → Proje / Kategoriler bölümünden eklenir.')
             vals['kategori'] = eslesen
             kat = katalog_kategorisi(c, r['proje'], etiket=eslesen) or _genel_kategori(c, eslesen)
             if kat:

@@ -160,9 +160,9 @@ def test_kart_kutulari_ve_ad_baglantilari_kayitlarla_birebir(web):
             if 'sutun=tip' not in sorgu:  # kategori seçiliyken kartta yalnız o kategorinin kutusu kalır
                 assert all(len(re.findall(r'class="po-kat-kutu"', k)) == 1 for _, k in kartlar)
     assert denenen >= 80
-    # Boş kategori Kayıtlar'da '(boş)' olarak görünür.
+    # Boş kategori Kayıtlar süzgecinde seçili görünür (2.6.0-S1 / S1-08: tablo, kart ve pencere ile aynı ad, "Kategori yok").
     sayfa = c.get('/kayitlar?durum=hepsi&kategori=__bos__&silinmemis=1').get_data(as_text=True)
-    assert '(boş) — kategorisi olmayanlar' in sayfa
+    assert '<option value="__bos__" selected>Kategori yok (kategorisi olmayanlar)</option>' in sayfa
 
 
 def test_kirpma_ic_bosluk_ve_turkce_harf_kayitlarla_birebir(web):
