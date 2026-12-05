@@ -303,6 +303,31 @@ def test_superadmin_belirler_ama_goremez(web):
     assert goster(c, 'okur').json['sifre'] == sifre
 
 
+def test_sifre_goruntule_satiri_yalniz_sahipte(web):
+    """Koordinatör kararı (birleştirme): 'sifre_goruntule' teknik olaydır. İşlem Geçmişi'nde "Şifre görüntüleme" satırını
+    yalnız sahip görür; süperadmin şifreyi de, sahibin kime baktığını da görmez. 'sifre_belirle' hesap olayıdır (ikisi görür)."""
+    c, a = web
+    hesap(a, 'sahip1', 'sahip'); hesap(a, 'okur', 'OF:oku')
+    kullanicilar.guncelle(a, 'testadmin', iki_adim_zorunlu=0)
+    from app import teknik_yuzey
+    assert teknik_yuzey.teknik_islem_mi('sifre_goruntule') and not teknik_yuzey.teknik_islem_mi('sifre_belirle')
+    login(c, 'sahip1')
+    assert belirle(c, a, 'okur', yeni_sifre='Elle-Yazilan-Sifre-42').status_code == 302
+    assert goster(c, 'okur').status_code == 200
+    assert len(satirlar(a, "SELECT 1 FROM denetim WHERE islem='sifre_goruntule'")) == 1
+    den = c.get('/denetim').data.decode()
+    assert 'Şifre görüntüleme' in den and 'Şifre belirleme' in den
+    csv = c.get('/denetim.csv').data.decode('utf-8', 'replace')
+    assert 'Şifre görüntüleme' in csv
+    cikis(c); login(c)  # süperadmin
+    den = c.get('/denetim').data.decode()
+    assert 'Şifre görüntüleme' not in den and 'sifre_goruntule' not in den and 'Şifre belirleme' in den
+    csv = c.get('/denetim.csv').data.decode('utf-8', 'replace')
+    assert 'Şifre görüntüleme' not in csv and 'sifre_goruntule' not in csv
+    ana = c.get('/').data.decode()
+    assert 'Belirlenen şifreyi görüntüledi' not in ana
+
+
 def test_superadmin_yetki_sinirlari(web):
     c, a = web
     hesap(a, 'sahip1', 'sahip'); hesap(a, 'ikinci', 'admin')

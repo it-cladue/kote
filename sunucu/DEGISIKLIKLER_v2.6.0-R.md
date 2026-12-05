@@ -49,8 +49,9 @@ gösterilip kayboluyordu; yönetici şifreyi kendisi yazamıyordu.
   2.6.0 öncesi açılmış hesap, sunucu komutu) not nötrdür: "Saklanan şifre yok; görülemez (şifre 2.6.0'dan önce, sunucu
   komutuyla ya da başka yoldan konmuş olabilir). Gerekirse yeni şifre belirleyin." "İlk girişte değiştirsin" işaretinin kaldırılması ve hesabı pasife almak kopyayı silmez.
 - Süperadmin bu satırı görmez; görme ucu ona 403 verir. Her görüntüleme İşlem Geçmişi'ne "Şifre görüntüleme" olarak
-  yazılır (aynı sahip ve kişi için dakikada en çok bir satır). Bu satırda şifre yoktur; süperadmin İşlem Geçmişi'nde
-  kimin hangi hesabın şifresine ne zaman baktığını görür (bkz. "Koordinatör için → Operatöre sorulacak").
+  yazılır (aynı sahip ve kişi için dakikada en çok bir satır). Bu satırda şifre yoktur. Birleştirmede koordinatör bu
+  olayı teknik olay kümesine aldı (`teknik_yuzey.TEKNIK_ISLEMLER`): satır yalnız sahibin İşlem Geçmişi'nde görünür,
+  süperadmin görmez.
 - Listede düğme yoktur; Durum hücresinin üzerine gelince "Belirlenen şifre sahipte görülebilir" notu çıkar.
 - Sınır: anahtar aynı sunucudadır. Veritabanı ya da yedek tek başına ele geçerse şifreler okunmaz; sunucuya kök (root)
   erişimi olan biri ise çözebilir. `SESSION_SECRET` değişirse eskisini `SESSION_SECRET_ESKI`'de tutun; oradan da silinirse
@@ -218,6 +219,6 @@ cerceveli`). (3) "Görülemez" notu hesabın durumuna göre (`test_gorulemez_not
 İnceleme düzeltmelerinden sonra tarayıcı testi yeniden koşuldu ve 14 ekran görüntüsü (1366 açık / 390 koyu) yeniden
 alındı; elle belirlenen şifre kartı artık "BELİRLEDİĞİNİZ ŞİFRE / okur için şifre / Şifre" diye yazar.
 
-**Operatöre sorulacak (ürün kararı, değiştirilmedi):** 'sifre_goruntule' satırı teknik olay sayılmadı; süperadmin İşlem
-Geçmişi'nde "Şifre görüntüleme" satırını görür (şifre yok; kim, hangi hesap, ne zaman). Sahip kılavuzu bunu böyle yazar.
-Yalnız sahipte görünmesi istenirse 'sifre_goruntule' teknik olay kümesine eklenmeli (R bölgesi dışında).
+**Koordinatör kararı (birleştirmede):** 'sifre_goruntule' teknik olay kümesine alındı (`app/teknik_yuzey.py`); "Şifre
+görüntüleme" satırı yalnız sahibin İşlem Geçmişi'nde görünür, süperadmin görmez. Sahip kılavuzu buna göre düzeltildi;
+`test_v260_r_sifre.py::test_sifre_goruntule_satiri_yalniz_sahipte` bunu sınar.

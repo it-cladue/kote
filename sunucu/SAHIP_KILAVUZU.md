@@ -74,8 +74,8 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
 - **Geçerli şifreyi görme**: sizin ya da süperadminin belirlediği şifre, kişi değiştirene kadar Düzenle → İşlemler'in
   başında "Geçerli şifre" olarak durur. **Göster** şifreyi açar (30 saniye sonra yeniden gizlenir), **Kopyala** panoya
   alır. "Belirleyen" ve zaman da yazar. Her görüntüleme İşlem Geçmişi'ne "Şifre görüntüleme" olarak yazılır (aynı kişi
-  için dakikada en çok bir satır). Şifrenin kendisi yalnız sizde; süperadmin şifreyi göremez. Süperadmin İşlem
-  Geçmişi'nde yalnız "Şifre görüntüleme" satırını (kim, hangi hesap, ne zaman; şifre yazmaz) görür.
+  için dakikada en çok bir satır). Şifrenin kendisi yalnız sizde; süperadmin şifreyi göremez. "Şifre görüntüleme"
+  satırı teknik olaydır: süperadminin İşlem Geçmişi'nde görünmez, yalnız sizde görünür.
 - Kişi şifresini kendisi değiştirirse (Şifre sayfası) ya da şifre sunucuda `sifre-sifirla` ile değişirse saklanan kopya
   silinir ve "Kişi kendi şifresini belirledi; görülemez. Gerekirse yeni şifre belirleyin." yazar. Kişi hiç giriş
   yapmadıysa ya da şifresi 2.6.0'dan önce veya sunucu komutuyla konduysa not "Saklanan şifre yok; görülemez (…)" der.
