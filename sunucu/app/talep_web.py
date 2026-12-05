@@ -322,7 +322,31 @@ def talepler():
                              kategoriler=kategoriler(kayit['proje']))
         liste.append(t)
     return render_template('talepler.html', talepler=liste, sekme=sekme, sekmeler=SEKMELER, sayilar=sayilar, yonetici=yonetici,
-                           tur=tur, turler=talep.TURLER, bilgi_adlari=talep.BILGI_ADLARI)
+                           tur=tur, turler=talep.TURLER, bilgi_adlari=talep.BILGI_ADLARI,
+                           talep_acabilir=yonetici or _talep_acabilir())
+
+
+def _talep_acabilir():
+    """2.6.0-S3 (S3-01): hesap erişebildiği projelerin en az birinde düzeltme talebi açabilir mi (onay, düzenleme ya da silme)?"""
+    return any(talep.acabilir_mi(g.yk, p) for p in P._allowed())
+
+
+def taleplerim_menu():
+    """2.6.0-S3 (S3-01): proje kullanıcısının üst menüsündeki 'Taleplerim' bağlantısı: talep açabilen ya da daha önce açtığı
+    talebi olan (yetkisi sonradan daraltılmış) proje kullanıcısında görünür. Süperadmin / sahip Yönetim menüsünü kullanır."""
+    if not g.get('k') or g.get('iki_adim_kilit') or talep.yonetici_mi(g.get('yk')):
+        return False
+    # 2.6.0-S3 (inceleme): base.html her çizimde çağırır; yetki taraması ve sorgu istek başına bir kez (g üzerinde tutulur).
+    onbellek = g.get('_taleplerim_menu')
+    if onbellek is not None:
+        return onbellek
+    try:
+        sonuc = bool(_talep_acabilir()) or _c().execute(
+            'SELECT 1 FROM talepler WHERE acan=? LIMIT 1', (_kim(),)).fetchone() is not None
+    except Exception:
+        sonuc = False
+    g._taleplerim_menu = sonuc
+    return sonuc
 
 
 # ---------------------------------------------------------------- kayıt
@@ -352,7 +376,7 @@ def kaydet(app, panel):
                 sayi = talep.acik_sayisi(panel.baglanti())
             except Exception:
                 sayi = 0
-        return dict(talep_acik=sayi)
+        return dict(talep_acik=sayi, taleplerim_menu=taleplerim_menu)
 
 
 def bildirim_hedefi(olay):

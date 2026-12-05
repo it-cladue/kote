@@ -19,7 +19,7 @@ import sys
 from datetime import datetime
 from functools import wraps
 
-from flask import Blueprint, abort, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, g, redirect, render_template, request, session, url_for
 
 from . import bot_bildirim, db, kisi_kisit, yetki
 
@@ -417,13 +417,19 @@ def duzenle(tg_id):
     if request.method == 'POST':
         try:
             mesaj = _kaydet(c, tg_id, yonetici, kapsam, aktif, grid)
-            return redirect(url_for('kisiler.duzenle', tg_id=tg_id, m=mesaj))
+            # 2.6.0-S3 (S3-04): ileti URL'de (?m=) taşınmaz; oturumda bu kişiye bağlı tek seferlik saklanır. Böylece kimse panelin
+            # kendi iletisi gibi görünen bir bağlantı hazırlayamaz, sayfa yenilenince de ileti yeniden çıkmaz.
+            session['kisi_mesaj'] = [tg_id, mesaj]
+            return redirect(url_for('kisiler.duzenle', tg_id=tg_id))
         except kisi_kisit.Cakisma as e:
             mesaj, durum_kodu = 'Hata: ' + str(e), 409
         except ValueError as e:
             mesaj, durum_kodu = 'Hata: ' + str(e), 400
     else:
-        mesaj = request.args.get('m', '')[:200] or None
+        bekleyen = session.get('kisi_mesaj')
+        if isinstance(bekleyen, list) and len(bekleyen) == 2 and bekleyen[0] == tg_id:
+            session.pop('kisi_mesaj', None)
+            mesaj = str(bekleyen[1])[:200] or None
     d = kisi_kisit.durum(c, tg_id)
     bugun = kisi_kisit.bugunku_sayi(c, tg_id)
     kapsam_sql = '' if yonetici else ' AND proje IN (' + _yer(len(kapsam)) + ')'

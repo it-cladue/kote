@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from . import kategori_baslik
+
 _PAGE_SIZE = 50
 _STRICT_TG_ID = re.compile(r"[0-9]+\Z")
 _CONFIDENT_SOURCES = ("kesin", "telegram")
@@ -132,11 +134,23 @@ def _bos_sayac() -> dict[str, int]:
     return {"sessiz": 0, "telesekreter": 0, "diger": 0, "toplam": 0}
 
 
-def _capraz_tablo(conn: Any, where: str, params: list[Any]) -> dict[str, Any]:
-    """Kategori × tip çapraz tablosu: satır kategori, sütun tip, satır/sütun toplamları; proje birden fazlaysa proje alt toplamları."""
+def _baslik(harita: Any, kategori: Any, kategori_code: Any = None) -> str:
+    """2.6.0-S3 (S3-02): kaydın panel başlığı (Kayıtlar ve Rapor'la aynı: katalog adı, 'Manuel kayıt' ya da boş için '').
+    Harita yoksa (katalog okunamadı) eskisi gibi kırpılmış ham yazım."""
+    if harita is None:
+        return str(kategori or "").strip()
+    baslik = harita.baslik(kategori, kategori_code)
+    return "" if baslik == kategori_baslik.BOS else baslik
+
+
+def _capraz_tablo(conn: Any, where: str, params: list[Any], harita: Any = None) -> dict[str, Any]:
+    """Kategori × tip çapraz tablosu: satır kategori, sütun tip, satır/sütun toplamları; proje birden fazlaysa proje alt toplamları.
+    2.6.0-S3: satırlar ham yazıma göre değil başlığa göre gruplanır ('DDS', 'dds', ' DDS ' tek satır; katalogda olmayan
+    yazımlar 'Manuel kayıt')."""
     rows = conn.execute(
-        f"""SELECT COALESCE(NULLIF(TRIM(kategori), ''), '') AS kategori, COALESCE(tip, '') AS tip, proje, COUNT(*) AS adet
-              FROM kayitlar WHERE {where} GROUP BY 1, 2, 3""",
+        f"""SELECT COALESCE(NULLIF(TRIM(kategori), ''), '') AS kategori, COALESCE(kategori_code, '') AS kod,
+                   COALESCE(tip, '') AS tip, proje, COUNT(*) AS adet
+              FROM kayitlar WHERE {where} GROUP BY 1, 2, 3, 4""",
         tuple(params),
     ).fetchall()
     categories: dict[str, dict[str, int]] = {}
@@ -144,7 +158,8 @@ def _capraz_tablo(conn: Any, where: str, params: list[Any]) -> dict[str, Any]:
     total = _bos_sayac()
     for row in rows:
         code = _tip_kodu(row["tip"]); count = int(row["adet"] or 0)
-        for bucket in (categories.setdefault(row["kategori"], _bos_sayac()), projects.setdefault(row["proje"], _bos_sayac()), total):
+        baslik = _baslik(harita, row["kategori"], row["kod"])
+        for bucket in (categories.setdefault(baslik, _bos_sayac()), projects.setdefault(row["proje"], _bos_sayac()), total):
             bucket[code] += count; bucket["toplam"] += count
     satirlar = [dict(kategori=name or "— (kategori yok)", **values) for name, values in categories.items()]
     satirlar.sort(key=lambda item: (-item["toplam"], item["kategori"].casefold()))
@@ -186,12 +201,13 @@ def _user_metadata(conn: Any, identifier: str) -> dict[str, str | None]:
     select = "id, username, first_name" + (", ana_proje" if has_expected else "")
     row = conn.execute(f"SELECT {select} FROM tg_kullanicilar WHERE id=?", (identifier,)).fetchone()
     if not row:
-        return {"id": identifier, "username": "", "first_name": "", "ana_proje": None}
+        return {"id": identifier, "username": "", "first_name": "", "ana_proje": None, "kayitli": False}
     return {
         "id": str(row["id"]),
         "username": row["username"] or "",
         "first_name": row["first_name"] or "",
         "ana_proje": (row["ana_proje"] if has_expected else None),
+        "kayitli": True,  # 2.6.0-S3 (S3-03): tg_kullanicilar satırı var; Kişi ayarları açılabilir
     }
 
 
@@ -220,12 +236,12 @@ def _count_value(row: Any, key: str) -> int:
     return int(row[key] or 0)
 
 
-def _safe_rows(conn: Any, where: str, params: list[Any], page: int) -> tuple[list[dict[str, Any]], int]:
+def _safe_rows(conn: Any, where: str, params: list[Any], page: int, harita: Any = None) -> tuple[list[dict[str, Any]], int]:
     total = int(conn.execute(f"SELECT COUNT(*) FROM kayitlar WHERE {where}", tuple(params)).fetchone()[0])
     offset = (page - 1) * _PAGE_SIZE
     rows = conn.execute(
         f"""
-        SELECT id, proje, kategori, tarih, personel, uye_id, kt, silindi,
+        SELECT id, proje, kategori, kategori_code, tarih, personel, uye_id, kt, silindi,
                ekleyen_id, ekleyen_ad, ekleyen_guven, kaynak, surum
           FROM kayitlar
          WHERE {where}
@@ -237,6 +253,10 @@ def _safe_rows(conn: Any, where: str, params: list[Any], page: int) -> tuple[lis
     result: list[dict[str, Any]] = []
     for source_row in rows:
         row = dict(source_row)
+        # 2.6.0-S3 (S3-02): satırda başlık; ham yazım başlıktan farklıysa ikinci bilgi olarak.
+        row["kategori_basligi"] = _baslik(harita, row.get("kategori"), row.get("kategori_code"))
+        ham = str(row.get("kategori") or "").strip()
+        row["kategori_ham"] = ham if ham and ham != row["kategori_basligi"] else ""
         confidence = row.get("ekleyen_guven")
         # Eski/tahmini eşleşmeler görünür kalır; kesin kullanıcı göstergesi
         # hesaplanırken sessizce kullanılmış gibi gösterilmez.
@@ -250,6 +270,41 @@ def _safe_rows(conn: Any, where: str, params: list[Any], page: int) -> tuple[lis
     return result, total
 
 
+def _katalog_haritasi(conn: Any) -> Any:
+    """Katalog başlık haritası; katalog tabloları okunamazsa None (eski davranış: ham yazım)."""
+    try:
+        from . import katalog
+        return kategori_baslik.Harita(katalog.list_categories(conn, active_only=False))
+    except Exception:
+        return None
+
+
+def _kategori_secenekleri(conn: Any, scope: str, scope_params: list[Any], harita: Any, secili: str) -> list[dict[str, Any]]:
+    """2.6.0-S3 (S3-02): profil kategori süzgecinin seçenekleri — bu kişinin kapsam içi kayıtlarında geçen başlıklar (katalog
+    adları alfabetik, sonra 'Manuel kayıt' ve '(boş)'). Seçili değer listede yoksa (eski bağlantıdaki ham yazım) o da eklenir."""
+    adlar: set[str] = set()
+    manuel = bos = False
+    for row in conn.execute(
+        f"SELECT DISTINCT TRIM(COALESCE(kategori, '')) AS k, COALESCE(kategori_code, '') AS c FROM kayitlar WHERE {scope}",
+        tuple(scope_params),
+    ):
+        baslik = harita.baslik(row["k"], row["c"]) if harita is not None else (str(row["k"] or "").strip() or kategori_baslik.BOS)
+        if baslik == kategori_baslik.BOS:
+            bos = True
+        elif baslik == kategori_baslik.MANUEL and harita is not None:
+            manuel = True
+        else:
+            adlar.add(baslik)
+    out = [{"deger": ad, "ad": ad} for ad in sorted(adlar, key=str.casefold)]
+    if manuel:
+        out.append({"deger": kategori_baslik.MANUEL_DEGER, "ad": kategori_baslik.MANUEL})
+    if bos:
+        out.append({"deger": kategori_baslik.BOS_DEGER, "ad": kategori_baslik.BOS})
+    if secili and not any(s["deger"] == secili for s in out):
+        out.append({"deger": secili, "ad": kategori_baslik.deger_adi(secili)})
+    return out
+
+
 def get_profile(
     conn: Any,
     tg_id: Any,
@@ -258,6 +313,7 @@ def get_profile(
     superadmin: bool = False,
     onayli_zorunlu: Sequence[str] | None = None,
     ek_kosul: Any = None,
+    harita: Any = None,
 ) -> dict[str, Any]:
     """Bir Telegram ekleyenin, yalnızca izinli projelerdeki kanıt profilini döndürür.
 
@@ -275,6 +331,7 @@ def get_profile(
 
     metadata = _user_metadata(conn, identifier)
     assigned = metadata.pop("ana_proje", None)
+    kayitli = bool(metadata.pop("kayitli", False))
     # Atanmış fakat bu panel oturumunun kapsamı dışında kalan bir proje adı
     # asla dönüşe konmaz. Güvenilir, kapsam içi kanıt varsa onun göstergesi
     # kullanılabilir; yoksa gösterge belirsizdir.
@@ -286,6 +343,12 @@ def get_profile(
         expected_source = "hesaplanan" if expected_project else "belirsiz"
 
     current_filters = _normalise_filters(filters, allowed, expected_project)
+    if harita is None:
+        harita = _katalog_haritasi(conn)
+    if harita is not None:
+        # 2.6.0-S3 (S3-02): süzgeç değeri Kayıtlar'daki gibi kararlı değere çevrilir (katalog adı, '__manuel__', '__bos__' ya da
+        # eski bağlantıdaki ham yazım).
+        current_filters["kategori"] = kategori_baslik.kanonik(current_filters["kategori"], harita)
     # Tarih aralığı sayaçları, proje listesini, satırları ve çapraz tabloyu daraltır; beklenen proje ve erişim denetimi tüm geçmişe bakar.
     date_parts, date_params = _date_where(current_filters)
     ranged = " AND ".join([scope, *date_parts])
@@ -337,8 +400,13 @@ def get_profile(
         where_parts.append("proje=?")
         row_params.append(current_filters["project"])
     if current_filters["kategori"]:
-        where_parts.append("kategori COLLATE UNICODE_NOCASE=?")
-        row_params.append(current_filters["kategori"])
+        kosul = kategori_baslik.filtre_sql(current_filters["kategori"], harita) if harita is not None else None
+        if kosul:
+            where_parts.append(kosul[0])
+            row_params.extend(kosul[1])
+        else:
+            where_parts.append("kategori COLLATE UNICODE_NOCASE=?")
+            row_params.append(current_filters["kategori"])
     if current_filters["outside"] == "1":
         where_parts.append("proje<>?")
         row_params.append(expected_project)
@@ -350,20 +418,22 @@ def get_profile(
     elif state == "silinen":
         where_parts.append("silindi=1")
 
-    rows, total_filtered = _safe_rows(conn, " AND ".join(where_parts), row_params, current_filters["page"])
+    rows, total_filtered = _safe_rows(conn, " AND ".join(where_parts), row_params, current_filters["page"], harita)
     pages = max(1, (total_filtered + _PAGE_SIZE - 1) // _PAGE_SIZE)
     # Çapraz tablo bu görünümü (proje, kategori, durum sekmesi, tarih aralığı) izler; "Tümü" sekmesinde silinenler tabloya girmez.
     table_parts = list(where_parts) if state != "hepsi" else [*where_parts, "silindi=0"]
-    capraz = _capraz_tablo(conn, " AND ".join(table_parts), row_params)
+    capraz = _capraz_tablo(conn, " AND ".join(table_parts), row_params, harita)
     capraz["silinen_haric"] = state == "hepsi"
     link_args = {key: value for key, value in (("project", current_filters["project"]), ("kategori", current_filters["kategori"]),
                                               ("kt", current_filters["kt"] if current_filters["kt"] != "hepsi" else ""),
                                               ("outside", "1" if current_filters["outside"] == "1" else ""),
                                               ("tarih1", current_filters["tarih1"]), ("tarih2", current_filters["tarih2"])) if value}
     return {
+        "kategori_secenekleri": _kategori_secenekleri(conn, scope, scope_params, harita, current_filters["kategori"]),
         "capraz": capraz,
         "link_args": link_args,
         "user": metadata,
+        "kayitli": kayitli,
         "expected_project": expected_project,
         "expected_source": expected_source,
         "counts": counts,

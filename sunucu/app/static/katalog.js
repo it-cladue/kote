@@ -38,7 +38,8 @@
 
   function questionNode(question) {
     const item = make("fieldset", { "data-question": "", className: "katalog-soru" });
-    const legend = make("legend", {}, question.preset ? `Hazır soru: ${question.preset}` : "Özel soru");
+    /* 2.6.0-S3 (S3-11): başlıkta ham anahtar (uye_id) değil hazır sorunun adı ("Hazır soru: Üye ID"). */
+    const legend = make("legend", { className: "katalog-soru-baslik" }, question.preset ? `Hazır soru: ${presets[question.preset] ? presets[question.preset].label : question.preset}` : "Özel soru");
     item.append(legend);
 
     const key = make("input", { type: "text", maxlength: "40", pattern: "[a-z][a-z0-9_]{0,39}", "data-question-key": "", value: question.key || "",

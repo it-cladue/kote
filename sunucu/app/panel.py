@@ -2356,6 +2356,8 @@ def yonetim_kullanicilar():
             gorunen=db.metin_temizle(request.form.get('gorunen_ad') or '',120).strip()
             hedef=kullanicilar.bul(AYAR,ad) if op in ('guncelle','yetki','sifre','pasif','sahip_ata','iki_adim_sifirla','iki_adim_cihazlar','iki_adim_zorunlu') else None
             if op in ('guncelle','yetki','sifre','pasif','iki_adim_sifirla','iki_adim_cihazlar','iki_adim_zorunlu') and not hedef:raise ValueError('Hesap bulunamadı.')
+            if op in ('guncelle','yetki','pasif','sifre') and 'expected_version' not in request.form and 'sv' not in request.form:
+                raise ValueError(HESAP_SURUMU_YOK_MESAJI)  # 2.6.0-S3 (S3-08)
             if op=='ekle':
                 mesaj=_kullanici_ekle(ad,gorunen,actor)
             elif op=='guncelle':
@@ -2409,6 +2411,15 @@ def yonetim_kullanicilar():
                 u=kullanicilar.guncelle(AYAR,ad,expected_version=expected if expected not in (None,'','-1') else None,islem_yapan=actor,ip=ip(),iki_adim_zorunlu=deger)
                 mesaj='%s: iki adımlı doğrulama zorunluluğu → %s (şu an %s).' % (ad,iki_adim.HESAP_AYAR_ADLARI[iki_adim.hesap_ayari(u)],
                       'zorunlu' if iki_adim.zorunlu_mu(u,conn=baglanti()) else 'zorunlu değil')
+            elif op=='kilit_ac':
+                # 2.6.0-S3 (S3-05): Düzenle → İşlemler → "Kilidi aç". Hatalı giriş sayacı ve kilit sıfırlanır (denetime 'kilit_ac');
+                # açık oturumlar düşmez. Süperadmin/sahip hesabının kilidini yalnız sahip açar (yonetim_denetimi).
+                hedef=kullanicilar.bul(AYAR,ad)
+                if not hedef:raise ValueError('Hesap bulunamadı.')
+                kullanicilar.yonetim_denetimi(g.yk,hedef)
+                if not (hedef.get('kilit_bitis') or (hedef.get('hatali_giris') or 0)):raise ValueError(ad+' hesabı kilitli değil.')
+                kullanicilar.guncelle(AYAR,ad,islem_yapan=actor,ip=ip())
+                mesaj=ad+': giriş kilidi açıldı; kişi hemen giriş yapabilir.'
             elif op in ('iki_adim_sifirla','iki_adim_cihazlar'):
                 # 2.4.1: iki adımlı doğrulamayı sıfırlama / güvenilen cihazları iptal (telefon kaybı vb.).
                 # 2.5.1 (I): süperadmin (firma yöneticisi) de yapar: proje kullanıcıları, diğer süperadminler ve kendisi; sahip
@@ -2452,7 +2463,7 @@ def yonetim_kullanicilar():
         safe['sifre_gorulebilir']=bool(user.get('belirlenen_sifre_sakli'))  # 2.6.0 (R): yalnız var/yok; değer şablona gitmez
         safe.update(iki_adim=iki_adim.durum_etiketi(user,pol),iki_adim_cihaz=cihaz_sayilari.get(user['kullanici_adi'],0),
                     iki_adim_hesap=iki_adim.hesap_ayari(user))
-        safe.update(ozet=yetki.ozet(user['yetki']),rol=rol,rol_adi=yetki.ROL_ADLARI[rol] if rol!='proje' else yetki.rol_etiketi(parsed),
+        safe.update(ozet=yetki.ozet(user['yetki']),rol=rol,rol_adi=yetki.ROL_ADLARI[rol] if rol!='proje' else yetki.liste_rol_etiketi(parsed),
                     duzenlenebilir=ben_sahip or rol=='proje',
                     iki_adim_duzenlenebilir=ben_sahip or rol=='proje' or user['kullanici_adi']==g.k['kullanici_adi'],
                     # 2.5.1 (I): 2FA sıfırlama / cihaz iptali: sahip herkeste, süperadmin sahip hesapları dışında
@@ -2466,6 +2477,11 @@ def yonetim_kullanicilar():
                     parsed_yetkiler=dict(rol={'sahip':'sahip','superadmin':'superadmin'}.get(rol,'admin'),
                     projeler=list(parsed['projeler']),eylemler={p:list(a) for p,a in parsed['projeler'].items()}))
         users.append(safe)
+    # 2.6.0-S3 (S3-06): liste rol sırasıyla (sahip, süperadmin, proje kullanıcıları), rol içinde görünen ada göre.
+    users.sort(key=lambda u:({'sahip':0,'superadmin':1}.get(u['rol'],2),str(u.get('ad') or u['kullanici_adi']).casefold(),u['kullanici_adi']))
+    # 2.6.0-S3 (S3-08): tek etkin sahip kendi formunda başka rol seçemez (sunucu zaten reddeder; form önceden söyler).
+    _aktif_sahipler=[u['kullanici_adi'] for u in users if u['rol']=='sahip' and u['aktif']]
+    for u in users:u['son_sahip']=len(_aktif_sahipler)==1 and u['kullanici_adi']==_aktif_sahipler[0]
     gecici=_gecici_sifre_al() if request.method=='GET' else None
     sahip_var=kullanicilar.aktif_sahip_var(AYAR)
     # 2.5.0: "Sahip hesabını belirleyin" kartı süperadmine yalnız hiç sahip olmamış kurulumda görünür.
@@ -2475,6 +2491,7 @@ def yonetim_kullanicilar():
                            iki_adim_politika=pol,iki_adim_politika_adi=iki_adim.POLITIKA_ADLARI[pol],iki_adim_bekleyen=[u['kullanici_adi'] for u in users if u['aktif'] and u['iki_adim']=='zorunlu_bekliyor']),durum
 
 
+HESAP_SURUMU_YOK_MESAJI='Hesap sürümü formda yok (eski ya da eksik form); sayfayı yenileyip yeniden deneyin.'  # 2.6.0-S3 (S3-08)
 SIFRE_YOK_MESAJI='Saklanan şifre yok (kişi şifresini değiştirmiş olabilir).'
 SIFRE_OKUNAMIYOR_MESAJI='Saklanan şifre okunamıyor (sunucu anahtarı değişmiş). Yeni şifre belirleyin.'
 
@@ -3602,14 +3619,17 @@ def katalog_yonetim():
     if request.method=='POST':
         try:
             revision=request.form.get('revision')
-            revision=int(revision) if revision else None
+            # 2.6.0-S3 (S3-12): bozuk sürüm alanı / soru listesi Python istisna metniyle değil Türkçe iletiyle döner.
+            try:revision=int(revision) if revision else None
+            except (TypeError,ValueError):raise ValueError('Form sürümü okunamadı; sayfayı yenileyip yeniden deneyin.') from None
             active=request.form.get('active')=='1'
             if request.form.get('islem')=='proje_kaydet':
                 if katalog.get_project(c,request.form.get('code','')) and revision is None:raise katalog.RevisionConflict('Bu kod var; mevcut proje formundan düzenleyin.')
                 katalog.save_project(c,request.form.get('code',''),request.form.get('label',''),request.form.get('color',''),active=active,actor=g.k['kullanici_adi'],expected_revision=revision)
             elif request.form.get('islem')=='kategori_kaydet':
                 if katalog.get_category(c,request.form.get('code','')) and revision is None:raise katalog.RevisionConflict('Bu kod var; mevcut kategori formundan düzenleyin.')
-                questions=json.loads(request.form.get('questions_json','[]'))
+                try:questions=json.loads(request.form.get('questions_json','[]'))
+                except ValueError:raise ValueError('Sorular okunamadı; sayfayı yenileyip yeniden deneyin. Sorun sürerse soruları yeniden ekleyin.') from None
                 katalog.save_category(c,request.form.get('code',''),request.form.get('label',''),mode=request.form.get('mode','custom'),projects=request.form.getlist('projects'),questions=questions,active=active,actor=g.k['kullanici_adi'],expected_revision=revision)
             else:raise ValueError('Bilinmeyen işlem.')
             flash('Kaydedildi. Yeni seçimlerde anında geçerli.');return redirect(url_for('katalog_yonetim'))
@@ -3617,7 +3637,9 @@ def katalog_yonetim():
         except (ValueError,TypeError) as error:message=str(error);status=400
     from . import kategori_temizlik
     return render_template('katalog.html',proje_bilgileri=katalog.list_projects(c,False),kategoriler=katalog.list_categories(c,active_only=False),mesaj=message,
-                           kayit_sayilari=kategori_temizlik.katalog_sayilari(c),panel_kodlari=katalog.panel_kategori_kodlari(c)),status
+                           kayit_sayilari=kategori_temizlik.katalog_sayilari(c),panel_kodlari=katalog.panel_kategori_kodlari(c),
+                           # 2.6.0-S3 (S3-10): proje satırlarında da silinmemiş kayıt sayısı (kategori satırlarıyla aynı)
+                           proje_kayit_sayilari={r[0]:r[1] for r in c.execute('SELECT proje,COUNT(*) FROM kayitlar WHERE silindi=0 GROUP BY proje')}),status
 
 # 2.3.5 — Kategori temizliği (yalnız süperadmin): kayıtlardaki kategori yazımlarını katalog adlarında birleştirir.
 # Önizleme yazmaz; Uygula önizleme damgasını transaction içinde yeniden doğrular. Ayrıntı: app/kategori_temizlik.py

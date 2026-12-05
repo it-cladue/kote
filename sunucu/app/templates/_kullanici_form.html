@@ -3,11 +3,13 @@
    (2.5.1, hazır seviye), eylemler_<KOD> (ayrıntılı yetkiler), aktif, sifredegistir, onay, expected_version,
    iki_adim_alan / iki_adim_zorunlu. Hazır seviye ayrıntılı kutulardan önce gelir ('Özel' seçiliyse kutular okunur). #}
 
-{% macro rol_secimi(secili, ben_sahip, onek) -%}
+{% macro rol_secimi(secili, ben_sahip, onek, son_sahip=False) -%}
 <fieldset class="form-grup rol-secimi-alani"><legend>Rol</legend>
+  {# 2.6.0-S3 (S3-08): tek etkin sahip hesabı rol değiştiremez; öteki seçenekler kapalı ve nedeni yazılı. #}
+  {% if son_sahip %}<p class="kucukyazi bilgi" data-son-sahip>Son sahip hesabı: rolü değiştirilemez. Önce başka bir hesabı sahip yapın.</p>{% endif %}
   <div class="rol-secimi">
-    <label class="satir-label"><input type="radio" name="rol" value="admin"{{ ' checked' if secili not in ('superadmin', 'sahip') }}> <span><b>Proje kullanıcısı</b><small>Firma çalışanı. Yalnız aşağıda seçtiğiniz projelerde, seçtiğiniz seviyede çalışır.</small></span></label>
-    <label class="satir-label"><input type="radio" name="rol" value="superadmin"{{ ' checked' if secili == 'superadmin' }}{{ ' disabled' if not ben_sahip }}> <span><b>Süperadmin — firma yöneticisi</b><small>Bütün projeler ve kayıtlar, proje kullanıcıları, proje ve kategori listesi. Teknik sayfaları görmez.{% if not ben_sahip %} Yalnız sahip atayabilir.{% endif %}</small></span></label>
+    <label class="satir-label"><input type="radio" name="rol" value="admin"{{ ' checked' if secili not in ('superadmin', 'sahip') }}{{ ' disabled' if son_sahip }}> <span><b>Proje kullanıcısı</b><small>Firma çalışanı. Yalnız aşağıda seçtiğiniz projelerde, seçtiğiniz seviyede çalışır.</small></span></label>
+    <label class="satir-label"><input type="radio" name="rol" value="superadmin"{{ ' checked' if secili == 'superadmin' }}{{ ' disabled' if not ben_sahip or son_sahip }}> <span><b>Süperadmin — firma yöneticisi</b><small>Bütün projeler ve kayıtlar, proje kullanıcıları, proje ve kategori listesi. Teknik sayfaları görmez.{% if not ben_sahip %} Yalnız sahip atayabilir.{% endif %}</small></span></label>
     {% if ben_sahip %}<label class="satir-label"><input type="radio" name="rol" value="sahip"{{ ' checked' if secili == 'sahip' }}> <span><b>Sahip</b><small>Sistem sahibi (teknik): her şey, teknik sayfalar dahil. Firmaya verilmez.</small></span></label>{% endif %}
   </div>
 </fieldset>

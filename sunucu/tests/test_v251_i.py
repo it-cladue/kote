@@ -334,7 +334,8 @@ def test_ozel_yetki_duzenle_formunda_ozel_ve_ayrinti_acik(web):
     assert re.search(r'name="eylemler_OF" value="kt" checked', proje) and not re.search(r'name="eylemler_OF" value="sil" checked', proje)
     satir = liste_satiri(html, 'ozel.kisi')
     # 2.5.7 (O): "Özel:" yalnız formda; listede grup adı "Onay" ve hemen ardından OF kod çipi (proje ile seviye bağı korunur)
-    assert 'data-rol-etiketi="Proje admini"' in satir and 'title="OF: Onay"' in satir
+    # 2.6.0-S3 (S3-06): Rol sütunu Projeler grubuyla aynı adı yazar ("Onay"; eskiden yalnız Onay olan hesap "Proje admini" görünüyordu)
+    assert 'data-rol-etiketi="Onay"' in satir and 'title="OF: Onay"' in satir
     assert re.search(r'yetki-grup-ad">Onay</span><span class="yetki-grup-kodlar"><span class="proje-cip kod-cip"[^>]*><i class="proje-nokta" aria-hidden="true"></i>OF</span>', satir)
     # Bilinmeyen seviye reddedilir
     r = c.post('/yonetim/kullanicilar/yeni', data=yeni_form_verisi(c, 'kotu', seviye_OF='hepsi'))
@@ -664,7 +665,8 @@ def test_hesap_ayari_notu_yalniz_istisnada_ve_bekleyen_sayisi(web):
         hucre = re.search(r'<td class="iki-adim-hucre".*?</td>', liste_satiri(html, ad), re.S).group(0)
         assert 'Henüz kurmadı — ilk girişte kuracak' in hucre and 'hesap ayarı' not in hucre and 'data-iki-adim-hesap="zorunlu"' in hucre, ad
     hucre = re.search(r'<td class="iki-adim-hucre".*?</td>', liste_satiri(html, 'serbest'), re.S).group(0)
-    assert 'hesap ayarı: zorunlu değil' in hucre
+    # 2.6.0-S3 (S3-06): "Zorunlu değil" + "hesap ayarı: zorunlu değil" tekrarı yerine tek etiket
+    assert 'Zorunlu değil · hesap ayarı' in hucre and 'hesap ayarı: zorunlu değil' not in hucre and 'data-iki-adim-hesap="degil"' in hucre
     ozet = html.split('class="kucukyazi liste-ozeti"')[1].split('</p>')[0]
     assert 'Henüz kurmayan: 12 kişi' in ozet and 'kisi00' not in ozet
     liste = html.split('data-bekleyen-listesi')[1].split('</details>')[0]

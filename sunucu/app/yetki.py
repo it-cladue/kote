@@ -178,6 +178,20 @@ def rol_etiketi(yk):
     return 'Görüntüleyici'
 
 
+def liste_rol_etiketi(yk):
+    """2.6.0-S3 (S3-06): Kullanıcılar listesinin Rol sütunu. Projeler sütunundaki grup adlarıyla aynı kaynaktan (kisa_seviye_adi):
+    hesabın en güçlü proje seviyesi ('Proje admini', 'Onay + Düzenleme', 'Onay', 'Düzenleyici', 'Görüntüleyici'); hiç projesi
+    olmayan proje kullanıcısında 'Proje yetkisi yok'. Başlıktaki rol etiketi (rol_etiketi) değişmez."""
+    yk = yk or {}
+    if yk.get('sahip') or yk.get('admin'):
+        return rol_etiketi(yk)
+    projeler = yk.get('projeler') or {}
+    if not projeler:
+        return 'Proje yetkisi yok'
+    en_guclu = max(projeler.values(), key=seviye_gucu)
+    return kisa_seviye_adi(en_guclu)
+
+
 # 2.5.1 (I): Kullanıcılar sayfasındaki hazır yetki seviyeleri (proje başına tek seçim). Okuma ve görsel her seviyede vardır
 # (formdaki eski kural); seviyeler yalnız ek eylemleri belirler. Etiketler rol_etiketi ile birebir aynıdır: bir hesabın bütün
 # projeleri aynı hazır seviyedeyse Rol sütununda da o ad görünür. Hiçbir hazır seviyeye uymayan izin 'ozel' sayılır.

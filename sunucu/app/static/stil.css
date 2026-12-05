@@ -1397,3 +1397,32 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):
 @media (min-width: 1301px) and (max-width: 1366px) { .ust { gap: 12px; } .ust .menu a, .ust .menu .menu-baglanti { padding: 8px 6px; } }
 @media (min-width: 901px) and (max-width: 1040px) { .ust { gap: 8px; padding: 0 10px; } .ust .menu { gap: 0; } .ust .menu a, .ust .menu .menu-baglanti { padding: 8px 5px; font-size: 12.5px; } .ust .kullanici-kimlik { max-width: 96px; } }
 @media (min-width: 901px) and (max-width: 960px) { .ust .menu a, .ust .menu .menu-baglanti { padding: 8px 4px; font-size: 12px; } }
+
+/* ==== 2.6.0-S3: Yönetim sayfaları (Kullanıcılar, Proje / Kategoriler, Düzeltme talepleri, Kişiler, Telegram profili) ==== */
+/* 2.6.0-S3 (S3-07): Kullanıcılar → Düzenle → İşlemler: seçim kutusu yanındaki küçük düğmeyle aynı yükseklikte (40 / 30 px değil). */
+.islemler .islem-girdi select { min-height: var(--dugme-kucuk-yukseklik); height: var(--dugme-kucuk-yukseklik); padding-top: 0; padding-bottom: 0; }
+/* 2.6.0-S3 (S3-07): işaretsiz projenin seviye seçimi ve ayrıntıları soluk (işaretlenince etkin görünür). Saydamlık değil
+   --soluk rengi: iki temada da metin kontrastı ≥ 4,5:1 kalır (opacity .5 açık temada ~3,2:1 veriyordu). */
+.proje-yetki-satiri:has(input[data-proje-kutu]:not(:checked)) .seviye-hucre select,
+.proje-yetki-satiri:has(input[data-proje-kutu]:not(:checked)) .ayrinti-hucre > details > summary { color: var(--soluk); }
+/* 2.6.0-S3 (S3-10): Proje / Kategoriler: "yalnız panelden eklenir" notu ayrı satırda, ad ile aynı hizada. */
+.katalog-kayit > summary { flex-wrap: wrap; }
+.katalog-kayit > summary small.katalog-panel-notu { flex: 1 0 100%; order: 10; margin: -4px 0 0 22px; }
+/* 2.6.0-S3 (S3-11): soru kutusu başlığı ("Hazır soru: Üye ID") büyük harfe çevrilmez (Türkçe i/İ bozulmasın). */
+.katalog-soru > legend.katalog-soru-baslik { text-transform: none; letter-spacing: 0; }
+/* 2.6.0-S3 (S3-13): Talep Uygula / Reddet formlarının gönder düğmesi tam genişlik değil, sayfanın öteki düğmeleri gibi. */
+.talep-form-kutu .talep-form > .btn { justify-self: start; width: auto; }
+/* 2.6.0-S3 (S3-14): Telegram ekleyen profili: "Beklenen ana proje" etiketi, çip ve açıklama arasında boşluk; elle atama aynı kartta. */
+.profil-ozet { justify-content: space-between; }
+.profil-ozet .profil-ozet-bilgi { display: flex; align-items: center; flex-wrap: wrap; gap: var(--cip-bosluk) 10px; min-width: 0; }
+.profil-ana-proje { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; min-width: 0; }
+.profil-ana-proje label { margin: 0; font-size: 13px; font-weight: 600; color: var(--soluk); }
+.profil-ana-proje select { width: auto; max-width: 100%; }
+/* 2.6.0-S3 (S3-03): kayıtsız ekleyende "Kişi ayarları" yerine kısa not. */
+.baslik-eylemler .profil-kayitsiz { align-self: center; }
+@media (max-width: 700px) {
+  .islemler .islem-girdi select { min-height: var(--dokunma-yukseklik); height: var(--dokunma-yukseklik); }  /* telefonda düğmeler de dokunma yüksekliğinde */
+  .profil-ana-proje, .profil-ana-proje select { width: 100%; }
+  .profil-ana-proje .btn { flex: 1 1 auto; }
+}
+/* ==== 2.6.0-S3 sonu ==== */

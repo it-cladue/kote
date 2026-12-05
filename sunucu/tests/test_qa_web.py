@@ -217,7 +217,9 @@ def test_degisiklik_olmasa_da_kaydet_kilidi_acar_ve_denetime_yazar(web):
     kilitle(c, 'kilitli')
     u = hesap(a, 'kilitli'); assert u['hatali_giris'] == 5 and kullanicilar.kilitli_mi(u)
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert 'Kilitli: %s kadar' % u['kilit_bitis'][11:16] in html and 'kilidi hemen açar' in html and 'kaydet = kilidi aç' not in html
+    # 2.6.0-S3: kilit ertesi güne düşerse (23:45-00:00 arası koşu) not tarihli yazılır ('Kilitli: GG.AA.YYYY SS:DD kadar').
+    assert re.search(r'Kilitli: (\d\d\.\d\d\.\d{4} )?%s kadar' % re.escape(u['kilit_bitis'][11:16]), html)
+    assert 'kilidi hemen açar' in html and 'kaydet = kilidi aç' not in html
     guncelle_sayisi = len(denetim(a, 'kullanici_guncelle'))
     # Hiçbir alan değişmeden "Değişiklikleri kaydet".
     ayni = {'csrf': csrf(c), 'islem': 'guncelle', 'ad': 'kilitli', 'expected_version': u['hesap_surumu'], 'gorunen_ad': 'Kilitli Kişi',

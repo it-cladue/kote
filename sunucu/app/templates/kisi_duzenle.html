@@ -54,6 +54,9 @@
   </form>
 </section>
 
+{# 2.6.0-S3 (S3-15): proje admini burada bir şey değiştiremez; "Gönderimi durdur" başlığı eylem gibi duruyordu. Salt-okunur
+   gönderim durumu ve günlük sınır tek kartta ("Gönderim durumu"), ızgarada boşluk kalmaz. #}
+{% if yonetici %}
 <section class="kart" aria-labelledby="sinir-baslik" id="sinir">
   <h2 id="sinir-baslik">Günlük sınır</h2>
   {% if yonetici %}
@@ -63,11 +66,12 @@
     {{ bildir_kutusu('bildir-sinir') }}
     <button class="btn birincil">Sınırı kaydet</button>
   </form>
-  {% else %}<p>{% if d.gunluk_sinir is not none %}Günde en çok <b>{{ d.gunluk_sinir }}</b> kanıt.{% else %}Sınır yok.{% endif %} <small class="kucukyazi">Süperadmin değiştirir.</small></p>{% endif %}
+  {% endif %}
 </section>
+{% endif %}
 
 <section class="kart" aria-labelledby="durdur-baslik" id="durdur">
-  <h2 id="durdur-baslik">Gönderimi durdur</h2>
+  <h2 id="durdur-baslik">{{ 'Gönderimi durdur' if yonetici else 'Gönderim durumu' }}</h2>
   {% if d.askida %}
   <p><span class="durum-etiket bekliyor">Gönderim durduruldu</span>{% if d.sebep %} Sebep: {{ d.sebep }}{% endif %}</p>
   {% if yonetici %}<form method="post" class="kisi-form">{{ gizli('askidan_cikar') }}{{ bildir_kutusu('bildir-ac') }}<button class="btn birincil">Gönderimi yeniden aç</button><p class="kucukyazi">Kişi parola girmeden kaldığı yerden devam eder.</p></form>{% endif %}
@@ -79,7 +83,9 @@
     <button class="btn tehlike">Gönderimi durdur</button>
     <p class="kucukyazi">Engelden farklıdır: onay ve bot girişi silinmez, kişi /son ile kayıtlarını görmeye devam eder.</p>
   </form>
-  {% else %}<p>Gönderim açık.</p>{% endif %}
+  {% else %}<p><span class="durum-etiket aktif">Gönderim açık</span></p>{% endif %}
+  {% if not yonetici %}<p data-gunluk-sinir>{% if d.gunluk_sinir is not none %}Günde en çok <b>{{ d.gunluk_sinir }}</b> kanıt.{% else %}Sınır yok: günde istediği kadar kanıt gönderebilir.{% endif %}</p>
+  <p class="kucukyazi">Gönderim durumunu ve günlük sınırı süperadmin değiştirir.</p>{% endif %}
 </section>
 
 {% if yonetici %}

@@ -4,7 +4,7 @@
 {% block icerik %}
 <section class="sayfa-baslik">
   <div><p class="ust-etiket">{{ 'Firma yönetimi' if yonetici else 'Kişisel' }}</p><h1>Düzeltme talepleri</h1>
-  <p>{% if yonetici %}Proje adminlerinin yanlış girilmiş kayıtlar için açtığı talepler. <b>Uygula</b> istenen değişikliği kayda yazar (kayıt numarası ve görsel değişmez), <b>Reddet</b> talebi not ile kapatır. Talebi açan kişiye sonuç bildirimi gider.{% else %}Açtığınız düzeltme talepleri ve sonuçları. Yeni talebi kaydın penceresindeki <b>Düzeltme talebi aç</b> düğmesiyle açarsınız.{% endif %}</p></div>
+  <p>{% if yonetici %}Proje adminlerinin yanlış girilmiş kayıtlar için açtığı talepler. <b>Uygula</b> istenen değişikliği kayda yazar (kayıt numarası ve görsel değişmez), <b>Reddet</b> talebi not ile kapatır. Talebi açan kişiye sonuç bildirimi gider.{% elif talep_acabilir %}Açtığınız düzeltme talepleri ve sonuçları. Yeni talebi kaydın penceresindeki <b>Düzeltme talebi aç</b> düğmesiyle açarsınız.{% else %}Açtığınız düzeltme talepleri ve sonuçları.{% endif %}</p></div>
 </section>
 <nav class="talep-sekmeler" aria-label="Talep sekmeleri">
   {% for kod, ad in sekmeler %}{% if yonetici or kod == 'benim' %}
@@ -89,7 +89,7 @@
     </div>
   </article>
 {% else %}
-  <div class="bos-durum"><h2>Talep yok</h2><p>{% if sekme == 'acik' %}Bekleyen düzeltme talebi yok.{% elif sekme == 'benim' %}Henüz düzeltme talebi açmadınız. Kaydı açıp <b>Düzeltme talebi aç</b> düğmesini kullanın.{% else %}Sonuçlanmış talep yok.{% endif %}</p></div>
+  <div class="bos-durum"><h2>Talep yok</h2><p>{% if sekme == 'acik' %}Bekleyen düzeltme talebi yok.{% elif sekme == 'benim' and talep_acabilir %}Henüz düzeltme talebi açmadınız. Kaydı açıp <b>Düzeltme talebi aç</b> düğmesini kullanın.{% elif sekme == 'benim' %}<span data-talep-yetkisiz>Talep açma yetkiniz yok (yalnız onay, düzenleme ya da silme yetkisi olan proje kullanıcıları açar). Bir kayıtta düzeltme gerekiyorsa proje admininize bildirin.</span>{% else %}Sonuçlanmış talep yok.{% endif %}</p></div>
 {% endfor %}
 </div>
 {% endblock %}

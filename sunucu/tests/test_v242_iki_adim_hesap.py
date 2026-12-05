@@ -186,7 +186,8 @@ def test_kutu_kaldirilirsa_hepsi_politikasinda_da_zorlanmaz(web):
     d = satirlar(a, "SELECT * FROM denetim WHERE islem='kullanici_ekle' AND anahtar='serbest'")[0]
     assert d['aciklama'] == '2FA zorunluluğu: zorunlu değil' and json.loads(d['yeni'])['iki_adim_zorunlu'] == 0
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert re.search(r'id="kullanici-serbest".*?data-iki-adim="yok".*?data-iki-adim-hesap="degil">hesap ayarı: zorunlu değil', html, re.S)
+    # 2.6.0-S3 (S3-06): hesap ayarı etiketin içinde ("Zorunlu değil · hesap ayarı"); işaret (data-iki-adim-hesap) yine yazılır
+    assert re.search(r'id="kullanici-serbest".*?data-iki-adim="yok".*?Zorunlu değil · hesap ayarı.*?data-iki-adim-hesap="degil"', html, re.S)
     assert 'serbest' not in bekleyenler(html)
     cikis(c)
     r = ilk_giris(c, 'serbest')
@@ -370,7 +371,7 @@ def test_henuz_kurmayan_ve_hesap_ayari_etiketleri(web):
     for ad, (durum, hesap_ayari) in beklenen.items():
         # 2.5.1 (I): telefondaki ayrı 2FA rozeti (iki-adim-telefon) kalktı; telefonda satır kart olur ve aynı 2FA hücresi görünür.
         hucre = re.search(r'id="kullanici-%s".*?(<td class="iki-adim-hucre".*?</td>)' % ad, html, re.S).group(1)
-        assert 'data-iki-adim-hesap="%s"' % hesap_ayari in hucre and ('hesap ayarı:' in hucre) is (hesap_ayari == 'degil'), ad  # 2.5.1 (I): not yalnız istisnada
+        assert 'data-iki-adim-hesap="%s"' % hesap_ayari in hucre and ('hesap ayarı' in hucre) is (hesap_ayari == 'degil'), ad  # 2.5.1 (I): not yalnız istisnada (2.6.0-S3: etiketin içinde)
         assert 'data-iki-adim="%s"' % durum in hucre and 'data-etiket="2FA"' in hucre, ad
     assert 'iki-adim-telefon' not in html
     ayar(a, 'IKI_ADIM_ZORUNLU', 'hepsi')

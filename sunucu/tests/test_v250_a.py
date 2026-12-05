@@ -533,7 +533,8 @@ def test_proje_kullanicisi_hesap_etiketi_gercek_yetkiden(web):
     assert kullanicilar.onay_gerekli({'yetki': 'admin', 'aktif': 1}, 'OF:oku,duzenle') == 'Rol değişikliği: Süperadmin → Düzenleyici'
     login(c)  # sahip hiç atanmamış: sahip adayı listesi görünür
     html = c.get('/yonetim/kullanicilar').data.decode()
-    assert 'bakan · Görüntüleyici' in html and 'lider · Proje admini' in html and 'duzen · Düzenleyici' in html
+    # 2.6.0-S3 (S3-06): listede (sahip adayı seçimi dahil) Projeler sütunuyla aynı seviye adı: yalnız onay yetkisi "Onay"
+    assert 'bakan · Görüntüleyici' in html and 'lider · Onay' in html and 'duzen · Düzenleyici' in html
     assert 'bakan · Proje admini' not in html
 
 

@@ -160,10 +160,11 @@ async function genis(browser, genislik, tema) {
   const ustler = Object.values(d).map((s) => s.etiketUst[2]).filter((v) => v !== null);
   dogrula(Math.max(...ustler) - Math.min(...ustler) <= 2, et + ': Durum etiketi satırlar arasında farklı yükseklikte ' + JSON.stringify(ustler));
   // Durum notu önceliği: kilit > son giriş; şifre değişikliği etiketin yanında kısa işaret
+  // 2.6.0-S3 (S3-05): bugün bitmeyen kilitte (2099) tarih de yazılır
   const km = d.karma || {}, kl = d.kilitli || {};
   dogrula(km.notlar && km.notlar.length === 1 && /^Son giriş: 2026-12-03 11:36/.test(km.notlar[0].m), et + ' karma: "Son giriş" görünmüyor ' + JSON.stringify(km.notlar));
   dogrula(km.isaret && km.isaret.gorunur && /İlk girişte şifre değiştirecek/.test(km.isaret.t), et + ' karma: şifre işareti yok ' + JSON.stringify(km.isaret));
-  dogrula(kl.notlar && kl.notlar.length === 1 && /^Kilitli: 12:00 kadar$/.test(kl.notlar[0].m) && /kilidi hemen açar/.test(kl.notlar[0].t) && /Son giriş: 2026-12-02/.test(kl.notlar[0].t),
+  dogrula(kl.notlar && kl.notlar.length === 1 && /^Kilitli: 01\.01\.2099 12:00 kadar$/.test(kl.notlar[0].m) && /kilidi hemen açar/.test(kl.notlar[0].t) && /Son giriş: 2026-12-02/.test(kl.notlar[0].t),
     et + ' kilitli: kilit notu / başlığı eksik ' + JSON.stringify(kl.notlar));
   dogrula(kl.isaret && kl.isaret.gorunur, et + ' kilitli: şifre işareti yok');
   if (km.isaret) dogrula(Math.abs(km.isaret.ust - km.etiketUst[2]) <= 4, et + ' karma: şifre işareti etiketle aynı satırda değil');

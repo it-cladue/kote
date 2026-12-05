@@ -305,7 +305,7 @@ async function cikisYap(page) {
     await Promise.all([page.waitForNavigation(), page.click('#yeni-kullanici button.birincil')]);
     dogrula((await page.getAttribute('#kullanici-serbest_kisi td.iki-adim-hucre', 'data-iki-adim')) === 'yok', 'serbest_kisi: yok');
     dogrula((await page.getAttribute('#kullanici-serbest_kisi td.iki-adim-hucre [data-iki-adim-hesap]', 'data-iki-adim-hesap')) === 'degil', 'serbest_kisi: hesap ayarı zorunlu değil');
-    dogrula((await page.textContent('#kullanici-serbest_kisi td.iki-adim-hucre')).includes('hesap ayarı: zorunlu değil'), 'serbest_kisi notu');
+    dogrula((await page.textContent('#kullanici-serbest_kisi td.iki-adim-hucre')).includes('Zorunlu değil · hesap ayarı'), 'serbest_kisi notu (2.6.0-S3: etiketin içinde)');
     await ekran242(page, '08-kutusuz-hesap');
 
     dogrula(hatalar.length === 0, 'sayfa ya da konsol hatası yok: ' + hatalar.join(' | '));

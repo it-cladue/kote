@@ -405,12 +405,17 @@ def _normalise_category_code(code: Any) -> str:
     return value
 
 
+# 2.6.0-S3 (S3-12): ileti formdaki alanın adıyla aynı ("Görünen ad"; eskiden "Proje etiketi").
+_ETIKET_ALANI = {"Proje": "Görünen ad", "Kategori": "Görünen ad", "Soru": "Soru metni"}
+
+
 def _normalise_label(label: Any, kind: str, limit: int = 120) -> str:
     value = str(label or "").strip()
+    alan = _ETIKET_ALANI.get(kind, kind)
     if not value:
-        raise ValueError(f"{kind} etiketi zorunludur.")
+        raise ValueError(f"{alan} zorunludur.")
     if len(value) > limit:
-        raise ValueError(f"{kind} etiketi en fazla {limit} karakter olabilir.")
+        raise ValueError(f"{alan} en fazla {limit} karakter olabilir.")
     return value
 
 
@@ -434,9 +439,9 @@ def _expected_revision(value: Any) -> int | None:
     try:
         revision = int(value)
     except (TypeError, ValueError) as exc:
-        raise ValueError("Revision sayısal olmalıdır.") from exc
+        raise ValueError("Form sürümü okunamadı; sayfayı yenileyip yeniden deneyin.") from exc
     if revision < 0:
-        raise ValueError("Revision negatif olamaz.")
+        raise ValueError("Form sürümü okunamadı; sayfayı yenileyip yeniden deneyin.")
     return revision
 
 
@@ -495,7 +500,7 @@ def save_project(
         current = conn.execute("SELECT * FROM projeler WHERE code=?", (code,)).fetchone()
         if current is None:
             if expected not in (None, 0):
-                raise RevisionConflict("Proje henüz bu revision ile mevcut değil; sayfayı yenileyin.")
+                raise RevisionConflict("Proje bu sürümle kayıtlı değil; sayfayı yenileyin.")
             next_order = conn.execute("SELECT COALESCE(MAX(sort_order),0)+1 FROM projeler").fetchone()[0]
             conn.execute(
                 "INSERT INTO projeler(code,label,color,sort_order,aktif,revision) VALUES(?,?,?,?,?,1)",
@@ -626,11 +631,11 @@ def get_category(
 
 def _validate_projects(conn, projects: Iterable[Any]) -> list[str]:
     if isinstance(projects, (str, bytes)):
-        raise ValueError("projects açık bir liste olmalıdır.")
+        raise ValueError("Projeler liste olarak gönderilmeli; sayfayı yenileyip yeniden deneyin.")
     try:
         values = list(projects)
     except TypeError as exc:
-        raise ValueError("projects açık bir liste olmalıdır.") from exc
+        raise ValueError("Projeler liste olarak gönderilmeli; sayfayı yenileyip yeniden deneyin.") from exc
     result = [_normalise_project_code(value) for value in values]
     if len(set(result)) != len(result):
         raise ValueError("Aynı proje kategoriye birden fazla bağlanamaz.")
@@ -649,7 +654,7 @@ def _validate_projects(conn, projects: Iterable[Any]) -> list[str]:
 
 def _validate_questions(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list):
-        raise ValueError("Sorular JSON listesi olmalıdır.")
+        raise ValueError("Sorular okunamadı; sayfayı yenileyip yeniden deneyin.")
     if not 1 <= len(value) <= 20:
         raise ValueError("Kategori 1 ile 20 arasında açık soru içermelidir.")
     result: list[dict[str, Any]] = []
@@ -657,10 +662,10 @@ def _validate_questions(value: Any) -> list[dict[str, Any]]:
     presets: set[str] = set()
     for index, raw in enumerate(value, start=1):
         if not isinstance(raw, dict):
-            raise ValueError(f"{index}. soru nesne olmalıdır.")
+            raise ValueError(f"{index}. soru okunamadı; sayfayı yenileyip yeniden deneyin.")
         key = str(raw.get("key") or "").strip().lower()
         if not QUESTION_KEY_RE.fullmatch(key):
-            raise ValueError(f"{index}. soru anahtarı sabit ASCII biçiminde olmalıdır.")
+            raise ValueError(f"{index}. soru: anahtar yalnız küçük harf, rakam ve _ içerebilir.")
         if key in keys:
             raise ValueError("Tekrarlanan soru anahtarı: " + key)
         keys.add(key)
@@ -673,24 +678,24 @@ def _validate_questions(value: Any) -> list[dict[str, Any]]:
                 raise ValueError("Tekrarlanan hazır soru: " + preset)
             presets.add(preset)
             if key != preset:
-                raise ValueError("Hazır soru anahtarı preset değeriyle aynı olmalıdır.")
+                raise ValueError("Hazır sorunun anahtarı hazır sorunun adıyla aynı olmalıdır.")
         label = _normalise_label(raw.get("label"), "Soru", 120)
         qtype = str(raw.get("type") or "").strip().lower()
         if qtype not in {"text", "select"}:
-            raise ValueError("Soru tipi text veya select olmalıdır.")
+            raise ValueError(f"{index}. soru: tip serbest metin ya da seçenekli olmalıdır.")
         required = _as_bool(raw.get("required", True), "Soru zorunluluğu")
         options = raw.get("options", [])
         if not isinstance(options, list) or not all(isinstance(item, str) for item in options):
-            raise ValueError("Soru seçenekleri string listesi olmalıdır.")
+            raise ValueError(f"{index}. soru: seçenekler metin listesi olmalıdır.")
         options = [item.strip() for item in options]
         if any(not item or len(item) > 80 for item in options):
             raise ValueError("Her soru seçeneği 1-80 karakter olmalıdır.")
         if len(options) > 30:
             raise ValueError("Bir soruda en fazla 30 seçenek olabilir.")
         if qtype == "select" and not options:
-            raise ValueError("Select soru en az bir seçenek içermelidir.")
+            raise ValueError(f"{index}. soru: seçenekli soruya en az bir seçenek yazın.")
         if qtype == "text" and options:
-            raise ValueError("Text soru seçenek içeremez.")
+            raise ValueError(f"{index}. soru: serbest metin sorusunda seçenek olamaz.")
         result.append(
             {
                 "key": key, "label": label, "preset": preset, "type": qtype,
@@ -723,7 +728,7 @@ def save_category(
     project_values = _validate_projects(conn, projects) if projects is not None else None
     if questions is None:
         if mode not in LEGACY_MODES:
-            raise ValueError("Custom kategori için en az bir soru gönderilmelidir.")
+            raise ValueError("Özel soru akışında en az bir soru olmalı.")
         question_values = _legacy_questions(mode)
     else:
         question_values = _validate_questions(questions)
@@ -732,7 +737,7 @@ def save_category(
         current = conn.execute("SELECT * FROM kategoriler WHERE code=?", (code,)).fetchone()
         if current is None:
             if expected not in (None, 0):
-                raise RevisionConflict("Kategori henüz bu revision ile mevcut değil; sayfayı yenileyin.")
+                raise RevisionConflict("Kategori bu sürümle kayıtlı değil; sayfayı yenileyin.")
             conn.execute(
                 "INSERT INTO kategoriler(code,label,mode,aktif,revision) VALUES(?,?,?,?,1)",
                 (code, label, mode, int(active)),
