@@ -23,11 +23,15 @@ def test_normal_admin_scope_is_hidden_in_all_filters_and_metadata(web):
     db.denetim_yaz(conn,'testadmin','duzenle','PA','other-private',yeni='PRIVATE_PA_LOG')
     db.denetim_yaz(conn,'testadmin','duzenle','OF','tg:1:2:3',yeni='VISIBLE_OF_LOG');conn.close()
     login(client,'ofonly')
-    for url in ('/','/kayitlar?durum=hepsi','/disa-aktar','/bildirimler','/denetim'):
+    for url in ('/','/kayitlar?durum=hepsi','/disa-aktar','/bildirimler'):
         response=client.get(url);assert response.status_code==200
         assert b'PRIVATE_PA' not in response.data
         assert b'value="PA"' not in response.data and b'"PA":' not in response.data
+    # 2.6.0 (R): İşlem Geçmişi proje kullanıcısına kapalı (403); süperadmin OF satırını görür.
+    assert client.get('/denetim').status_code==403 and client.get('/denetim.csv').status_code==403
+    client.post('/cikis',data={'csrf':csrf(client)});login(client)
     assert b'VISIBLE_OF_LOG' in client.get('/denetim').data
+    client.post('/cikis',data={'csrf':csrf(client)});login(client,'ofonly')
     for url in ('/kayitlar?proje=PA','/kayitlar?proje=OF&proje=PA','/disa-aktar.xlsx?proje=PA','/kategoriler.json?proje=PA','/bildirimler?proje=PA'):
         assert client.get(url).status_code==403
     options=client.get('/kategoriler.json?proje=OF').json['kategoriler']

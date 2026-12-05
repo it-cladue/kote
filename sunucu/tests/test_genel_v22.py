@@ -40,7 +40,8 @@ def test_menu_links_per_role_and_version(web):
     client.post('/cikis', data={'csrf': csrf(client)}); login(client, 'ofonly')
     html = client.get('/').data.decode()
     assert 'href="/disa-aktar"' in html and '>Kayıtlar<' in html
-    for text in ('href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"', 'href="/bot"', 'href="/arsiv"', 'Yönetim <span'):
+    for text in ('href="/yonetim/katalog"', 'href="/yonetim/kullanicilar"', 'href="/bot"', 'href="/arsiv"', 'Yönetim <span',
+                 '>İşlem Geçmişi<', 'href="/denetim"'):  # 2.6.0 (R): İşlem Geçmişi yalnız süperadmin ve sahipte
         assert text not in html, text
     assert 'kullanici-rol" data-rol="Proje admini">Proje admini<' in html  # 2.5.0: OF:kt → Proje admini (2.4.0'da Takım lideri)
 
@@ -133,10 +134,13 @@ def test_cli_password_env_and_kalici_flag(tmp_path):
     result = _cli(tmp_path, 'sifre-sifirla', 'cliadmin', '--password-env', 'KANIT_PW', env={'KANIT_PW': 'gecici-sifre-1'})
     assert result.returncode == 0, result.stderr
     assert kullanicilar.bul(config, 'cliadmin')['sifre_degistir'] == 1
+    # 2.6.0 (R): sifre-sifirla elle verilen parolaya panelin parola kuralını uygular; 'telecc123' yaygın parola listesinde.
     result = _cli(tmp_path, 'sifre-sifirla', 'cliadmin', '--password-env', 'KANIT_PW', '--kalici', env={'KANIT_PW': 'telecc123'})
+    assert result.returncode != 0 and 'yaygın' in (result.stderr + result.stdout)
+    result = _cli(tmp_path, 'sifre-sifirla', 'cliadmin', '--password-env', 'KANIT_PW', '--kalici', env={'KANIT_PW': 'Kalici-Parola-77'})
     assert result.returncode == 0 and 'kalıcı' in result.stdout, result.stderr
     user = kullanicilar.bul(config, 'cliadmin')
-    assert user['sifre_degistir'] == 0 and user['aktif'] == 1 and kullanicilar.dogrula(config, 'cliadmin', 'telecc123')[0]
+    assert user['sifre_degistir'] == 0 and user['aktif'] == 1 and kullanicilar.dogrula(config, 'cliadmin', 'Kalici-Parola-77')[0]
     short = _cli(tmp_path, 'sifre-sifirla', 'cliadmin', '--password-env', 'KANIT_PW', env={'KANIT_PW': 'kisa'})
     assert short.returncode != 0 and 'en az 8' in (short.stderr + short.stdout)
     empty = _cli(tmp_path, 'sifre-sifirla', 'cliadmin', '--password-env', 'YOK_DEGISKEN')
@@ -200,7 +204,8 @@ def test_home_kpis_and_recent_activity_are_permission_scoped(web):
     html = client.get('/').data.decode()
     assert '"PA":' not in html and 'value="PA"' not in html and 'PA_PRIVATE_PERSON' not in html and 'tg:9:9:9' not in html
     assert 'OF_VISIBLE_CHANGE' not in html  # ayrıntı değil, yalnız özet satırı
-    assert 'Kaydı düzenledi' in html and 'Kaydı onayladı' not in html
+    # 2.6.0 (R): "Son işlemler" kartı proje kullanıcısında yok (İşlem Geçmişi yalnız süperadmin ve sahipte).
+    assert 'Kaydı düzenledi' not in html and 'Kaydı onayladı' not in html and 'son-islemler-baslik' not in html
     assert '<b data-bo-toplam>1</b>' in html  # 2.5.0 (D): KPI kutusu yerine "Bekleyen onaylar" kartı
     assert 'Bana yöneltilmiş açık soru' in html and '<b>1</b><span>Bana yöneltilmiş' in html
     assert '<b>0</b><span>Bugün onaylanan' in html and '<b>1</b><span>Bugün eklenen' in html

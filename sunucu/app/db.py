@@ -195,7 +195,8 @@ def _ready(conn):
                 and ayar_al(conn, 'core_schema_250_bekleyen') == '1'  # 2.5.0 (D): bekleyen_tercih + eski hatırlatmalar okundu
                 and ayar_al(conn, 'core_schema_251_kilit') == '1'  # 2.5.1 (G): kayit_kilitleri (inceleme kilidi; app/kilit.py)
                 and ayar_al(conn, 'core_schema_251_iki_adim_herkes') == '1'  # 2.5.1 (I): mevcut hesaplar 2FA zorunlu
-                and ayar_al(conn, 'core_schema_256_kategori') == '1')  # 2.5.6 (M): panel_kullanici_kategori (kategori kapsamı)
+                and ayar_al(conn, 'core_schema_256_kategori') == '1'  # 2.5.6 (M): panel_kullanici_kategori (kategori kapsamı)
+                and ayar_al(conn, 'core_schema_260_sifre') == '1')  # 2.6.0 (R): belirlenen şifrenin şifreli kopyası
     except sqlite3.OperationalError:
         return False
 
@@ -205,6 +206,14 @@ def _add_columns(conn, table, definitions):
     for name, kind in definitions:
         if name not in columns:
             conn.execute('ALTER TABLE ' + table + ' ADD COLUMN ' + name + ' ' + kind)
+
+
+def _sema_260_sifre(conn):
+    """2.6.0 (R): panel_kullanicilari'na yalnız ekleme: belirlenen_sifre_sakli (sifre_kasasi ile şifreli kopya),
+    belirlenen_sifre_zaman, belirlenen_sifre_kim. Mevcut satırlar NULL kalır; giriş ve davranış değişmez. Tekrarlanabilir."""
+    _add_columns(conn, 'panel_kullanicilari', [('belirlenen_sifre_sakli', 'TEXT'), ('belirlenen_sifre_zaman', 'TEXT'),
+                                               ('belirlenen_sifre_kim', 'TEXT')])
+    ayar_yaz(conn, 'core_schema_260_sifre', '1')
 
 
 def baglan(yol):
@@ -268,6 +277,7 @@ def baglan(yol):
             from . import iki_adim
             if ayar_al(conn, 'core_schema_251_iki_adim_herkes') != '1':
                 iki_adim.herkese_zorunlu_gecisi(conn)
+            _sema_260_sifre(conn)  # 2.6.0 (R): belirlenen şifre sütunları
         return conn
     except BaseException:
         conn.close()

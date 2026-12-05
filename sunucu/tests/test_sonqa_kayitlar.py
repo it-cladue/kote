@@ -114,7 +114,8 @@ def test_k3_missing_file_is_distinguished_from_no_image(web):  # 2.5.4 (K2): Kay
     # Pencere: turuncu uyarı kutusu + ayrı yer tutucu metni
     assert 'id="m-gorsel-kayip" class="kayit-uyari bilgi gizli"' in template('kayitlar.html')
     js = js_kayit_bolumu()
-    assert "if(k.gorsel_kayip){kayip.innerHTML='<b>Görsel dosyası sunucuda bulunamadı</b> (silinmiş veya taşınmış olabilir). Arşiv\\'den yeniden ilişkilendirebilirsiniz.'" in js
+    # 2.6.0 (R): Arşiv yönlendirmesi yalnız sahipte (arsiv_olur); ötekilere bildirim / düzeltme talebi yolu
+    assert "if(k.gorsel_kayip){kayip.innerHTML=(k.arsiv_olur?'<b>Görsel dosyası sunucuda bulunamadı</b> (silinmiş veya taşınmış olabilir). Arşiv\\'den yeniden ilişkilendirebilirsiniz.'" in js
     assert "else if(k.gorsel_kayip)html='<b>Görsel dosyası sunucuda bulunamadı</b>" in js
     css = static('kayit.css'); assert '.kayit-sayfa .mini-kutu.bos.kayip {' in css
 

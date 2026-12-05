@@ -340,6 +340,11 @@ pre.log { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius
 .son-islemler .islem-metin b { font-weight: 600; }
 .son-islemler .islem-metin small { display: block; }
 .ana-alt-izgara { display: grid; grid-template-columns: 2fr 1fr; gap: var(--b2); margin-top: var(--b4); align-items: start; }
+/* 2.6.0 (R): proje kullanıcısında "Son işlemler" kartı yok; "Sık kullanılan sayfalar" tam genişlik. Sahipte geçerli şifre satırı. */
+.ana-alt-izgara.tek { grid-template-columns: 1fr; }
+.islemler .sifre-sakli code[data-sifre-deger] { font-family: var(--mono); font-size: 15px; letter-spacing: .03em; padding: 2px 8px; border-radius: var(--yuvarlak-kucuk); background: var(--yuzey-2); border: 1px dashed var(--cizgi-koyu); word-break: break-all; }
+.islemler .sifre-belirle-alan { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.islemler .sifre-belirle-alan small { color: var(--soluk); }
 .hizli-baglantilar { display: grid; gap: 8px; }
 .hizli-baglantilar a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--cizgi); border-radius: var(--yuvarlak-kucuk); color: var(--yazi); background: var(--yuzey-2); font-weight: 500; font-size: 14px; }
 .hizli-baglantilar a:hover { border-color: var(--birincil); color: var(--birincil); text-decoration: none; }

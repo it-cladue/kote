@@ -63,3 +63,44 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
 - 2.5.1 güncellemesinden sonra 2FA'sı kurulu olmayan her hesap (sahip dahil) bir sonraki girişinde Google Authenticator
   kurar; kendi sahip hesabınızda 2FA kurulu değilse ilk girişte siz de kurarsınız.
 - Firma yöneticisi ayrılırsa: hesabını pasife alın (yalnız sahip yapabilir), yeni süperadmin açın.
+
+### 2.6.0-R: Şifre belirleme, görme ve İşlem Geçmişi
+
+- **Şifre belirle**: Kullanıcılar → kişinin satırında **Düzenle** → İşlemler → **Şifre belirle**. "Yeni şifre (isteğe
+  bağlı)" alanına şifreyi kendiniz yazın ya da boş bırakın (güçlü bir şifre üretilir). Kural: en az 8 karakter,
+  kullanıcı adını içeremez, yaygın şifreler kabul edilmez. **Kaydet ve göster** deyince şifre ekranda bir kez görünür.
+  "Kişi ilk girişte kendi şifresini belirlesin" kutusu varsayılan olarak işaretsizdir; işaretsizse şifre kalıcıdır.
+  Kişinin açık oturumları kapanır. Siz her hesaba, süperadmin yalnız proje kullanıcılarına şifre belirler.
+- **Geçerli şifreyi görme**: sizin ya da süperadminin belirlediği şifre, kişi değiştirene kadar Düzenle → İşlemler'in
+  başında "Geçerli şifre" olarak durur. **Göster** şifreyi açar (30 saniye sonra yeniden gizlenir), **Kopyala** panoya
+  alır. "Belirleyen" ve zaman da yazar. Her görüntüleme İşlem Geçmişi'ne "Şifre görüntüleme" olarak yazılır (aynı kişi
+  için dakikada en çok bir satır). Şifrenin kendisi yalnız sizde; süperadmin şifreyi göremez. Süperadmin İşlem
+  Geçmişi'nde yalnız "Şifre görüntüleme" satırını (kim, hangi hesap, ne zaman; şifre yazmaz) görür.
+- Kişi şifresini kendisi değiştirirse (Şifre sayfası) ya da şifre sunucuda `sifre-sifirla` ile değişirse saklanan kopya
+  silinir ve "Kişi kendi şifresini belirledi; görülemez. Gerekirse yeni şifre belirleyin." yazar. Kişi hiç giriş
+  yapmadıysa ya da şifresi 2.6.0'dan önce veya sunucu komutuyla konduysa not "Saklanan şifre yok; görülemez (…)" der.
+  Kişinin kendi seçtiği
+  şifre hiçbir yerde saklanmaz; girişte yalnız tek yönlü özeti (scrypt) kullanılır. Pasife alma saklanan kopyayı silmez.
+- Saklanan kopya, sunucunun oturum anahtarıyla (`.env`'deki `SESSION_SECRET` ya da veri klasöründeki `session.key`)
+  şifrelidir. Veritabanı ya da yedek dosyası tek başına ele geçerse şifreler okunmaz; ama sunucuya kök (root) erişimi olan
+  biri anahtarı da okuyup çözebilir. `SESSION_SECRET`'ı değiştirirseniz eski değeri bir süre `SESSION_SECRET_ESKI`'de
+  tutun; eskisi oradan da silinirse saklanan şifreler okunamaz ("Saklanan şifre okunamıyor ... Yeni şifre belirleyin")
+  ama kimsenin girişi etkilenmez, yalnız gerekli kişilere yeniden şifre belirlersiniz.
+- **Kendi şifreniz**: Kullanıcılar sayfasındaki kendi satırınızda "Şifre belirle" yoktur (2.5.7'de bu işlem sizi panelden
+  atıyordu). Kendi şifrenizi üst menüdeki **Şifre** sayfasından değiştirin; mevcut şifrenizi sorar, oturumunuz açık kalır.
+  Şifrenizi unuttuysanız başka bir sahip size şifre belirleyebilir ya da sunucuda:
+  `cd /opt/kanit-paneli && sudo runuser -u kanit -- .venv/bin/python -m app.cli sifre-sifirla KULLANICI_ADI --uret`
+  Komut güçlü bir geçici şifreyi terminale **bir kez** yazar ("Geçici şifre: …  (ilk girişte değiştirilecek)"); ilk
+  girişte değiştirirsiniz. Bu şifre panelde saklanmaz. Kendi şifrenizi vermek isterseniz `--password-env` kullanın;
+  yazdığınız şifre panelin kuralından geçer (`--uret` ile birlikte verilemez).
+- **2FA sıfırlama** (telefon kaybı): Düzenle → İşlemler → **2FA sıfırla**, onay kutusuna kişinin kullanıcı adını yazın.
+  Siz herkesinkini, süperadmin sahip hesapları dışındakileri sıfırlar; proje kullanıcıları bu sayfayı açamaz. Sunucuda:
+  `cd /opt/kanit-paneli && sudo runuser -u kanit -- .venv/bin/python -m app.cli 2fa-sifirla KULLANICI_ADI`.
+- **İşlem Geçmişi** yalnız süperadmin ve sizde. Proje kullanıcılarında menü bağlantısı, ana sayfadaki "Son işlemler"
+  kartı ve kayıt penceresindeki "İşlem geçmişi" bölümü yoktur; `/denetim` ve `/denetim.csv` 403 verir. Kayıt penceresinde,
+  Kayıtlar listesindeki "İşlem hatası" rozetinin ipucunda ve Bekleyen sayfasında otomatik işlem hatasının ham metnini ve "Arşiv'den yeniden ilişkilendirebilirsiniz" yönlendirmesini yalnız siz
+  görürsünüz (süperadmin hata metnini görür, Arşiv'i görmez).
+- **Deneme** (güncellemeden sonra): (1) bir proje admini hesabıyla girin: menüde "İşlem Geçmişi" ve ana sayfada
+  "Son işlemler" olmamalı, `/denetim` adresi 403 vermeli, bir kaydı açınca altta "İşlem geçmişi" bölümü olmamalı;
+  (2) kendi hesabınızla Kullanıcılar → kendi satırınız → Düzenle: "Şifre belirle" yerine "Şifre değiştir" bağlantısı
+  olmalı; (3) bir deneme hesabına şifre belirleyin, sayfayı yenileyin, Düzenle → **Göster** ile aynı şifreyi görün.

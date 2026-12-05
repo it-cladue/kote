@@ -415,7 +415,7 @@ def headers(response):
 def context():
     allowed=_allowed() if g.get('k') else []
     info=[p for p in _all_project_info() if p['code'] in allowed] if allowed else []
-    safe_user={a:b for a,b in (g.get('k') or {}).items() if a not in ('sifre_hash','iki_adim_sir')}
+    safe_user={a:b for a,b in (g.get('k') or {}).items() if a not in kullanicilar.GIZLI_HESAP_ALANLARI}  # 2.6.0 (R): şifreli kopya da şablona gitmez
     return dict(k=safe_user if g.get('k') else None,yk=g.get('yk'),renk=renk,metin_rengi=metin_rengi,
                 url_degistir=url_degistir,url_filtre=url_filtre,csrf=session.get('csrf',''),projeler=lambda:allowed,
                 proje_renkleri={p['code']:p['color'] for p in info},proje_bilgileri=info,
@@ -780,7 +780,9 @@ def ana():
     bo=dict(_bekleyen.ozet(baglanti(),kapsam,_su_an(),_kapsam_kayit_sql()),bantlar_sirali=[(k,ad) for k,ad,_,_ in _bekleyen.BANTLAR]) if kapsam else None
     if bo: bo['en_eski_metni']=_bekleyen.sure_metni(bo['en_eski_sn']) if bo['en_eski_sn'] is not None else None
     po=_personel_ozet_hazirla(allowed,ana_sayfa=True) if allowed else None
-    return render_template('ana.html',kartlar=cards,durum=durum_bilgisi(),kpi=kpi,son_islemler=_son_islemler(allowed),islem_adlari=ISLEM_ADLARI,bo=bo,
+    # 2.6.0 (R): "Son işlemler" kartı (İşlem Geçmişi özeti) yalnız süperadmin ve sahipte; proje kullanıcısında sorgulanmaz.
+    son_islemler=_son_islemler(allowed) if g.yk['admin'] else []
+    return render_template('ana.html',kartlar=cards,durum=durum_bilgisi(),kpi=kpi,son_islemler=son_islemler,islem_adlari=ISLEM_ADLARI,bo=bo,
                            bekleyen_baglanti=any(p not in gizli_projeler for p in allowed),gizli_proje_var=bool(gizli_projeler),po=po)
 
 # ---------- 2.3.4: personel bazında kanıt özeti (ana sayfa kartı + /rapor/personel + Excel/CSV) ----------
@@ -1234,6 +1236,7 @@ def kayit_sozluk(row):
     d['giris_tipi_metni']=giris_tipi_metni(d)
     for name in ('file_id','file_unique_id','chat_id','gorsel_dosya','gorsel2_dosya'):
         d.pop(name,None)
+    _ham_hata_suz(d)  # 2.6.0 (R): ham otomatik işlem hatası yalnız yöneticiye (liste rozeti, Bekleyen, pencere)
     return d
 
 def giris_tipi_metni(r):
@@ -1493,8 +1496,15 @@ def kayit_json(kid):
             from . import kilit; d['kilit']=kilit.durum(baglanti(),kid,g.k['kullanici_adi'])
             d['kilit_olur']=kilit_olur(r['proje']); d['kilit_kaldirabilir']=bool(g.yk.get('admin'))
         except Exception: d['kilit']=None; d['kilit_olur']=False; d['kilit_kaldirabilir']=False
-        try: d['gecmis']=[log_row(x) for x in baglanti().execute('SELECT zaman,kullanici,islem,eski,yeni,aciklama FROM denetim WHERE anahtar=? ORDER BY id DESC LIMIT 30',(r['anahtar'],))] if r['anahtar'] else []
+        # 2.6.0 (R): kayıt penceresinin "İşlem geçmişi" bölümü yalnız süperadmin ve sahipte (proje kullanıcısında sorgulanmaz).
+        d['gecmis_olur']=bool(g.yk.get('admin'))
+        try: d['gecmis']=[log_row(x) for x in baglanti().execute('SELECT zaman,kullanici,islem,eski,yeni,aciklama FROM denetim WHERE anahtar=? ORDER BY id DESC LIMIT 30',(r['anahtar'],))] if r['anahtar'] and d['gecmis_olur'] else []
         except Exception: d['gecmis']=[]
+        # 2.6.0 (R): otomatik işlemin ham hata metni yalnız yöneticiye; proje kullanıcısına genel bir işaret gider (şerit
+        # "yöneticinize bildirin" der). Arşiv'den yeniden ilişkilendirme yalnız sahipte (teknik yüzey).
+        d['ham_hata_olur']=bool(g.yk.get('admin'))
+        if d.get('bekleyen_hata') and not d['ham_hata_olur']:d['bekleyen_hata']=HAM_HATA_GENEL
+        d['arsiv_olur']=bool(yetki.teknik_mi(g.yk))
         return jsonify(d)
     except Exception as error:
         app.logger.exception('kayit_json %s: %s',kid,type(error).__name__)
@@ -2064,14 +2074,36 @@ def gecici_sifreleri_temizle(c=None):
         if kapat and c is not None:c.close()
     return silinen
 
-def _gecici_sifre_sakla(ad,sifre,uretildi,yeni=False,iki_adim_zorunlu=None):
+HAM_HATA_GENEL='Otomatik işlem tamamlanamadı; yöneticinize bildirin.'
+
+def _ham_hata_suz(d):
+    """2.6.0 (R): otomatik işlemin ham hata metni (bekleyen_hata) yalnız süperadmin ve sahibe gider. Proje kullanıcısına ya da
+    oturum bağlamı olmayan çağrıya genel bir cümle (HAM_HATA_GENEL) gider: liste rozetinin ("İşlem hatası") ipucu bunu yazar,
+    pencere şeridi yine "yöneticinize bildirin" der; teknik ayrıntı (yol, Traceback, servis yanıtı) çıkmaz."""
+    if not d.get('bekleyen_hata'):return d
+    try:
+        from flask import has_request_context
+        yonetici=bool(has_request_context() and (getattr(g,'yk',None) or {}).get('admin'))
+    except Exception:
+        yonetici=False
+    if not yonetici:d['bekleyen_hata']=HAM_HATA_GENEL
+    return d
+
+def _kasa_anahtarlari():
+    """2.6.0 (R): sifre_kasasi'nın deneyeceği anahtarlar: geçerli SESSION_SECRET (ya da session.key) ve SESSION_SECRET_ESKI."""
+    return [app.secret_key]+list(app.config.get('SECRET_KEY_FALLBACKS') or [])
+
+def _gecici_sifre_sakla(ad,sifre,uretildi,yeni=False,iki_adim_zorunlu=None,ilk_giris=True):
     """Geçici parola imzalı (şifrelenmemiş) oturum çerezine değil, sunucuda tek kullanımlık anahtara yazılır.
-    2.5.1 (I): yeni hesapta başarı kartı (yeni=True) ve ilk girişte 2FA kurulup kurulmayacağı da saklanır."""
+    2.5.1 (I): yeni hesapta başarı kartı (yeni=True) ve ilk girişte 2FA kurulup kurulmayacağı da saklanır.
+    2.6.0 (R): 'sifre' alanı sifre_kasasi ile şifreli (kullanıcı adına bağlı) yazılır; ilk_giris: kişi ilk girişte
+    şifresini değiştirecek mi (kart metni için)."""
+    from . import sifre_kasasi
     token=secrets.token_hex(16);c=baglanti()
     with db.transaction(c):
         gecici_sifreleri_temizle(c)
-        db.ayar_yaz(c,'gecici_sifre:'+token,json.dumps({'ad':ad,'sifre':sifre,'uretildi':bool(uretildi),'zaman':simdi(),
-                                                       'yeni':bool(yeni),'iki_adim':bool(iki_adim_zorunlu)},ensure_ascii=False))
+        db.ayar_yaz(c,'gecici_sifre:'+token,json.dumps({'ad':ad,'sifre':sifre_kasasi.sifrele(app.secret_key,ad,sifre),'uretildi':bool(uretildi),'zaman':simdi(),
+                                                       'yeni':bool(yeni),'iki_adim':bool(iki_adim_zorunlu),'ilk_giris':bool(ilk_giris)},ensure_ascii=False))
     session['gecici_sifre']=token
 
 def _gecici_sifre_al():
@@ -2083,7 +2115,14 @@ def _gecici_sifre_al():
         c.execute('DELETE FROM ayarlar WHERE anahtar=?',('gecici_sifre:'+token,))
     try:data=json.loads(raw) if raw else None
     except ValueError:return None
-    return data if isinstance(data,dict) and data.get('zaman','')>=(datetime.now()-timedelta(minutes=GECICI_SIFRE_OMRU_DK)).strftime('%Y-%m-%d %H:%M:%S') else None
+    if not (isinstance(data,dict) and data.get('zaman','')>=(datetime.now()-timedelta(minutes=GECICI_SIFRE_OMRU_DK)).strftime('%Y-%m-%d %H:%M:%S')):return None
+    # 2.6.0 (R): 'v1.' önekli değer şifrelidir (çözülemezse kart gösterilmez); önceki sürümün düz satırı olduğu gibi gösterilir.
+    from . import sifre_kasasi
+    if isinstance(data.get('sifre'),str) and data['sifre'].startswith(sifre_kasasi.ONEK):
+        data['sifre']=sifre_kasasi.coz(_kasa_anahtarlari(),data.get('ad'),data['sifre'])
+        if data['sifre'] is None:return None
+    data.setdefault('ilk_giris',True)
+    return data
 
 def _onay_kontrol(gerekce,beklenen):
     """2.4.0: tehlikeli değişiklikte yazılı onay (sunucuda doğrulanır). Onay alanı boş ya da farklıysa ValueError."""
@@ -2149,9 +2188,39 @@ def _kullanici_ekle(ad,gorunen,actor):
     # Kutu kaldırılırsa 0 = zorunlu değil; bu sayfa zaten yalnız süperadmin/sahibe açık. Alan işareti (iki_adim_alan)
     # olmayan eski/önbellekteki form da 1 kaydeder.
     zorunlu=0 if request.form.get('iki_adim_alan')=='1' and (request.form.get('iki_adim_zorunlu') or '0').strip() in ('0','hayir') else 1
-    kullanicilar.ekle(AYAR,ad,rol,password,gorunen or ad,actor,ip=ip(),iki_adim_zorunlu=zorunlu,kategoriler=_kapsam_from_form(rol))
+    from . import sifre_kasasi  # 2.6.0 (R): sahip, kişi ilk girişte değiştirene kadar bu şifreyi görebilir (şifreli kopya)
+    kullanicilar.ekle(AYAR,ad,rol,password,gorunen or ad,actor,ip=ip(),iki_adim_zorunlu=zorunlu,kategoriler=_kapsam_from_form(rol),
+                      belirlenen_sifre_sakli=sifre_kasasi.sifrele(app.secret_key,ad,password))
     _gecici_sifre_sakla(ad,password,uretildi,yeni=True,iki_adim_zorunlu=zorunlu)
     return 'Hesap açıldı: '+ad+'. İlk girişte değiştirilecek şifre aşağıdaki kutuda.'
+
+# 2.6.0 (R): "Şifre belirle" (Kullanıcılar → Düzenle → İşlemler). Kendi hesabında kullanılamaz: kendi şifresi Şifre sayfasından
+# (mevcut şifreyi sorar, oturumu korur). 2.5.7'de sahibin kendi satırındaki "Şifre sıfırla" oturumu düşürüyor ve üretilen şifre
+# hiç gösterilmiyordu (session['sv'] tazelenmiyordu).
+KENDI_SIFRE_MESAJI='Kendi şifrenizi buradan değiştiremezsiniz; üst menüdeki "Şifre" sayfasını kullanın (mevcut şifrenizi sorar, oturumunuz açık kalır).'
+
+def _sifre_belirle(ad,hedef,expected,actor):
+    """Sahip herkese, süperadmin yalnız proje kullanıcılarına (yonetim_denetimi). yeni_sifre boşsa güçlü şifre üretilir,
+    doluysa parola kuralından geçer. 'Kişi ilk girişte kendi şifresini belirlesin' kutusu (ilk_giriste_degissin) varsayılan
+    işaretsizdir: işaretliyse sifre_degistir=1, değilse 0 (şifre kalıcı). Şifre her durumda sifre_kasasi ile şifreli saklanır
+    (sahip, kişi değiştirene kadar Göster ile görür); hedefin açık oturumları düşer. Denetime şifre YAZILMAZ."""
+    from . import sifre_kasasi
+    if ad==actor:raise ValueError(KENDI_SIFRE_MESAJI)
+    kullanicilar.yonetim_denetimi(g.yk,hedef)
+    girilen=request.form.get('yeni_sifre') or ''  # strip edilmez: boşluk da şifrenin parçası
+    if girilen:
+        hata=kullanicilar.parola_politikasi(ad,girilen)
+        if hata:raise ValueError(hata)
+    password=girilen or kullanicilar.gecici_parola_uret()
+    ilk=1 if request.form.get('ilk_giriste_degissin')=='1' else 0
+    kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),sifre=password,sifre_degistir=ilk,
+                          belirlenen_sifre_sakli=sifre_kasasi.sifrele(app.secret_key,ad,password),belirlenen_sifre_zaman=simdi(),belirlenen_sifre_kim=actor)
+    c=baglanti()
+    with db.transaction(c):
+        db.denetim_yaz(c,actor,'sifre_belirle',ip=ip(),yeni={'kaynak':'elle' if girilen else 'uretildi','ilk_giriste_degissin':ilk},
+                       hedef_turu='hesap',hedef_id=ad,aciklama=('Şifreyi yönetici yazdı' if girilen else 'Şifre üretildi')+('; ilk girişte değiştirilecek' if ilk else ''))
+    _gecici_sifre_sakla(ad,password,not girilen,ilk_giris=bool(ilk))
+    return ad+' için yeni şifre belirlendi; aşağıdaki kutudan kopyalayın.'
 
 @app.route('/yonetim/kullanicilar/yeni',methods=['GET','POST'])
 @admin_gerekli
@@ -2198,21 +2267,19 @@ def yonetim_kullanicilar():
                 if ad==actor and not fields['aktif']:raise ValueError('Kendi hesabınızı kapatamazsınız.')
                 _onay_kontrol(kullanicilar.onay_gerekli(hedef,fields['yetki'],fields['aktif']),ad)
                 if request.form.get('sifre'):
+                    if ad==actor:raise ValueError(KENDI_SIFRE_MESAJI)  # 2.6.0 (R): kendi şifresi yalnız /sifre sayfasından
                     if kullanicilar.parola_politikasi(ad,request.form['sifre']):raise ValueError(kullanicilar.parola_politikasi(ad,request.form['sifre']))
                     fields['sifre']=request.form['sifre']
-                    if ad!=actor:fields['sifre_degistir']=1  # Admin'in bildiği parola kalıcı olamaz: ilk girişte değiştirilir.
-                kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),**fields)
+                    fields['sifre_degistir']=1  # Bu (arka uç) alanla verilen parola ilk girişte değiştirilir; saklanan kopya silinir.
+                u=kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),**fields)
+                if ad==actor:session['sv']=u['session_version']  # 2.6.0 (R): kendi hesabını kaydeden oturumda kalır
                 mesaj='Hesap ve açık proje kapsamı kaydedildi.'
             elif op=='yetki':
                 rol=_role_from_form();kullanicilar.yonetim_denetimi(g.yk,hedef,rol)
                 _onay_kontrol(kullanicilar.onay_gerekli(hedef,rol),ad)
                 kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),yetki=rol);mesaj='Yetki güncellendi.'
             elif op=='sifre':
-                kullanicilar.yonetim_denetimi(g.yk,hedef)
-                password=kullanicilar.gecici_parola_uret()  # 2.5.1 (I): okunur, güçlü geçici şifre
-                kullanicilar.guncelle(AYAR,ad,expected_version=expected,islem_yapan=actor,ip=ip(),sifre=password,sifre_degistir=1)
-                _gecici_sifre_sakla(ad,password,True)
-                mesaj=ad+' için geçici şifre üretildi; aşağıdaki kutudan kopyalayın.'
+                mesaj=_sifre_belirle(ad,hedef,expected,actor)  # 2.6.0 (R): "Şifre belirle" (eski "Şifre sıfırla")
             elif op=='pasif':
                 if ad==actor:raise ValueError('Kendi hesabınızı kapatamazsınız.')
                 kullanicilar.yonetim_denetimi(g.yk,hedef)
@@ -2257,7 +2324,7 @@ def yonetim_kullanicilar():
                     n=iki_adim.cihazlari_kaldir(baglanti(),ad,actor,ip(),'sahip iptal etti' if g.yk.get('sahip') else 'süperadmin iptal etti')
                     mesaj='%s: %d güvenilen cihaz iptal edildi; bir sonraki girişte kod sorulur.' % (ad,n)
             else:raise ValueError('Bilinmeyen işlem.')
-            flash(mesaj);return redirect(url_for('yonetim_kullanicilar'))
+            flash(mesaj);return redirect(url_for('yonetim_kullanicilar')+('#gecici-sifre' if op=='sifre' else ''))
         except kullanicilar.Yasak as e:mesaj='Hata: '+str(e);durum=403
         except kullanicilar.KapsamHatasi as e:mesaj='Hata: '+str(e);durum=400  # 2.5.6 (M): kategori kapsamı doğrulaması
         except ValueError as e:mesaj='Hata: '+str(e);durum=200  # eski davranış: hata mesajıyla aynı sayfa (200)
@@ -2280,7 +2347,8 @@ def yonetim_kullanicilar():
         parsed=yetki.coz(user['yetki']);rol=yetki.rol_kodu(user['yetki'])
         kapsam={p:v for p,v in kapsamlar.get(user['kullanici_adi'],{}).items() if p in parsed['projeler'] and not parsed['admin']}
         kozet=_kapsam_ozetleri(c_ia,kapsam)
-        safe={k:v for k,v in user.items() if k not in ('sifre_hash','iki_adim_sir')}
+        safe={k:v for k,v in user.items() if k not in kullanicilar.GIZLI_HESAP_ALANLARI}
+        safe['sifre_gorulebilir']=bool(user.get('belirlenen_sifre_sakli'))  # 2.6.0 (R): yalnız var/yok; değer şablona gitmez
         safe.update(iki_adim=iki_adim.durum_etiketi(user,pol),iki_adim_cihaz=cihaz_sayilari.get(user['kullanici_adi'],0),
                     iki_adim_hesap=iki_adim.hesap_ayari(user))
         safe.update(ozet=yetki.ozet(user['yetki']),rol=rol,rol_adi=yetki.ROL_ADLARI[rol] if rol!='proje' else yetki.rol_etiketi(parsed),
@@ -2304,6 +2372,32 @@ def yonetim_kullanicilar():
     return render_template('kullanicilar.html',kullanicilar=users,mesaj=mesaj,tum_projeler=projeler(),gecici_sifre=gecici,acik_satir=acik_satir,
                            ben_sahip=ben_sahip,sahip_var=sahip_var,sahip_ata_acik=sahip_ata_acik,sahip_adaylari=[u for u in users if u['aktif']],
                            iki_adim_politika=pol,iki_adim_politika_adi=iki_adim.POLITIKA_ADLARI[pol],iki_adim_bekleyen=[u['kullanici_adi'] for u in users if u['aktif'] and u['iki_adim']=='zorunlu_bekliyor']),durum
+
+
+SIFRE_YOK_MESAJI='Saklanan şifre yok (kişi şifresini değiştirmiş olabilir).'
+SIFRE_OKUNAMIYOR_MESAJI='Saklanan şifre okunamıyor (sunucu anahtarı değişmiş). Yeni şifre belirleyin.'
+
+@app.route('/yonetim/kullanicilar/sifre-goster',methods=['POST'])
+@sahip_gerekli
+def yonetim_sifre_goster():
+    """2.6.0 (R): yalnız sahip; sahip ya da süperadminin belirlediği ve kişinin henüz değiştirmediği şifreyi döndürür.
+    CSRF X-CSRF başlığıyla (before), yanıt önbelleğe alınmaz. Denetime 'sifre_goruntule' (aynı sahip + hedef için dakikada
+    en çok 1 satır). Değer yoksa 404, çözülemezse (anahtar değişti) 409. Düz metin hiçbir zaman HTML'e gömülmez."""
+    from . import sifre_kasasi
+    ad=(request.form.get('ad') or (request.get_json(silent=True) or {}).get('ad') or '').strip().lower()
+    u=kullanicilar.bul(AYAR,ad) if ad else None
+    def yanit(veri,kod=200):
+        r=jsonify(veri);r.status_code=kod;r.headers['Cache-Control']='no-store, private';r.headers['Pragma']='no-cache';return r
+    if not u:return yanit(dict(ok=False,hata='Hesap bulunamadı.'),404)
+    if not u.get('belirlenen_sifre_sakli'):return yanit(dict(ok=False,hata=SIFRE_YOK_MESAJI),404)
+    duz=sifre_kasasi.coz(_kasa_anahtarlari(),ad,u['belirlenen_sifre_sakli'])
+    if duz is None:return yanit(dict(ok=False,hata=SIFRE_OKUNAMIYOR_MESAJI),409)
+    kim=g.k['kullanici_adi'];c=baglanti()
+    esik=(datetime.now()-timedelta(minutes=1)).strftime('%Y-%m-%d %H:%M:%S')
+    with db.transaction(c):
+        if not c.execute("SELECT 1 FROM denetim WHERE islem='sifre_goruntule' AND kullanici=? AND hedef_id=? AND zaman>? LIMIT 1",(kim,ad,esik)).fetchone():
+            db.denetim_yaz(c,kim,'sifre_goruntule',ip=ip(),hedef_turu='hesap',hedef_id=ad,aciklama='Belirlenen şifre görüntülendi')
+    return yanit(dict(ok=True,sifre=duz))
 
 
 @app.route('/yonetim/api-anahtarlari',methods=['GET','POST'])
@@ -2434,6 +2528,8 @@ ISLEM_ADLARI.update({'sahip_atama':'Sahip atadı','erisim_ayar':'Erişim sınır
                      'api_anahtar_ip':'API anahtarının IP listesini değiştirdi','denetim_aktar':'İşlem Geçmişi CSV indirdi'})
 DENETIM_ADLARI.update({'sahip_atama':'Sahip ataması','erisim_ayar':'Erişim sınırı ayarı','erisim_red':'Erişim engeli (IP)',
                        'api_anahtar_ip':'API anahtarı IP listesi','denetim_aktar':'İşlem Geçmişi CSV'})
+ISLEM_ADLARI.update({'sifre_belirle':'Şifre belirledi','sifre_goruntule':'Belirlenen şifreyi görüntüledi'})  # 2.6.0 (R)
+DENETIM_ADLARI.update({'sifre_belirle':'Şifre belirleme','sifre_goruntule':'Şifre görüntüleme'})  # 2.6.0 (R)
 DENETIM_ALAN_ADLARI={'yetki':'Rol','aktif':'Durum','ad':'Görünen ad','sifre_degistir':'İlk girişte şifre değiştirme','parola_degisti':'Parola',
                      'personel':'Personel','kategori':'Kategori','aciklama':'Açıklama','tarih':'Tarih','uye_id':'Üye no','ana_uye_id':'Ana üye no',
                      'lead_id':'Lead','link':'Link','proje':'Proje','izinli_ipler':'İzinli adresler','adresler':'Adresler','projeler':'Projeler',
@@ -2539,7 +2635,7 @@ def _denetim_islem_secenekleri():
 DENETIM_SORGU_KAYNAK=' FROM denetim d LEFT JOIN kayitlar k ON k.anahtar=d.anahtar WHERE '
 
 @app.route('/denetim')
-@giris_gerekli
+@admin_gerekli  # 2.6.0 (R): İşlem Geçmişi yalnız süperadmin ve sahipte; proje kullanıcısına 403
 def denetim():
     where,params,filters,uyari=_denetim_sorgu(request.args)
     try:page=max(1,min(1000000,int(request.args.get('s','1'))))
@@ -2555,7 +2651,7 @@ def denetim():
                            islem_adlari=_denetim_islem_secenekleri(),uyari=uyari,ip_goster=yetki.teknik_mi(g.yk),hizli_tarih=hizli_tarih,csv_url=url_for('denetim_csv',**csv_args))
 
 @app.route('/denetim.csv')
-@giris_gerekli
+@admin_gerekli  # 2.6.0 (R)
 def denetim_csv():
     """Süzülmüş İşlem Geçmişi: UTF-8 BOM + ';' + CRLF (Türkçe Excel), formül enjeksiyonuna karşı güvenli hücreler, en çok 50.000 satır."""
     import csv

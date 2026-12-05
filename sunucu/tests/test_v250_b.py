@@ -512,8 +512,9 @@ def test_kayit_penceresi_gecmis_ve_talepler(web):
     assert d['talep_olur'] and d['talep_yonetici'] is False and [t['id'] for t in d['talepler']] == [tid]
     assert d['talepler'][0]['benim'] and d['talepler'][0]['durum'] == 'acik' and 'DDS' in d['talepler'][0]['ozet']
     assert {t['kod'] for t in d['talep_turleri']} == set(talep.TURLER) and 'OF' not in [p['code'] for p in d['talep_projeler']]
-    assert any(h['islem'] == 'talep_ac' for h in d['gecmis'])
+    assert d['gecmis'] == [] and d['gecmis_olur'] is False  # 2.6.0 (R): proje kullanıcısında İşlem geçmişi yok
     logout(c); login(c)
+    assert any(h['islem'] == 'talep_ac' for h in c.get('/kayit/%d' % kid).json['gecmis'])
     assert post(c, '/talep/%d/uygula' % tid).json['ok']
     d = c.get('/kayit/%d' % kid).json
     islemler = [h['islem'] for h in d['gecmis']]

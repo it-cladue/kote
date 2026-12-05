@@ -54,10 +54,13 @@ def iki_adim_zorunlu_adi(deger):
     return {None: 'politikaya göre', 1: 'zorunlu', 0: 'zorunlu değil'}.get(deger, 'politikaya göre')
 
 
-def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None, iki_adim_zorunlu=None, kategoriler=None):
+def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None, iki_adim_zorunlu=None, kategoriler=None,
+         belirlenen_sifre_sakli=None):
     """iki_adim_zorunlu (2.4.2): None = politikaya göre (CLI / ilk kurulum / doğrudan çağrılar), 0 = zorunlu değil,
     1 = zorunlu. Kullanıcılar sayfasındaki form varsayılan olarak 1 gönderir (kutu işaretli); 0 yalnız süperadmin/sahip
-    kutuyu kaldırınca gelir."""
+    kutuyu kaldırınca gelir.
+    belirlenen_sifre_sakli (2.6.0 R): panelden açılan hesapta şifrenin sifre_kasasi ile şifreli kopyası (sahip görebilsin);
+    zaman ve kim (olusturan) birlikte yazılır. Denetim satırına girmez."""
     iki_adim_zorunlu = _iki_adim_zorunlu_dogrula(iki_adim_zorunlu)
     ad = (ad or '').strip().lower()
     if not re.fullmatch(r'[a-z0-9_.]{1,40}', ad):
@@ -72,6 +75,9 @@ def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None,
         kapsam = kategori_kapsami_dogrula(conn, role, kategoriler)  # 2.5.6 (M): isteğe bağlı kategori kapsamı
         conn.execute('INSERT INTO panel_kullanicilari(kullanici_adi,ad,sifre_hash,yetki,olusturma,sifre_degistir,iki_adim_zorunlu) VALUES(?,?,?,?,?,1,?)',
                      (ad, (gorunen_ad or ad)[:120], hash_value, role, db.simdi(), iki_adim_zorunlu))
+        if belirlenen_sifre_sakli:  # 2.6.0 (R): ayrı UPDATE; session_version / hesap_surumu artmaz
+            conn.execute('UPDATE panel_kullanicilari SET belirlenen_sifre_sakli=?,belirlenen_sifre_zaman=?,belirlenen_sifre_kim=? WHERE kullanici_adi=?',
+                         (belirlenen_sifre_sakli, db.simdi(), olusturan or 'sunucu-cli', ad))
         yeni = {'ad': gorunen_ad or ad, 'yetki': role, 'aktif': 1, 'iki_adim_zorunlu': iki_adim_zorunlu}
         if kapsam:
             _kapsami_yaz_ham(conn, ad, kapsam)
@@ -81,6 +87,11 @@ def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None,
                        hedef_turu='hesap', hedef_id=ad,
                        aciklama='2FA zorunluluğu: ' + iki_adim_zorunlu_adi(iki_adim_zorunlu))
         db.degisti(conn)
+
+
+# 2.6.0 (R): belirlenen şifrenin şifreli kopyası (app/sifre_kasasi.py) ve meta alanları. Denetime, şablona ve CLI çıktısına gitmez.
+BELIRLENEN_ALANLAR = ('belirlenen_sifre_sakli', 'belirlenen_sifre_zaman', 'belirlenen_sifre_kim')
+GIZLI_HESAP_ALANLARI = ('sifre_hash', 'iki_adim_sir', 'belirlenen_sifre_sakli')
 
 
 def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanlar):
@@ -95,7 +106,11 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
         if len(alanlar['sifre'] or '') < 8:
             raise ValueError('Parola en az 8 karakter olmalı.')
         alanlar['sifre_hash'] = generate_password_hash(alanlar.pop('sifre'))
-    allowed = {'sifre_hash', 'yetki', 'aktif', 'sifre_degistir', 'ad', 'iki_adim_zorunlu'}
+        # 2.6.0 (R): şifre panelin "Şifre belirle" eylemi dışında bir yoldan (/sifre, CLI, Düzenle'deki sifre alanı)
+        # değişiyorsa saklanan şifreli kopya silinir. sifre_degistir 1 → 0 olması tek başına SİLMEZ.
+        if 'belirlenen_sifre_sakli' not in alanlar:
+            alanlar.update(belirlenen_sifre_sakli=None, belirlenen_sifre_zaman=None, belirlenen_sifre_kim=None)
+    allowed = {'sifre_hash', 'yetki', 'aktif', 'sifre_degistir', 'ad', 'iki_adim_zorunlu'} | set(BELIRLENEN_ALANLAR)
     if any(k not in allowed for k in alanlar):
         raise ValueError('Geçersiz hesap alanı.')
     if 'iki_adim_zorunlu' in alanlar:
@@ -146,7 +161,8 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
             ek = ',hesap_surumu=hesap_surumu+1' if yalniz_2fa else ',session_version=session_version+1,hesap_surumu=hesap_surumu+1,hatali_giris=0,kilit_bitis=NULL'
             conn.execute('UPDATE panel_kullanicilari SET ' + sets + ek + ' WHERE kullanici_adi=?',
                          (*changed.values(), ad))
-            public_keys = [key for key in changed if key != 'sifre_hash']
+            # 2.6.0 (R): şifreli kopya, zamanı ve belirleyen denetime HİÇ yazılmaz (sifre_hash gibi).
+            public_keys = [key for key in changed if key != 'sifre_hash' and key not in BELIRLENEN_ALANLAR]
             before = {key: user[key] for key in public_keys}
             after = {key: changed[key] for key in public_keys}
             if password_changed:

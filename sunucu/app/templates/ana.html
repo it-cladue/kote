@@ -75,8 +75,9 @@
 
 {% include "_sistem_durumu.html" %}
 
-<div class="ana-alt-izgara">
-  <section class="kart" aria-labelledby="son-islemler-baslik">
+{# 2.6.0 (R): "Son işlemler" (İşlem Geçmişi özeti) yalnız süperadmin ve sahipte; yoksa kısayollar tek sütun. #}
+<div class="ana-alt-izgara{{ '' if yk.admin else ' tek' }}">
+  {% if yk.admin %}<section class="kart" aria-labelledby="son-islemler-baslik">
     <div class="kart-baslik"><div><p class="ust-etiket">İzlenebilirlik</p><h2 id="son-islemler-baslik">Son işlemler</h2></div><a class="btn kucuk" href="{{ url_for('denetim') }}">Tüm geçmiş</a></div>
     <ul class="son-islemler">
     {% for r in son_islemler %}
@@ -89,7 +90,7 @@
       <li><div class="bos-tablo">Henüz görüntülenecek işlem yok.</div></li>
     {% endfor %}
     </ul>
-  </section>
+  </section>{% endif %}
   <section class="kart" aria-labelledby="hizli-baslik">
     <div class="kart-baslik"><div><p class="ust-etiket">Kısayollar</p><h2 id="hizli-baslik">Sık kullanılan sayfalar</h2></div></div>
     <div class="hizli-baglantilar">

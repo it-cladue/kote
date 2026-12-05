@@ -35,7 +35,7 @@
     {% if projeler() %}<a href="{{ url_for('rapor_personel') }}" class="{{ 'aktif' if ep == 'rapor_personel' }}" {% if ep == 'rapor_personel' %}aria-current="page"{% endif %}>Rapor</a>{% endif %}
     <a href="{{ url_for('excel_kontrol') }}" class="{{ 'aktif' if ep == 'excel_kontrol' }}" {% if ep == 'excel_kontrol' %}aria-current="page"{% endif %}>Liste karşılaştırma</a>
     <a href="{{ url_for('bildirim_sayfasi') }}" class="{{ 'aktif' if ep == 'bildirim_sayfasi' }}" {% if ep == 'bildirim_sayfasi' %}aria-current="page"{% endif %}>Bildirimler</a>
-    <a href="{{ url_for('denetim') }}" class="{{ 'aktif' if ep == 'denetim' }}" {% if ep == 'denetim' %}aria-current="page"{% endif %}>İşlem Geçmişi</a>
+    {% if yk.admin %}<a href="{{ url_for('denetim') }}" class="{{ 'aktif' if ep == 'denetim' }}" {% if ep == 'denetim' %}aria-current="page"{% endif %}>İşlem Geçmişi</a>{% endif %}{# 2.6.0 (R): yalnız süperadmin ve sahip #}
     {% if not yk.admin and kisiler_menu %}{# 2.5.0 (C): proje adminine Telegram kişileri (yalnız kendi projeleri) #}
     <a href="{{ url_for('kisiler.liste') }}" class="{{ 'aktif' if ep in ('kisiler.liste','kisiler.duzenle') }}" {% if ep in ('kisiler.liste','kisiler.duzenle') %}aria-current="page"{% endif %}>Kişiler</a>
     {% endif %}

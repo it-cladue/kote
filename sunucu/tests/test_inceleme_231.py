@@ -124,14 +124,17 @@ def test_gizle_denetim_son_islemler_akis_ve_kategori(web):
     assert c.post('/kayit/%d/kt' % acik, data={'csrf': csrf(c), 'deger': '0'}).status_code in (200, 400)  # acik için denetim satırı
     assert c.post('/kayit/%d/kt' % acik, data={'csrf': csrf(c), 'deger': '1'}).json['ok']
     logout(c); login(c, 'raporcu')
-    for url in ('/', '/denetim', '/denetim?q=gz'):
+    # 2.6.0 (R): İşlem Geçmişi ve "Son işlemler" kartı proje kullanıcısında yok (/denetim 403); ana sayfa yine sızdırmaz.
+    for url in ('/',):
         html = c.get(url).data.decode()
         assert 'Kayıt #%d' % gizli not in html and 'GIZLI YORUM METNI' not in html and 'ac=%d' % gizli not in html, url
         assert 'Kayıt #%d' % gizli_kat not in html, url
-    assert 'Kayıt #%d' % acik in c.get('/denetim').data.decode()
+    assert c.get('/denetim').status_code == 403 and c.get('/denetim?q=gz').status_code == 403
     assert 'YALNIZGIZLIKAT' not in c.get('/kategoriler.json?proje=OF').json['kategoriler'] and 'HGST' in c.get('/kategoriler.json?proje=OF').json['kategoriler']
     assert 'YALNIZGIZLIKAT' not in c.get('/kayitlar?durum=hepsi').data.decode()
     logout(c)
+    # İşlem Geçmişi süperadminde açık: onaylı kaydın (acik) satırı görünür.
+    login(c); assert 'Kayıt #%d' % acik in c.get('/denetim').data.decode(); logout(c)
     # kt→oku düşürülen kullanıcı: onaysız kaydın eski bildirimleri (yeni kanıt, yorum) akışta görünmez ve okunmamışa sayılmaz;
     # onaylı kaydın (acik) onay bildirimleri görünür kalır.
     kullanicilar.guncelle(a, 'eskilider', yetki='OF:oku'); login(c, 'eskilider')

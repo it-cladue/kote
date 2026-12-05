@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from app import db, kullanicilar, panel, yetki, gorsel, settings
+from app import db, kullanicilar, panel, yetki, gorsel, settings, sifre_kasasi
 from tests.test_web import web, token, login, csrf, seed  # noqa: F401
 from tests.test_web import sahip_web  # noqa: F401,E402
 
@@ -169,18 +169,24 @@ def test_suresi_gecen_gecici_parola_kayitlari_her_yoldan_silinir(web):
     # Admin üretir ama sonucu görmez (sekme kapandı): satır kaldı.
     assert c.post('/yonetim/kullanicilar', data={'csrf': csrf(c), 'islem': 'sifre', 'ad': 'yeni.kisi', 'expected_version': hesap(a, 'yeni.kisi')['hesap_surumu']}).status_code == 302
     satirlar = gecici_satirlar(a); assert len(satirlar) == 1
-    (anahtar, veri), = satirlar.items(); assert veri['ad'] == 'yeni.kisi' and len(veri['sifre']) >= 15
+    (anahtar, veri), = satirlar.items(); assert veri['ad'] == 'yeni.kisi'
+    # 2.6.0 (R): ayar satırındaki şifre sifre_kasasi ile şifreli ('v1.…'); düz metin ancak sunucu anahtarıyla çözülür.
+    assert veri['sifre'].startswith(sifre_kasasi.ONEK)
+    duz = sifre_kasasi.coz(panel._kasa_anahtarlari(), 'yeni.kisi', veri['sifre'])
+    assert duz and len(duz) >= 15 and duz not in json.dumps(veri, ensure_ascii=False)
     eskit(a, anahtar, 11)
     # (a) Token'ı OLMAYAN başka bir admin oturumunun GET'i süresi geçen satırı siler.
     diger = c.application.test_client(); kullanicilar.ekle(a, 'ikinci.admin', 'admin', SIFRE); kullanicilar.guncelle(a, 'ikinci.admin', sifre_degistir=0)
     assert login(diger, 'ikinci.admin').status_code == 302 and diger.get('/yonetim/kullanicilar').status_code == 200
     assert gecici_satirlar(a) == {}
     # Token'ı olan admin sonra gelirse kutu çıkmaz (süresi geçti), 500 yok.
-    html = c.get('/yonetim/kullanicilar').data.decode(); assert 'id="gecici-sifre"' not in html and veri['sifre'] not in html
+    html = c.get('/yonetim/kullanicilar').data.decode(); assert 'id="gecici-sifre"' not in html and duz not in html and veri['sifre'] not in html
     # (b) Süresi geçmemiş satır GET'te silinmez ve token sahibine bir kez gösterilir.
     assert c.post('/yonetim/kullanicilar', data={'csrf': csrf(c), 'islem': 'sifre', 'ad': 'yeni.kisi', 'expected_version': hesap(a, 'yeni.kisi')['hesap_surumu']}).status_code == 302
     assert diger.get('/yonetim/kullanicilar').status_code == 200 and len(gecici_satirlar(a)) == 1
+    (veri2,) = gecici_satirlar(a).values(); duz2 = sifre_kasasi.coz(panel._kasa_anahtarlari(), 'yeni.kisi', veri2['sifre'])
     html = c.get('/yonetim/kullanicilar').data.decode(); assert 'id="gecici-sifre"' in html and gecici_satirlar(a) == {}
+    assert duz2 and duz2 in html and veri2['sifre'] not in html  # kart çözülmüş şifreyi bir kez gösterir, şifreli metni değil
     # (c) Periyodik/süreç başı temizlik kendi bağlantısıyla çalışır; hatalı JSON'lu kayıt da gider; taze kayıt kalır.
     con = db.baglan(a['DB'])
     with db.transaction(con):

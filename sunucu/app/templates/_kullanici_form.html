@@ -47,14 +47,17 @@
 
 {% macro gecici_kart(gs) -%}
 {% if gs %}
+{# 2.6.0 (R): "Şifre belirle" sonucunda da kullanılır. Elle yazılan şifrede üst etiket "Belirlediğiniz şifre", başlık
+   "<ad> için şifre" (tekrar yok); alan adı "Şifre", ilk girişte değişecekse bunu alttaki cümle söyler. Sahip, kişi değiştirene kadar şifreyi Düzenle → İşlemler'den yeniden görebilir. #}
+{% set ilk = gs.yeni or gs.ilk_giris %}
 <section class="kart sifre-kutusu{{ ' basari-karti' if gs.yeni }}" id="gecici-sifre"{{ ' data-yeni-hesap' if gs.yeni }} aria-labelledby="gecici-sifre-baslik" tabindex="-1">
-  <div class="kart-baslik"><div><p class="ust-etiket">{{ 'Üretilen geçici şifre' if gs.uretildi else 'İlk giriş şifresi' }}</p><h2 id="gecici-sifre-baslik">{% if gs.yeni %}Hesap açıldı: <b>{{ gs.ad }}</b>{% else %}<b>{{ gs.ad }}</b> için şifre{% endif %}</h2></div><button type="button" class="btn birincil" data-kopyala="{{ gs.sifre }}">Şifreyi kopyala</button></div>
+  <div class="kart-baslik"><div><p class="ust-etiket">{% if gs.yeni %}{{ 'Üretilen geçici şifre' if gs.uretildi else 'İlk giriş şifresi' }}{% else %}{{ 'Üretilen şifre' if gs.uretildi else 'Belirlediğiniz şifre' }}{% endif %}</p><h2 id="gecici-sifre-baslik">{% if gs.yeni %}Hesap açıldı: <b>{{ gs.ad }}</b>{% else %}<b>{{ gs.ad }}</b> için şifre{% endif %}</h2></div><button type="button" class="btn birincil" data-kopyala="{{ gs.sifre }}">Şifreyi kopyala</button></div>
   <dl class="basari-bilgi">
     <div><dt>Kullanıcı adı</dt><dd><code>{{ gs.ad }}</code></dd></div>
-    <div><dt>Geçici şifre</dt><dd class="sifre-deger"><code id="gecici-sifre-deger">{{ gs.sifre }}</code></dd></div>
+    <div><dt>{{ 'Geçici şifre' if gs.yeni else 'Şifre' }}</dt><dd class="sifre-deger"><code id="gecici-sifre-deger">{{ gs.sifre }}</code></dd></div>
   </dl>
   {% if gs.yeni %}<p class="basari-cumle"><b>{{ 'İlk girişte şifresini değiştirir ve Google Authenticator kurar.' if gs.iki_adim else 'İlk girişte şifresini değiştirir.' }}</b></p>{% endif %}
-  <p class="kucukyazi">Bu şifre yalnız bu sayfada, bir kez görünür; sayfa yenilenince kaybolur. Kişiye güvenli bir yoldan iletin; ilk girişte kendi şifresini belirleyecek.</p>
+  <p class="kucukyazi">Bu şifre bu sayfada bir kez görünür.{% if ben_sahip %} Kişi değiştirene kadar Kullanıcılar → Düzenle → İşlemler'den yeniden görebilirsiniz.{% endif %} Kişiye güvenli bir yoldan iletin{{ '; ilk girişte kendi şifresini belirleyecek.' if ilk else '.' }}</p>
 </section>
 {% endif %}
 {%- endmacro %}
@@ -159,6 +162,31 @@
     if(elle){a.removeAttribute('readonly');a.setAttribute('data-uretilen',a.value);a.value='';a.required=true;if(k)k.value='elle';d.textContent='Üretilen şifreyi kullan';d.setAttribute('aria-pressed','true');a.focus();}
     else{a.value=a.getAttribute('data-uretilen')||a.value;a.setAttribute('readonly','');if(k)k.value='uretildi';d.textContent='Kendim yazayım';d.setAttribute('aria-pressed','false');}
   });});
+  /* 2.6.0 (R): sahipte "Geçerli şifre" — Göster / Kopyala değeri sunucudan ister (POST, X-CSRF; yanıt önbelleğe alınmaz).
+     Değer HTML'e hiç gömülmez; gösterilen değer 30 saniye sonra yeniden maskelenir. Kopyalama panel.js'deki Panel.kopyala ile. */
+  var MASKE='\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022',GOSTER_SN=30;
+  function sifreIste(ad){
+    var tok=(document.querySelector('meta[name="csrf"]')||{}).content||'';
+    return fetch('/yonetim/kullanicilar/sifre-goster',{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'X-CSRF':tok,'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'ad='+encodeURIComponent(ad)})
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok||!j.ok)throw new Error(j.hata||'Şifre alınamadı.');return j.sifre;});});
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-sifre-sakli]'),function(kutu){
+    var ad=kutu.getAttribute('data-sifre-sakli'),kod=kutu.querySelector('[data-sifre-deger]'),gb=kutu.querySelector('[data-sifre-goster]'),
+        kb=kutu.querySelector('[data-sifre-kopyala]'),hata=kutu.querySelector('[data-sifre-hata]'),zaman=null;
+    function hataYaz(m){if(hata){hata.textContent=m||'';hata.hidden=!m;}}
+    function maskele(){if(zaman){clearTimeout(zaman);zaman=null;}kod.textContent=MASKE;kod.removeAttribute('data-acik');gb.textContent='Göster';gb.setAttribute('aria-pressed','false');}
+    gb.addEventListener('click',function(){
+      if(kod.hasAttribute('data-acik')){maskele();return;}
+      hataYaz('');gb.disabled=true;
+      sifreIste(ad).then(function(s){kod.textContent=s;kod.setAttribute('data-acik','');gb.textContent='Gizle';gb.setAttribute('aria-pressed','true');
+        if(zaman)clearTimeout(zaman);zaman=setTimeout(maskele,GOSTER_SN*1000);},function(e){maskele();hataYaz(e.message);}).then(function(){gb.disabled=false;});
+    });
+    kb.addEventListener('click',function(){
+      hataYaz('');kb.disabled=true;
+      sifreIste(ad).then(function(s){if(window.Panel&&window.Panel.kopyala)window.Panel.kopyala(s);else kopyalaMetin(s,kb);},function(e){hataYaz(e.message);}).then(function(){kb.disabled=false;});
+    });
+  });
   /* Başarı kartı: yapışkan üst çubuğun altında kalmasın (stil.css'te scroll-margin-top); odak kaydırmadan verilir. */
   var kart=document.getElementById('gecici-sifre');if(kart&&kart.hasAttribute('data-yeni-hesap')){try{kart.focus({preventScroll:true});}catch(e){}try{kart.scrollIntoView({block:'start'});}catch(e){}}
   /* Düzenle paneli: açılınca ilk form alanına odak; Kapat / Vazgeç / Escape ile kapanınca odak satırın Düzenle düğmesine döner.

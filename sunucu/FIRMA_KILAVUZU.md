@@ -25,7 +25,6 @@ Kendi rolünüz sağ üstte adınızın altında yazar.
 3. **Rapor** ve **Çıktı**: personel bazında rapor ve Excel çıktısı.
 4. **Kanıt Kontrolü**: elinizdeki listeyi kayıtlarla karşılaştırın.
 5. **Bildirimler** (zil): size sorulan sorular, yeni kayıtlar ve hatırlatmalar.
-6. **İşlem Geçmişi**: projelerinizde kim, neyi, ne zaman yaptı.
 
 ### Süperadmin (firma yöneticisi)
 
@@ -54,6 +53,25 @@ Proje adminlerinin her şeyine ek olarak:
 - **Yönetim → Firma → Proje / Kategoriler**: proje ve kategori ekleyin, kullanılmayanları pasife alın. Telegram botu yeni
   seçimleri hemen görür.
 - **İşlem Geçmişi**: bütün projelerin kayıt hareketleri ve hesap olayları (giriş, kullanıcı ekleme, 2FA).
+
+### 2.6.0-R: Şifre belirleme ve İşlem Geçmişi
+
+- **Şifre belirle** (eski adı "Şifre sıfırla"): Kullanıcılar → kişinin satırında **Düzenle** → İşlemler → **Şifre belirle**.
+  "Yeni şifre (isteğe bağlı)" alanına kendiniz yazabilirsiniz; boş bırakırsanız güçlü bir şifre üretilir. Yazdığınız
+  şifre en az 8 karakter olmalı, kullanıcı adını içermemeli ve yaygın bir şifre olmamalı. **Kaydet ve göster** deyince
+  şifre ekranda **bir kez** görünür; kopyalayıp kişiye güvenli bir yoldan iletin. Kişinin açık oturumları kapanır.
+- "Kişi ilk girişte kendi şifresini belirlesin" kutusu varsayılan olarak **işaretsizdir**: belirlediğiniz şifre kalıcı olur.
+  İşaretlerseniz kişi ilk girişte şifresini değiştirir.
+- Süperadmin yalnız **proje kullanıcılarına** (Görüntüleyici, Düzenleyici, Proje admini) şifre belirler. Belirlenen şifreyi
+  sonradan yalnız sistem sahibi görebilir; siz sonucu yalnız o anda, bir kez görürsünüz.
+- Kendi şifrenizi Kullanıcılar sayfasından değil, üst menüdeki **Şifre** sayfasından değiştirirsiniz (mevcut şifrenizi
+  sorar, oturumunuz açık kalır). Kendi satırınızda bunun için **Şifre değiştir** bağlantısı vardır.
+- **2FA sıfırla** değişmedi: Düzenle → İşlemler → **2FA sıfırla**, onay kutusuna kişinin kullanıcı adını yazın. Proje
+  kullanıcılarının, diğer süperadminlerin ve kendinizin 2FA'sını sıfırlarsınız; sahibin 2FA'sını yalnız sahip sıfırlar.
+- **İşlem Geçmişi** artık yalnız süperadmin ve sahipte. Proje kullanıcıları menüde "İşlem Geçmişi"ni, ana sayfada
+  "Son işlemler" kartını ve kayıt penceresinde "İşlem geçmişi" bölümünü görmez; adresi doğrudan açarlarsa "erişim
+  yetkiniz yok" sayfası çıkar. Kimin onayladığı kayıt penceresinin üstünde yazmaya devam eder. Proje admini **Kişiler**
+  sayfasını ve kişi geçmişini görmeye devam eder.
 
 ## Neyi görmezsiniz ve neden
 

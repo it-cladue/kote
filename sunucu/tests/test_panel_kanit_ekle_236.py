@@ -367,7 +367,11 @@ def test_liste_ayrinti_excel_api_rapor_ve_hatirlatma(web):
         d = istemci(ad).get('/kayit/%d' % kid, headers=XHR).json
         assert (d['kaynak'], d['kaynak_metni'], d['giris_tipi_metni'], d['kategori'], d['ekleyen_ad']) == ('panel', 'Panel', 'Panel (bağlantı)', 'SMS', 'lider')
         assert d['dis_link'] == GYAZO and d['link_kaynak'] == 'gyazo'
-        assert any(x['islem'] == 'panel_kanit_ekle' for x in d['gecmis'])
+        # 2.6.0 (R): kayıt penceresinin İşlem geçmişi yalnız süperadmin ve sahipte
+        if ad == 'testadmin':
+            assert d['gecmis_olur'] and any(x['islem'] == 'panel_kanit_ekle' for x in d['gecmis'])
+        else:
+            assert d['gecmis'] == [] and d['gecmis_olur'] is False
     # Kart görünümü de "(panel)" yazar; kategori süzgecinde SMS seçilebilir ve kaydı bulur.
     kart = k.get('/kayitlar?durum=hepsi&gorunum=kart').get_data(as_text=True)
     assert 'lider (panel)' in kart and '<span class="kat kategori-rozet" title="SMS">SMS</span>' in kart

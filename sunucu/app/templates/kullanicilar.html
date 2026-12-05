@@ -49,7 +49,7 @@
     {# 2.5.7 (O) düzeltme: Durum iki satırlık blok. Üst satır: Aktif/Pasif etiketi ve gerekirse kısa "şifre değişecek" işareti
        (tam cümle başlıkta). Alt satırda TEK not, öncelik sırasıyla: kilit ("Kilitli: SS:DD kadar"), yoksa son giriş. Bütün
        notların tam metni (kilit açma ipucu dahil) alt satırın başlığında (title). #}
-    <td data-etiket="Durum"><span class="durum-ust">{% if u.aktif %}<span class="durum-etiket aktif">Aktif</span>{% else %}<span class="durum-etiket pasif">Pasif</span>{% endif %}{% if u.sifre_degistir %}<span class="durum-isaret" data-sifre-degisecek title="İlk girişte şifre değiştirecek">şifre değişecek</span>{% endif %}</span><span class="hucre-not"{% if u.sifre_degistir or kilitli or u.son_giris %} title="{% if kilitli %}Kilitli: {{ u.kilit_bitis[11:16] }} kadar · Düzenle → Kaydet kilidi hemen açar · {% endif %}{% if u.sifre_degistir %}İlk girişte şifre değiştirecek · {% endif %}{% if u.son_giris %}Son giriş: {{ u.son_giris }}{% endif %}"{% endif %}>{% if kilitli %}<small class="flash-hata">Kilitli: {{ u.kilit_bitis[11:16] }} kadar</small>{% elif u.son_giris %}<small>Son giriş: {{ u.son_giris[:16] }}</small>{% endif %}</span></td>
+    <td data-etiket="Durum"{% if ben_sahip and u.sifre_gorulebilir and not u.ben %} title="Belirlenen şifre sahipte görülebilir: Düzenle → İşlemler → Göster" data-sifre-gorulebilir{% endif %}><span class="durum-ust">{% if u.aktif %}<span class="durum-etiket aktif">Aktif</span>{% else %}<span class="durum-etiket pasif">Pasif</span>{% endif %}{% if u.sifre_degistir %}<span class="durum-isaret" data-sifre-degisecek title="İlk girişte şifre değiştirecek">şifre değişecek</span>{% endif %}</span><span class="hucre-not"{% if u.sifre_degistir or kilitli or u.son_giris %} title="{% if kilitli %}Kilitli: {{ u.kilit_bitis[11:16] }} kadar · Düzenle → Kaydet kilidi hemen açar · {% endif %}{% if u.sifre_degistir %}İlk girişte şifre değiştirecek · {% endif %}{% if u.son_giris %}Son giriş: {{ u.son_giris }}{% endif %}"{% endif %}>{% if kilitli %}<small class="flash-hata">Kilitli: {{ u.kilit_bitis[11:16] }} kadar</small>{% elif u.son_giris %}<small>Son giriş: {{ u.son_giris[:16] }}</small>{% endif %}</span></td>
     <td class="islem-hucre"><button type="button" class="btn kucuk" data-ac="duzenle-{{ u.kullanici_adi }}" aria-expanded="{{ 'true' if acik_satir == u.kullanici_adi else 'false' }}" aria-controls="duzenle-{{ u.kullanici_adi }}">Düzenle</button></td>
   </tr>
   <tr id="duzenle-{{ u.kullanici_adi }}" class="duzenle-satiri"{{ ' hidden' if acik_satir != u.kullanici_adi }}><td colspan="6"><div class="duzenle-paneli">
@@ -77,9 +77,28 @@
     </form>
     {% endif %}
     <section class="islemler" data-islemler aria-label="{{ u.kullanici_adi }} için işlemler"><h4>İşlemler</h4>
-      {% if u.duzenlenebilir %}
-      <form method="post" class="islem-satiri" data-onay="{{ u.kullanici_adi }} için yeni geçici şifre üretilsin mi? Eski şifre geçersiz olur."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="sifre"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
-        <div class="islem-metin"><b>Şifre sıfırla</b><small>Yeni geçici şifre üretilir ve bir kez gösterilir; kişi ilk girişte değiştirir.</small></div><button class="btn kucuk">Şifre sıfırla</button></form>
+      {# 2.6.0 (R): sahip, sahip ya da süperadminin belirlediği ve kişinin henüz değiştirmediği şifreyi görür (değer HTML'e
+         gömülmez; Göster/Kopyala sunucudan ister, 30 sn sonra yeniden maskelenir). Kişinin kendi belirlediği şifre görülemez. #}
+      {% if ben_sahip and not u.ben %}
+      {% if u.sifre_gorulebilir %}
+      <div class="islem-satiri sifre-sakli" data-sifre-sakli="{{ u.kullanici_adi }}">
+        <div class="islem-metin"><span><b>Geçerli şifre</b> <code data-sifre-deger>••••••••</code></span><small>Belirleyen: {{ u.belirlenen_sifre_kim or '—' }} · {{ (u.belirlenen_sifre_zaman or '')[:16] }}. Kişi şifresini değiştirince görünmez olur.</small><small class="flash-hata" data-sifre-hata hidden></small></div>
+        <span class="islem-girdi"><button type="button" class="btn kucuk" data-sifre-goster aria-pressed="false">Göster</button><button type="button" class="btn kucuk" data-sifre-kopyala>Kopyala</button></span>
+      </div>
+      {% else %}
+      {# Not yalnız kişi giriş yapmış ve değiştirme zorunluluğu yokken "kendi belirledi" der; aksi hâlde (hiç giriş yok, sunucu
+         komutu ya da 2.6.0 öncesi şifre) nötr not. #}
+      <p class="islem-satiri kucukyazi" data-sifre-gorulemez>{% if u.son_giris and not u.sifre_degistir %}Kişi kendi şifresini belirledi; görülemez.{% else %}Saklanan şifre yok; görülemez (şifre 2.6.0'dan önce, sunucu komutuyla ya da başka yoldan konmuş olabilir).{% endif %} Gerekirse yeni şifre belirleyin.</p>
+      {% endif %}
+      {% endif %}
+      {% if u.ben %}
+      {# 2.6.0 (R): kendi şifresi yalnız Şifre sayfasından (mevcut şifreyi sorar, oturum açık kalır). #}
+      <div class="islem-satiri" data-kendi-sifre><div class="islem-metin"><b>Şifreniz</b><small>Kendi şifrenizi Şifre sayfasından değiştirirsiniz; mevcut şifrenizi sorar, oturumunuz açık kalır.</small></div><a class="btn kucuk" href="{{ url_for('sifre_degistir') }}">Şifre değiştir</a></div>
+      {% elif u.duzenlenebilir %}
+      <form method="post" autocomplete="off" class="islem-satiri sifre-belirle" data-sifre-belirle data-onay="{{ u.kullanici_adi }} için yeni şifre belirlensin mi? Eski şifre geçersiz olur."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="islem" value="sifre"><input type="hidden" name="ad" value="{{ u.kullanici_adi }}"><input type="hidden" name="expected_version" value="{{ u.hesap_surumu }}">
+        <div class="islem-metin"><b>Şifre belirle</b><small>Boş bırakırsanız güçlü bir şifre üretilir. Açık oturumları kapanır.</small>
+          <label class="satir-label"><input type="checkbox" name="ilk_giriste_degissin" value="1"> Kişi ilk girişte kendi şifresini belirlesin</label></div>
+        <span class="islem-girdi"><label class="sifre-belirle-alan">Yeni şifre (isteğe bağlı)<input name="yeni_sifre" type="text" class="sifre-girdi" minlength="8" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Boş: otomatik üret" data-gecersiz="En az 8 karakter."><small>En az 8 karakter; kullanıcı adını içeremez; yaygın şifreler kabul edilmez.</small></label><button class="btn kucuk">Kaydet ve göster</button></span></form>
       {% endif %}
       <div class="iki-adim-yonetim" data-iki-adim-yonetim="{{ u.kullanici_adi }}">
         {# 2.4.2: hesap başına 2FA zorunluluğu. 2.5.0: sahip her satırda; süperadmin yalnız proje kullanıcılarında ve kendi satırında. #}

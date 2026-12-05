@@ -449,15 +449,16 @@ def test_duzenle_paneli_her_rol_icin(web):
     assert 'name="expected_version"' in p and 'name="onay"' in p and 'data-onay-alani' in p
     assert 'value="sahip"' not in p and '>Sahip yap</button>' not in p
     islemler = p.split('data-islemler', 1)[1]
-    for metin in ('>Şifre sıfırla</button>', '>Pasife al</button>', 'name="islem" value="iki_adim_zorunlu"'):
+    for metin in ('>Kaydet ve göster</button>', 'data-sifre-belirle', '>Pasife al</button>', 'name="islem" value="iki_adim_zorunlu"'):  # 2.6.0 (R): Şifre belirle
         assert metin in islemler, metin
     assert 'Bu hesapta iki adımlı doğrulama kurulu değil' in islemler  # kurulu değilken sıfırlama düğmesi yok
     # kendi satırı: düzenleme formu yok (süperadmini yalnız sahip düzenler), pasife alma yok; 2FA zorunluluğu var
     p = satir_paneli(html, 'testadmin')
     assert 'data-kullanici-form' not in p and '>Pasife al</button>' not in p and 'value="iki_adim_zorunlu"' in p
+    assert 'data-kendi-sifre' in p and 'href="/sifre"' in p and 'data-sifre-belirle' not in p  # 2.6.0 (R): kendi şifresi Şifre sayfasından
     for ad in ('ikinci', 'sahip1'):
         p = satir_paneli(html, ad)
-        assert 'data-kullanici-form' not in p and 'yalnız <b>sahip</b> düzenleyebilir' in p and '>Şifre sıfırla</button>' not in p, ad
+        assert 'data-kullanici-form' not in p and 'yalnız <b>sahip</b> düzenleyebilir' in p and '>Kaydet ve göster</button>' not in p, ad
     cikis(c)
     login(c, 'sahip1')
     html = c.get('/yonetim/kullanicilar').data.decode()
@@ -468,6 +469,9 @@ def test_duzenle_paneli_her_rol_icin(web):
     assert re.search(r'name="rol" value="sahip"', p) and '>Sahip yap</button>' in p
     p = satir_paneli(html, 'sahip1')  # kendisi
     assert '>Sahip yap</button>' not in p and '>Pasife al</button>' not in p and 'data-kullanici-form' in p
+    # 2.6.0 (R): sahibin kendi satırında "Şifre belirle" yok (2.5.7'de oturumu düşürüyordu); Şifre sayfası bağlantısı var.
+    assert 'data-sifre-belirle' not in p and 'data-kendi-sifre' in p and 'href="/sifre"' in p
+    assert 'data-sifre-belirle' in satir_paneli(html, 'ikinci') and '>Kaydet ve göster</button>' in satir_paneli(html, 'okur')
 
 
 def test_islemler_pasif_aktif_sahip_yap_onayli(web):

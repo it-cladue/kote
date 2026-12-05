@@ -520,14 +520,18 @@ window.Panel = (function () {
       var box=document.getElementById('m-butonlar');box.innerHTML=buttons.join('');Array.prototype.forEach.call(box.querySelectorAll('button'),function(b){b.addEventListener('click',function(){recordAction(b.getAttribute('data-islem'),b);});});
       var notu=document.getElementById('m-eylem-notu');notu.textContent=notlar.join(' ');notu.classList.toggle('gizli',!notlar.length);
       var uyari=document.getElementById('m-uyari');
-      if(k.bekleyen_hata)uyari.innerHTML='<b>Son otomatik işlem başarısız oldu.</b> '+esc(k.bekleyen_hata)+' Yerel kanıt korunuyor; sorun sürerse yöneticinize bildirin.';
+      /* 2.6.0 (R): ham hata metni yalnız süperadmin/sahipte (sunucu süzer: ham_hata_olur); ötekilere genel cümle. */
+      if(k.bekleyen_hata)uyari.innerHTML=k.ham_hata_olur?'<b>Son otomatik işlem başarısız oldu.</b> '+esc(k.bekleyen_hata)+' Yerel kanıt korunuyor; sorun sürerse yöneticinize bildirin.':'<b>Bu kayıtta otomatik bir işlem tamamlanamadı; yöneticinize bildirin.</b>';
       else if(k.bekleyen_islem)uyari.innerHTML='<b>Arka planda işlem sürüyor:</b> '+esc(k.bekleyen_islem)+'. Tamamlanınca kayıt kendiliğinden güncellenir.';
       else uyari.innerHTML='';
       uyari.classList.toggle('gizli',!uyari.innerHTML);uyari.classList.toggle('bilgi',!k.bekleyen_hata&&!!k.bekleyen_islem);
       var kayip=document.getElementById('m-gorsel-kayip');
-      if(k.gorsel_kayip){kayip.innerHTML='<b>Görsel dosyası sunucuda bulunamadı</b> (silinmiş veya taşınmış olabilir). Arşiv\'den yeniden ilişkilendirebilirsiniz.'+(k.gorsel_dosya_adi?' <span class="kucukyazi">Dosya: '+esc(k.gorsel_dosya_adi)+'</span>':'')+(k.gorsel_kaynak==='gyazo'?' <span class="kucukyazi">Şimdilik eski Gyazo bağlantısı gösteriliyor.</span>':'');kayip.classList.remove('gizli');}
+      /* 2.6.0 (R): Arşiv yalnız sahipte (arsiv_olur); ötekilere bildirim / düzeltme talebi yolu. */
+      if(k.gorsel_kayip){kayip.innerHTML=(k.arsiv_olur?'<b>Görsel dosyası sunucuda bulunamadı</b> (silinmiş veya taşınmış olabilir). Arşiv\'den yeniden ilişkilendirebilirsiniz.':'<b>Görsel dosyası sunucuda bulunamadı. Sistem sahibine bildirin ya da düzeltme talebi açın.</b>')+(k.gorsel_dosya_adi?' <span class="kucukyazi">Dosya: '+esc(k.gorsel_dosya_adi)+'</span>':'')+(k.gorsel_kaynak==='gyazo'?' <span class="kucukyazi">Şimdilik eski Gyazo bağlantısı gösteriliyor.</span>':'');kayip.classList.remove('gizli');}
       else{kayip.innerHTML='';kayip.classList.add('gizli');}
       renderGyazo(gy,k);if(gyPending)watchGyazo(k.id);
+      /* 2.6.0 (R): "İşlem geçmişi" bölümü yalnız süperadmin/sahipte (gecmis_olur). */
+      document.getElementById('m-gecmis-kutu').classList.toggle('gizli',!k.gecmis_olur);
       var history=k.gecmis||[];document.getElementById('m-gecmis-sayi').textContent=history.length;
       document.getElementById('m-gecmis').innerHTML=history.map(function(h){var basit=h.islem==='onayla'||h.islem==='onay_kaldir'||h.islem==='sil'||h.islem==='geri_al';var detail=h.yeni&&!basit?'<small>'+esc(h.yeni)+'</small>':'';var sebep=h.aciklama?' · '+(h.islem==='sil'?'Sebep: ':'Not: ')+esc(h.aciklama):'';return '<li><time>'+esc(h.zaman)+'</time><div><span class="islem">'+esc(islemAdi(h.islem))+'</span> · '+esc(h.kullanici)+sebep+detail+'</div></li>';}).join('')||'<li><time>—</time><div>Henüz işlem yok.</div></li>';
       if(lightboxBekliyor){lightboxBekliyor=false;if(gorseller.length)openLightbox();else toast('Bu kayıtta büyütülecek görsel yok.');}

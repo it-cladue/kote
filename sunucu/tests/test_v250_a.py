@@ -98,9 +98,12 @@ def test_teknik_uclar_yalniz_sahibe_acik(web, rol):
     if rol != 'sahip':
         # Hiçbir teknik işlem yapılmadı: bakım kapalı, yedek alınmadı, ayar yazılmadı
         assert not satirlar(a, "SELECT 1 FROM denetim WHERE islem IN ('bot_bakim','bot_yedek','ayar_degistir')")
-    # İş sayfaları açık kalır (süperadmin: katalog, kullanıcılar; herkes: kayıtlar, İşlem Geçmişi)
-    for url in ('/', '/kayitlar', '/denetim', '/denetim.csv', '/bildirimler'):
+    # İş sayfaları açık kalır (süperadmin: katalog, kullanıcılar; herkes: kayıtlar). 2.6.0 (R): İşlem Geçmişi yalnız
+    # süperadmin ve sahipte; proje kullanıcısına 403.
+    for url in ('/', '/kayitlar', '/bildirimler'):
         assert c.get(url).status_code == 200, (rol, url)
+    for url in ('/denetim', '/denetim.csv'):
+        assert c.get(url).status_code == (200 if rol in ('sahip', 'admin') else 403), (rol, url)
     for url in ('/yonetim/katalog', '/yonetim/kullanicilar', '/yonetim/katalog/kategori-temizligi'):
         assert c.get(url).status_code == (200 if rol in ('sahip', 'admin') else 403), (rol, url)
 

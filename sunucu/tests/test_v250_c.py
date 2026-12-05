@@ -382,12 +382,14 @@ def test_proje_admini_yalniz_kendi_projesi(web):
     rows = {r['proje']: r['kural'] for r in q(a, "SELECT proje,kural FROM tg_kisi_proje WHERE tg_id='1001'")}
     assert rows == {'GA': 'izinli', 'OF': 'yasak'}  # yöneticinin GA kuralı korundu
     assert q(a, "SELECT gunluk_sinir,askida FROM tg_kisi_ayar WHERE tg_id='1001'")[0] == {'gunluk_sinir': None, 'askida': 0}
-    # İşlem Geçmişi: kendi projesindeki kişi kuralı görünür, yöneticinin GA satırı görünmez.
-    den = c.get('/denetim').get_data(as_text=True)
-    assert den.count('Kişi: proje kuralı') == 2  # yöneticinin OF kuralı + liderin OF yasağı
-    assert 'kural yok → izinli' in den and 'izinli → gönderemez' in den and '>GA<' not in den
+    # 2.6.0 (R): İşlem Geçmişi proje adminine kapalı (403); kişi bazlı geçmiş kişi sayfasında kalır.
+    assert c.get('/denetim').status_code == 403
     html = c.get('/kisiler/1001').get_data(as_text=True)
     assert html.count('Kişi: proje kuralı') == 2 and '>GA<' not in html
+    # İşlem Geçmişi'nde kişi kuralı satırları ve okunur etiketleri süperadmin oturumunda görünür (liderin OF yasağı dahil).
+    yon = c.application.test_client(); login(yon)
+    den = yon.get('/denetim').get_data(as_text=True)
+    assert den.count('Kişi: proje kuralı') >= 2 and 'kural yok → izinli' in den and 'izinli → gönderemez' in den
     conn = db.baglan(a['DB'])
     try:  # yönetici modu korunur: yasak, kişiyi tüm projelere açmaz (yalnız GA kalır)
         assert kisi_kisit.durum(conn, '1001').izinli_projeler(['PP', 'OF', 'GA']) == ['GA']

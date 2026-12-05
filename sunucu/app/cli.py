@@ -48,6 +48,31 @@ def _kategori_kapsami_cli(ad,ekle,temizle,yetki_metni=None,yaz=True):
 def _alt(sub,ad,aciklama):
     return sub.add_parser(ad,help=aciklama,description=aciklama)
 
+def _sifre_belirle_denetimi(ad,kaynak,ilk):
+    """2.6.0 (R): sifre-sifirla için İşlem Geçmişi satırı 'sifre_belirle' (kim: sunucu-cli). Şifre yazılmaz."""
+    conn=db.baglan(AYAR['DB'])
+    try:
+        with db.transaction(conn):
+            db.denetim_yaz(conn,'sunucu-cli','sifre_belirle',yeni={'kaynak':kaynak,'ilk_giriste_degissin':ilk},hedef_turu='hesap',
+                           hedef_id=(ad or '').strip().lower(),aciklama='Sunucuda sifre-sifirla')
+    finally:
+        conn.close()
+
+
+def _sifre_sifirla_uret(args):
+    """2.6.0 (R): sifre-sifirla --uret. Şifreyi kullanicilar.gecici_parola_uret üretir, hesap aktif olur, ilk girişte değiştirilir.
+    Şifre yalnız terminale bir kez yazılır; panelde saklanmaz (saklanan eski kopya da silinir)."""
+    if getattr(args,'password_env',None): raise SystemExit('Hata: --uret ile --password-env birlikte verilemez.')
+    if args.kalici: raise SystemExit('Hata: --uret ile --kalici birlikte verilemez (üretilen şifre ilk girişte değiştirilir).')
+    sifre=kullanicilar.gecici_parola_uret()
+    try:
+        kullanicilar.guncelle(AYAR,args.ad,sifre=sifre,sifre_degistir=1,aktif=1,islem_yapan='sunucu-cli')
+    except ValueError as e: raise SystemExit('Hata: '+str(e))
+    _sifre_belirle_denetimi(args.ad,'uretildi',1)
+    print('Panel hesabı hazır:',args.ad)
+    print('Geçici şifre: '+sifre+'  (ilk girişte değiştirilecek)')
+
+
 def main():
     parser=_TurkceParser(prog='python -m app.cli',description='Kanıt Paneli sunucu araçları',epilog='Örnek: KANIT_PW=GucluParola1 python -m app.cli sifre-sifirla admin --password-env KANIT_PW --kalici')
     sub=parser.add_subparsers(dest='command',required=True,title='Komutlar',metavar='KOMUT')
@@ -59,6 +84,8 @@ def main():
     for command in (admin,reset):
         command.add_argument('--password-env',metavar='DEGISKEN',help='Parolanın okunacağı ortam değişkeninin adı; parolayı komut satırına yazmayın')
         command.add_argument('--kalici',action='store_true',help='Parola kalıcıdır; ilk girişte değiştirme zorunluluğu konmaz')
+    # 2.6.0 (R): güçlü geçici şifreyi sunucu üretir ve terminale bir kez yazar (ilk girişte değiştirilir; saklanmaz).
+    reset.add_argument('--uret',action='store_true',help='Güçlü bir geçici şifre üret ve bir kez göster (ilk girişte değiştirilir); --password-env ile birlikte verilemez')
     old=_alt(sub,'ice-aktar','Eski klasörü/Exceli bir kez aktar; canlı Excel bağlantısı kurmaz')
     old.add_argument('kaynak',help='Eski Excel dosyası veya bot klasörü yolu')
     _alt(sub,'arsiv-tara','Sunucuya taşınmış telegram_gorseller klasörünü indeksle')
@@ -120,6 +147,8 @@ def main():
     va.add_argument('--json',action='store_true',help='Sonucu JSON olarak yaz')
     va.add_argument('--kim',default='sunucu-cli',metavar='AD',help="İşlem Geçmişi'ne yazılacak ad (varsayılan sunucu-cli). Panel hesabı verilirse o hesap sahip olmalı")
     args=parser.parse_args()
+    if args.command=='sifre-sifirla' and args.uret:
+        _sifre_sifirla_uret(args);return
     if args.command in ('admin-ekle','sifre-sifirla'):
         env=getattr(args,'password_env',None)
         if env and not os.getenv(env,''): raise SystemExit('Ortam değişkeni boş: '+env)
@@ -137,7 +166,11 @@ def main():
                                   iki_adim_zorunlu={'evet':1,'hayir':0,'politika':None}[args.iki_adim])  # 2.5.1: varsayılan zorunlu
                 kullanicilar.guncelle(AYAR,args.ad,sifre_degistir=0)
             else:
+                # 2.6.0 (R): elle verilen parolaya da panelin parola kuralı uygulanır (kullanıcı adı, yaygın parola, uzunluk).
+                hata=kullanicilar.parola_politikasi(args.ad,password)
+                if hata: raise ValueError(hata)
                 kullanicilar.guncelle(AYAR,args.ad,sifre=password,sifre_degistir=0 if args.kalici else 1,aktif=1,islem_yapan='sunucu-cli')
+                _sifre_belirle_denetimi(args.ad,'elle',0 if args.kalici else 1)
         except ValueError as e: raise SystemExit('Hata: '+str(e))
         print('Panel hesabı hazır:',args.ad,'(parola kalıcı)' if args.kalici or args.command=='admin-ekle' else '(ilk girişte parola değiştirilecek)');return
     if args.command=='kullanici-rol':
