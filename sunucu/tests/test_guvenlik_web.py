@@ -90,7 +90,7 @@ def test_cikis_sonrasi_eski_cerez_giris_sayfasina_gider(web):
 # ---- 3. Kilit: sayaç sıfırlanır, mesaj genel, denetim ve etiket -------------------------------------------
 def test_kilit_mesaji_genel_ve_sayac_sifirlanir(web, capfd):
     c, a = web
-    genel = 'Kullanıcı adı veya parola hatalı.'
+    genel = 'Kullanıcı adı veya şifre hatalı.'  # 2.6.0-S5: tek terim
     for _ in range(5):
         r = giris_dene(c, 'testadmin', 'yanlis'); assert genel in r.get_data(as_text=True)
     row = hesap(a); assert row['hatali_giris'] == 5 and row['kilit_bitis'] > db.simdi()
@@ -117,7 +117,7 @@ def test_kilit_mesaji_genel_ve_sayac_sifirlanir(web, capfd):
 
 def test_olmayan_kullanici_ve_pasif_hesap_ayni_mesaj(web):
     c, a = web
-    genel = 'Kullanıcı adı veya parola hatalı.'
+    genel = 'Kullanıcı adı veya şifre hatalı.'
     kullanicilar.ekle(a, 'pasif', 'OF:oku', SIFRE); kullanicilar.guncelle(a, 'pasif', aktif=0)
     for ad, sifre in (('yokboyle', 'x'), ('pasif', SIFRE), ('testadmin', 'x')):
         assert genel in giris_dene(c, ad, sifre).get_data(as_text=True), ad
@@ -205,7 +205,7 @@ def test_sifre_sayfasi_hesabi_kilitlemez_ve_politika(web):
     login(c)
     for _ in range(5):
         r = c.post('/sifre', data={'csrf': csrf(c), 'eski': 'yanlis', 'yeni': 'Guclu-Yeni-Parola-1', 'yeni2': 'Guclu-Yeni-Parola-1'})
-        assert 'Mevcut parolanız yanlış.' in r.get_data(as_text=True) and 'Eski parola' not in r.get_data(as_text=True)
+        assert 'Mevcut şifreniz yanlış.' in r.get_data(as_text=True) and 'Eski parola' not in r.get_data(as_text=True)
     row = hesap(a); assert row['hatali_giris'] == 0 and row['kilit_bitis'] is None  # giriş kilidi etkilenmedi
     assert denetim_say(a, 'sifre_hata', kullanici='testadmin') == 5
     r = c.post('/sifre', data={'csrf': csrf(c), 'eski': SIFRE, 'yeni': 'Guclu-Yeni-Parola-1', 'yeni2': 'Guclu-Yeni-Parola-1'})

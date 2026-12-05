@@ -4,7 +4,7 @@
 <div class="kart dar">
   <p class="ust-etiket">Hesabım</p>
   <h1>Şifre değiştir</h1>
-  <p class="kucukyazi">Yeni şifre en az 8 karakter olmalı; eskisiyle aynı olamaz, kullanıcı adınızı içeremez ve çok yaygın parolalar (123456, password gibi) kabul edilmez. Şifre değiştiğinde diğer cihazlardaki oturumlarınız kapanır.</p>
+  <p class="kucukyazi">Yeni şifre en az 8 karakter olmalı; eskisiyle aynı olamaz, kullanıcı adınızı içeremez ve çok yaygın şifreler (123456, password gibi) kabul edilmez. Şifre değiştiğinde diğer cihazlardaki oturumlarınız kapanır.</p>
   {% if hata %}<div class="hata" role="alert">{{ hata }}</div>{% endif %}
   <form method="post" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -12,9 +12,10 @@
     <label for="sifre-yeni">Yeni şifre<input id="sifre-yeni" name="yeni" type="password" minlength="8" required autocomplete="new-password" aria-describedby="sifre-kural"></label>
     <label for="sifre-yeni2">Yeni şifre (tekrar)<input id="sifre-yeni2" name="yeni2" type="password" minlength="8" required autocomplete="new-password"></label>
     <p id="sifre-kural" class="kucukyazi">En az 8 karakter; harf, rakam ve işaret karışımı önerilir. Mevcut şifre yanlış girilirse giriş hesabınız kilitlenmez; 5 hatadan sonra 10 dakika beklenir.</p>
-    <div class="form-eylemler"><button class="btn birincil" type="submit">Şifreyi kaydet</button><a class="btn" href="{{ url_for('ana') }}">Vazgeç</a></div>
+    <div class="form-eylemler"><button class="btn birincil" type="submit">Şifreyi kaydet</button>{% if not k.sifre_degistir %}<a class="btn" href="{{ url_for('ana') }}">Vazgeç</a>{% endif %}</div>{# 2.6.0-S5: geçici şifrede Vazgeç bu sayfaya döner; gösterilmez #}
   </form>
 </div>
+{% if not k.sifre_degistir %}{# 2.6.0-S5: ilk girişte yalnız şifre formu; diğer kartların bağlantıları /sifre'ye döner #}
 <div class="kart dar" id="sifre-iki-adim">
   <p class="ust-etiket">Hesabım</p>
   <h2>İki adımlı doğrulama: {{ 'açık' if iki_adim_acik else 'kapalı' }}</h2>
@@ -36,5 +37,6 @@
     <div class="form-eylemler"><button class="btn birincil" type="submit">Kaydet</button></div>
   </form>
 </div>
+{% endif %}
 {% endif %}
 {% endblock %}

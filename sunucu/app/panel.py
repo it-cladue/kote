@@ -137,9 +137,25 @@ def projeler():
 def _allowed():
     return yetki.izinli_projeler(g.yk,projeler())
 
+def _tanimsiz_projeleri_ayikla(selected,allowed):
+    """2.6.0-S5: bütün projeleri gören yöneticide (süperadmin/sahip) tanımsız proje kodu yetki sorunu değildir: süzgeçten
+    düşer, base.html uyarı şeridi çıkar (Bekleyen ve Çıktı da yok sayar). Proje kullanıcısında tanımsız ve yetkisiz proje
+    ayırt edilmez (hangi projelerin var olduğu sızmasın): ikisi de 403 kalır (liste olduğu gibi döner)."""
+    if not (g.get('yk') and g.yk.get('admin') and set(allowed)>=set(projeler())):return list(selected)
+    tanimsiz=[p for p in dict.fromkeys(selected) if p and p not in allowed]
+    if tanimsiz:g.tanimsiz_projeler=list(dict.fromkeys((g.get('tanimsiz_projeler') or [])+tanimsiz))
+    return [p for p in selected if p not in tanimsiz]
+
+def _tanimsiz_proje_dosya_hatasi():
+    """2.6.0-S5 (inceleme): dosya uçlarında (Excel/CSV) uyarı şeridi gösterilecek sayfa yok; tanımsız proje sessizce düşerse
+    dosya bütün projeleri kapsar ve kullanıcı onu istediği projenin dosyası sanar. Bu uçlarda 400 ve açık ileti döner."""
+    t=g.get('tanimsiz_projeler')
+    return ('Tanımsız proje: %s. Dosya indirilmedi; proje süzgecini düzeltip yeniden deneyin.' % ', '.join(t)) if t else None
+
 def _explicit_projects(args,allowed):
     """Kullanicinin acikca sectigi projeler; bos/'hepsi' degerleri yok sayilir (bos = tum yetkili)."""
     selected=[str(p).strip().upper() for p in args.getlist('proje') if str(p).strip() and str(p).strip().lower()!='hepsi']
+    selected=_tanimsiz_projeleri_ayikla(selected,allowed)  # 2.6.0-S5
     if any(p not in allowed for p in selected):abort(403)
     return list(dict.fromkeys(selected))
 
@@ -424,7 +440,8 @@ def context():
                 # 2.5.0: teknik yüzey yalnız sahibe (yetki.teknik_mi); şablonlarda {% if teknik %}.
                 teknik=bool(g.get('k') and yetki.teknik_mi(g.get('yk'))),rol_alt_adi=yetki.rol_alt_etiketi(g.get('yk')) if g.get('k') else '',
                 kanit_ekle_olur=bool(_ekleme_projeleri()) if g.get('k') else False,
-                iki_adim_kilit=bool(g.get('iki_adim_kilit')),iki_adim_acik=iki_adim.acik_mi(g.get('k')))
+                iki_adim_kilit=bool(g.get('iki_adim_kilit')),iki_adim_acik=iki_adim.acik_mi(g.get('k')),
+                tanimsiz_projeler=g.get('tanimsiz_projeler') or [])  # 2.6.0-S5: base.html uyarı şeridi
 
 
 def giris_gerekli(f):
@@ -443,9 +460,12 @@ def admin_gerekli(f):
     @giris_gerekli
     @wraps(f)
     def wrapper(*a,**kw):
-        if not g.yk['admin']: abort(403)
+        if not g.yk['admin']: abort(403,description=YONETIM_403)  # 2.6.0-S5: proje yetkisi istemek bu sayfayı açmaz
         return f(*a,**kw)
     return wrapper
+
+# 2.6.0-S5: yönetim sayfalarının 403 metni (handle_error bu açıklamayı olduğu gibi gösterir)
+YONETIM_403='Bu sayfa yalnız süperadmin ve sistem sahibine açıktır. Erişim gerekiyorsa sistem sahibine başvurun.'
 
 def sahip_gerekli(f):
     """2.4.0: yalnız sahip (süperadminin üstü). Ucu yetki.SAHIP_GEREKLI_EYLEMLER kümesine de ekler; before() orada da denetler."""
@@ -587,26 +607,26 @@ def sifre_degistir():
         if hatalar>=SIFRE_HATA_SINIRI:
             hata='Çok fazla hatalı deneme; %d dakika sonra tekrar deneyin. Giriş hesabınız kilitlenmedi.' % SIFRE_BEKLEME_DK
         elif not kullanicilar.parola_dogru(AYAR,ad,eski):
-            hata='Mevcut parolanız yanlış.'
+            hata='Mevcut şifreniz yanlış.'  # 2.6.0-S5: arayüzde tek terim: şifre
             db.denetim_yaz(c,ad,'sifre_hata',ip=ip(),hedef_turu='hesap',hedef_id=ad)
             time.sleep(.3)
         elif kullanicilar.parola_politikasi(ad,s,eski): hata=kullanicilar.parola_politikasi(ad,s,eski)
-        elif s!=request.form.get('yeni2'): hata='Yeni parolalar aynı değil.'
+        elif s!=request.form.get('yeni2'): hata='Yeni şifreler aynı değil.'
         else:
             u=kullanicilar.guncelle(AYAR,g.k['kullanici_adi'],sifre=s,sifre_degistir=0)
             session['sv']=u['session_version']
             db.denetim_yaz(baglanti(),g.k['kullanici_adi'],'sifre_degisti',ip=ip())
-            flash('Parola değiştirildi.'); return redirect(url_for('ana'))
+            flash('Şifre değiştirildi.'); return redirect(url_for('ana'))
     return render_template('sifre.html',hata=hata)
 
 def _iki_adim_parola(ad,sifre):
     """İki adımlı doğrulama sayfasında mevcut parola denetimi (/sifre ile aynı küçük sayaç; giriş kilidine dokunmaz)."""
     c=baglanti();esik=(datetime.now()-timedelta(minutes=SIFRE_BEKLEME_DK)).strftime('%Y-%m-%d %H:%M:%S')
     if c.execute("SELECT COUNT(*) FROM denetim WHERE islem='sifre_hata' AND kullanici=? AND zaman>?",(ad,esik)).fetchone()[0]>=SIFRE_HATA_SINIRI:
-        raise ValueError('Çok fazla hatalı parola denemesi; %d dakika sonra tekrar deneyin.' % SIFRE_BEKLEME_DK)
+        raise ValueError('Çok fazla hatalı şifre denemesi; %d dakika sonra tekrar deneyin.' % SIFRE_BEKLEME_DK)  # 2.6.0-S5: şifre terimi
     if not kullanicilar.parola_dogru(AYAR,ad,sifre):
         db.denetim_yaz(c,ad,'sifre_hata',ip=ip(),hedef_turu='hesap',hedef_id=ad);time.sleep(.3)
-        raise ValueError('Mevcut parolanız yanlış.')
+        raise ValueError('Mevcut şifreniz yanlış.')  # 2.6.0-S5
 
 IKI_ADIM_KAPAT_KILIT='Çok fazla hatalı doğrulama kodu; hesap geçici olarak kilitlendi. %d dakika sonra yeniden deneyin. İki adımlı doğrulama açık kaldı.' % kullanicilar.KILIT_DAKIKA
 
@@ -709,7 +729,7 @@ def _son_islemler(allowed,limit=10):
 
 # Ana sayfa "Son işlemler" cümle biçimi. Kodlar: panel.py, bot.py, bot_yonetim.py, katalog.py, kullanicilar.py, yetki.py,
 # discussion.py, donusum_isleri.py, bildirim_gecmisi.py içindeki denetim_yaz çağrıları.
-ISLEM_ADLARI={'giris':'Giriş yaptı','giris_hata':'Hatalı giriş denemesi','onayla':'Kaydı onayladı','onay_kaldir':'Onayı kaldırdı','duzenle':'Kaydı düzenledi','sil':'Kaydı sildi','geri_al':'Kaydı geri aldı','yorum_ekle':'Yorum yazdı','soru_yonelt':'Soru yöneltti','yanit_ekle':'Yanıt verdi','gyazo_istek':'Gyazo dönüşümü istedi','disa_aktar':'Excel çıktısı aldı','dosya_kontrol':'Dosya kontrolü yaptı','kullanici_ekle':'Kullanıcı ekledi','kullanici_guncelle':'Kullanıcıyı güncelledi','kilit_ac':'Hesap kilidini açtı','sifre_degisti':'Parolasını değiştirdi','cikis':'Çıkış yaptı','giris_kilit':'Hesap kilitlendi','giris_sinir':'IP giriş sınırına ulaştı','sifre_hata':'Hatalı mevcut parola','csrf_hata':'Geçersiz CSRF gönderimi','arsiv_esle':'Arşiv görseli eşledi','beklenen_proje':'Beklenen projeyi atadı','yeni_kayit':'Yeni kanıt ekledi','sunucu_hata':'Sunucu hatası',
+ISLEM_ADLARI={'giris':'Giriş yaptı','giris_hata':'Hatalı giriş denemesi','onayla':'Kaydı onayladı','onay_kaldir':'Onayı kaldırdı','duzenle':'Kaydı düzenledi','sil':'Kaydı sildi','geri_al':'Kaydı geri aldı','yorum_ekle':'Yorum yazdı','soru_yonelt':'Soru yöneltti','yanit_ekle':'Yanıt verdi','gyazo_istek':'Gyazo dönüşümü istedi','disa_aktar':'Excel çıktısı aldı','dosya_kontrol':'Dosya kontrolü yaptı','kullanici_ekle':'Kullanıcı ekledi','kullanici_guncelle':'Kullanıcıyı güncelledi','kilit_ac':'Hesap kilidini açtı','sifre_degisti':'Şifresini değiştirdi','cikis':'Çıkış yaptı','giris_kilit':'Hesap kilitlendi','giris_sinir':'IP giriş sınırına ulaştı','sifre_hata':'Hatalı mevcut şifre','csrf_hata':'Geçersiz CSRF gönderimi','arsiv_esle':'Arşiv görseli eşledi','beklenen_proje':'Beklenen projeyi atadı','yeni_kayit':'Yeni kanıt ekledi','sunucu_hata':'Sunucu hatası',
  'bildirim_okundu':'Bildirimleri okudu','ice_aktar':'İçe aktarım yaptı','yetki_kanonik':'Yetki tanımı düzeltildi',
  'telegram_kayit':'Telegram ile kanıt ekledi','bot_kayit':'Telegram ile kanıt ekledi','panel_kanit_ekle':'Panelden kanıt ekledi','telegram_onay':'Telegram botuna şifreyle giriş yaptı','telegram_admin_giris':'Telegram botuna yönetici olarak giriş yaptı','telegram_admin_giris_hata':'Telegram botunda yönetici parolasını yanlış girdi','telegram_engel':'Telegram botunda engellendi','telegram_eski_buton':'Telegram botunda eski düğmeye bastı','telegram_yanlis_adim_butonu':'Telegram botunda yanlış adımda düğmeye bastı',
  'bot_bakim_ac':'Bakım modunu açtı','bot_bakim_kapat':'Bakım modunu kapattı','bot_bakim':'Bakım modunu değiştirdi','bot_onayla':'Telegram kullanıcısını onayladı','bot_onay_kaldir':'Telegram onayını kaldırdı','bot_engelle':'Telegram kullanıcısını engelledi','bot_engel_kaldir':'Telegram engelini kaldırdı','bot_tam_sifirla':'Telegram kullanıcısını tam sıfırladı','bot_oturum_temizle':'Bot oturumunu temizledi','bot_kontrol':'Botu duraklattı / sürdürdü','bot_yedek':'Veritabanı yedeği aldı','bot_inbox_tekrar':'Bekleyen bot mesajlarını yeniden denedi','bot_kategori_kaydet':'Bot kategorisini kaydetti','bot_kategori_sil':'Bot kategorisini pasife aldı','bot_kategori_yayinla':'Bot kategorilerini yayınladı',
@@ -718,7 +738,7 @@ ISLEM_ADLARI={'giris':'Giriş yaptı','giris_hata':'Hatalı giriş denemesi','on
  'hatirlatma_uret':'Onay bekleyenler için hatırlatma bildirimi üretti',
  'api_anahtar_olustur':'API anahtarı oluşturdu','api_anahtar_iptal':'API anahtarını iptal etti','rapor_aktar':'Personel raporunu indirdi'}
 # İşlem Geçmişi tablosu için kısa ad biçimi.
-DENETIM_ADLARI={'giris':'Giriş','giris_hata':'Hatalı giriş','onayla':'Onay','onay_kaldir':'Onay kaldırma','duzenle':'Düzenleme','sil':'Silme','geri_al':'Geri alma','yorum_ekle':'Yorum','soru_yonelt':'Soru','yanit_ekle':'Yanıt','gyazo_istek':'Gyazo isteği','disa_aktar':'Excel çıktısı','dosya_kontrol':'Dosya kontrolü','kullanici_ekle':'Kullanıcı ekleme','kullanici_guncelle':'Kullanıcı güncelleme','kilit_ac':'Kilit açma','sifre_degisti':'Şifre değişimi','cikis':'Çıkış','giris_kilit':'Hesap kilidi','giris_sinir':'IP giriş sınırı','sifre_hata':'Hatalı mevcut parola','csrf_hata':'Geçersiz CSRF gönderimi','arsiv_esle':'Arşiv eşleme','beklenen_proje':'Beklenen proje','yeni_kayit':'Yeni kanıt','bildirim_okundu':'Bildirim okundu','sunucu_hata':'Sunucu hatası','ice_aktar':'İçe aktarım','yetki_kanonik':'Yetki düzeltme',
+DENETIM_ADLARI={'giris':'Giriş','giris_hata':'Hatalı giriş','onayla':'Onay','onay_kaldir':'Onay kaldırma','duzenle':'Düzenleme','sil':'Silme','geri_al':'Geri alma','yorum_ekle':'Yorum','soru_yonelt':'Soru','yanit_ekle':'Yanıt','gyazo_istek':'Gyazo isteği','disa_aktar':'Excel çıktısı','dosya_kontrol':'Dosya kontrolü','kullanici_ekle':'Kullanıcı ekleme','kullanici_guncelle':'Kullanıcı güncelleme','kilit_ac':'Kilit açma','sifre_degisti':'Şifre değişimi','cikis':'Çıkış','giris_kilit':'Hesap kilidi','giris_sinir':'IP giriş sınırı','sifre_hata':'Hatalı mevcut şifre','csrf_hata':'Geçersiz CSRF gönderimi','arsiv_esle':'Arşiv eşleme','beklenen_proje':'Beklenen proje','yeni_kayit':'Yeni kanıt','bildirim_okundu':'Bildirim okundu','sunucu_hata':'Sunucu hatası','ice_aktar':'İçe aktarım','yetki_kanonik':'Yetki düzeltme',
  'katalog_proje_kaydet':'Proje kaydı','katalog_kategori_kaydet':'Kategori kaydı',
  'telegram_kayit':'Telegram ile kanıt','bot_kayit':'Telegram ile kanıt','panel_kanit_ekle':'Panelden kanıt','telegram_onay':'Telegram: şifreyle giriş','telegram_admin_giris':'Telegram: yönetici girişi','telegram_admin_giris_hata':'Telegram: yönetici parolası hatası','telegram_engel':'Telegram: engellendi','telegram_eski_buton':'Telegram: eski düğme','telegram_yanlis_adim_butonu':'Telegram: yanlış adım düğmesi',
  'bot_onayla':'Bot: kullanıcı onayı','bot_onay_kaldir':'Bot: onay kaldırma','bot_engelle':'Bot: engelleme','bot_engel_kaldir':'Bot: engel kaldırma','bot_tam_sifirla':'Bot: tam sıfırlama','bot_oturum_temizle':'Bot: oturum temizleme','bot_bakim':'Bot: bakım modu','bot_bakim_ac':'Bot: bakım modu açıldı','bot_bakim_kapat':'Bot: bakım modu kapatıldı','bot_kontrol':'Bot: duraklat/sürdür','bot_yedek':'Bot: veritabanı yedeği','bot_inbox_tekrar':'Bot: tekrar deneme','bot_kategori_kaydet':'Bot: kategori kaydı','bot_kategori_sil':'Bot: kategori pasife','bot_kategori_yayinla':'Bot: kategori yayını',
@@ -727,6 +747,7 @@ DENETIM_ADLARI={'giris':'Giriş','giris_hata':'Hatalı giriş','onayla':'Onay','
 
 ISLEM_ADLARI['tg_duzeltme']='Telegram kaydını düzeltti';DENETIM_ADLARI['tg_duzeltme']='Telegram: kayıt düzeltme'  # 2.4.0 (Takım C)
 ISLEM_ADLARI.update(iki_adim.ISLEM_ADLARI);DENETIM_ADLARI.update(iki_adim.DENETIM_ADLARI)  # 2.4.1: iki adımlı doğrulama
+# 2.6.0-S5 (S5-04): İşlem Geçmişi etiketlerinde de panel hesabı için 'şifre' (sifre_degisti, sifre_hata; alan adı parola_degisti → 'Şifre').
 def islem_adi(code,adlar=None):
     """Sözlükte olmayan kod ham yazılmaz; alt çizgiler boşluğa çevrilir (kod ikinci kez basılmaz)."""
     code=str(code or '')
@@ -792,7 +813,12 @@ def _personel_ozet_filtre(allowed):
     """İstek parametreleri → doğrulanmış filtre. İzinsiz proje 403; diğer geçersiz değerler varsayılana döner (uyarı).
     Kayıtlar sayfasıyla aynı kural: seçili projelerin hepsinde kt yetkisi yoksa ve ONAYSIZ_GORUNUM=gizle ise durum onaylıya sabitlenir."""
     try: f,hatalar,uyarilar=personel_ozeti.filtre_coz(request.args,allowed,bugun=datetime.now().date())
-    except PermissionError: abort(403)
+    except PermissionError as e:
+        # 2.6.0-S5: yöneticide tanımsız proje süzgeçten düşer (Kayıtlar ile aynı kural); yetkisiz proje 403 kalır.
+        kod=str(e.args[0] if e.args else '')
+        if _tanimsiz_projeleri_ayikla([kod],allowed):abort(403)
+        args=request.args.copy();args.pop('proje',None)
+        f,hatalar,uyarilar=personel_ozeti.filtre_coz(args,allowed,bugun=datetime.now().date())
     secili=[f['proje']] if f['proje'] else list(allowed)
     kt_yok=_kt_yok(secili); gizle=_onaysiz_modu()=='gizle'
     f['yalniz_onayli']=bool(secili) and gizle and len(kt_yok)==len(secili)
@@ -915,6 +941,8 @@ def rapor_personel_xlsx():
     allowed=_allowed()
     if not allowed: abort(403)
     po=_personel_ozet_hazirla(allowed); f=po['f']
+    th=_tanimsiz_proje_dosya_hatasi()  # 2.6.0-S5
+    if th: abort(400,description=th)
     baslik,satirlar,toplam=personel_ozeti.tablo_satirlari(po)
     wb=openpyxl.Workbook(); ws=wb.active; ws.title='Özet'
     ws.append(baslik)
@@ -967,6 +995,8 @@ def rapor_personel_csv():
     allowed=_allowed()
     if not allowed: abort(403)
     po=_personel_ozet_hazirla(allowed); f=po['f']
+    th=_tanimsiz_proje_dosya_hatasi()  # 2.6.0-S5
+    if th: abort(400,description=th)
     baslik,satirlar,toplam=personel_ozeti.tablo_satirlari(po)
     out=io.StringIO()
     # Türkçe Excel'in beklediği biçim: UTF-8 BOM + noktalı virgül ayırıcı + CRLF.
@@ -2601,7 +2631,7 @@ DENETIM_ADLARI.update({'sahip_atama':'Sahip ataması','erisim_ayar':'Erişim sı
                        'api_anahtar_ip':'API anahtarı IP listesi','denetim_aktar':'İşlem Geçmişi CSV'})
 ISLEM_ADLARI.update({'sifre_belirle':'Şifre belirledi','sifre_goruntule':'Belirlenen şifreyi görüntüledi'})  # 2.6.0 (R)
 DENETIM_ADLARI.update({'sifre_belirle':'Şifre belirleme','sifre_goruntule':'Şifre görüntüleme'})  # 2.6.0 (R)
-DENETIM_ALAN_ADLARI={'yetki':'Rol','aktif':'Durum','ad':'Görünen ad','sifre_degistir':'İlk girişte şifre değiştirme','parola_degisti':'Parola',
+DENETIM_ALAN_ADLARI={'yetki':'Rol','aktif':'Durum','ad':'Görünen ad','sifre_degistir':'İlk girişte şifre değiştirme','parola_degisti':'Şifre',
                      'personel':'Personel','kategori':'Kategori','aciklama':'Açıklama','tarih':'Tarih','uye_id':'Üye no','ana_uye_id':'Ana üye no',
                      'lead_id':'Lead','link':'Link','proje':'Proje','izinli_ipler':'İzinli adresler','adresler':'Adresler','projeler':'Projeler',
                      'yalniz_onayli':'Yalnız onaylı','sql_izni':'SQL izni','gorsel_izni':'Görsel izni','son_kullanma':'Son kullanma','onek':'Önek',
@@ -3087,6 +3117,10 @@ def disa_aktar_xlsx():
     if donem:
         w,p,f=_donem_sekmeye_uygula(a,izinli_x,donem,w,p,f,kapsam_kayitlar); f['donem_adi']=donem['ad']
         if donem['onay_etkisiz']: f['tarih_alani']='eklenme'  # dosya adı ve Bilgi sayfası gerçekte uygulanan ölçütü yazsın
+    th=_tanimsiz_proje_dosya_hatasi()  # 2.6.0-S5: tanımsız proje bütün projelerin dosyasına dönüşmesin
+    if th:
+        if sayim or _json_bekleniyor():return jsonify(ok=False,hata=th,kod=400),400
+        abort(400,description=th)
     if sayim:
         # Çıktı formu indirmeden önce sayımı sorar; 0 kayıtta boş dosya yerine sayfada uyarı gösterir.
         # Yalnız sayım istendiğinden satırlar çekilmez (eşzamanlı kullanıcılarda hız).
@@ -3375,7 +3409,7 @@ def saglik():
 @app.route('/manus-routes.json')
 @sahip_gerekli
 def route_manifest():
-    return jsonify(routes=[{'path':p,'title':t} for p,t in [('/','Ana sayfa'),('/giris','Giriş'),('/sifre','Parola'),('/kayitlar','Kayıtlar'),('/arsiv','Arşiv'),('/excel-kontrol','Excel kontrol'),('/bot','Bot'),('/yonetim/kullanicilar','Kullanıcılar'),('/denetim','Denetim'),('/disa-aktar','Çıktı'),('/telegram/kullanici/:tg_id/kanitlar','Ekleyen kanıt profili'),('/bot/kullanici/:tg_id','Telegram kullanıcı durumu')]])
+    return jsonify(routes=[{'path':p,'title':t} for p,t in [('/','Ana sayfa'),('/giris','Giriş'),('/sifre','Şifre'),('/kayitlar','Kayıtlar'),('/arsiv','Arşiv'),('/excel-kontrol','Excel kontrol'),('/bot','Bot'),('/yonetim/kullanicilar','Kullanıcılar'),('/denetim','Denetim'),('/disa-aktar','Çıktı'),('/telegram/kullanici/:tg_id/kanitlar','Ekleyen kanıt profili'),('/bot/kullanici/:tg_id','Telegram kullanıcı durumu')]])
 
 def _json_bekleniyor():
     """fetch() ile çağrılan uç noktalar hata sayfası yerine JSON hata gövdesi alır."""
@@ -3394,6 +3428,10 @@ HATA_BASLIKLARI={400:'Geçersiz istek',403:'Yetkiniz yok',404:'Sayfa bulunamadı
 def handle_error(error):
     messages={400:'Gönderilen bilgi geçersiz veya eksik. Sayfayı yenileyip tekrar deneyin.',403:'Bu sayfa veya işlem için hesabınızın yetkisi yok. Gerekirse süperadminden proje yetkisi isteyin.',404:'Aradığınız sayfa ya da kayıt bulunamadı; bağlantı eski olabilir.',405:'Bu adres bu şekilde çağrılamaz.',409:'Kayıt bu arada başka bir kullanıcı tarafından değiştirildi. Sayfayı yenileyip tekrar deneyin.',413:'Dosya boyutu sınırı (12 MB) aşıldı.',429:'Çok fazla istek gönderildi. Birkaç dakika bekleyip tekrar deneyin.'}
     ozel=error.description if isinstance(getattr(error,'description',None),str) and error.code in (400,409) and error.description and not error.description.startswith('The ') else None
+    if error.code==403 and getattr(error,'description',None)==YONETIM_403:ozel=YONETIM_403  # 2.6.0-S5
+    elif error.code==403 and g.get('k') and (g.get('yk') or {}).get('admin'):
+        # 2.6.0-S5: süperadmin/sahip yetkinin kaynağıdır; "süperadminden proje yetkisi isteyin" önerisi ona yazılmaz.
+        ozel='Bu sayfa veya işlem için hesabınızın yetkisi yok.'
     if error.code==403 and g.get('k') and request.endpoint in yetki.SAHIP_GEREKLI_EYLEMLER and not yetki.teknik_mi(g.get('yk')):
         # 2.5.0: teknik sayfa (Bot, Arşiv, Yedekler, ayarlar...) — süperadmine/proje kullanıcısına açıklayıcı metin.
         ozel='Bu sayfa teknik bir sayfadır ve yalnız sistem sahibine açıktır. Bir sorun görüyorsanız sistem sahibine bildirin.'

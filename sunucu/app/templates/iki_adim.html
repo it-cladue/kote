@@ -18,7 +18,7 @@
 <section class="kart kurtarma-kart" id="kurtarma-kodlari" aria-labelledby="kurtarma-baslik">
   <p class="ust-etiket">Adım 4 · Şimdi saklayın — bir daha gösterilmez</p>
   <h2 id="kurtarma-baslik">Kurtarma kodlarınız</h2>
-  <p>Telefonunuz kaybolursa ya da uygulama silinirse bu kodlardan biriyle girersiniz. <b>Her kod bir kez</b> kullanılır. Kodları yazdırın ya da güvenli bir yere (parola yöneticisi, kilitli not) kopyalayın; ekran görüntüsünü herkesin eriştiği yere koymayın.</p>
+  <p>Telefonunuz kaybolursa ya da uygulama silinirse bu kodlardan biriyle girersiniz. <b>Her kod bir kez</b> kullanılır. Kodları yazdırın ya da güvenli bir yere (şifre yöneticisi, kilitli not) kopyalayın; ekran görüntüsünü herkesin eriştiği yere koymayın.</p>
   <ol class="kurtarma-liste">{% for kod in kurtarma %}<li><code>{{ kod }}</code></li>{% endfor %}</ol>
   <div class="form-eylemler"><button type="button" class="btn birincil" data-kopyala="{{ kurtarma|join('\n') }}">Kodları kopyala</button><button type="button" class="btn" data-yazdir>Yazdır</button><a class="btn" href="{{ url_for('iki_adim') }}">Sakladım, devam et</a></div>
 </section>

@@ -66,7 +66,7 @@ def ekle(ayar, ad, yetki_metni, sifre, gorunen_ad=None, olusturan=None, ip=None,
     if not re.fullmatch(r'[a-z0-9_.]{1,40}', ad):
         raise ValueError('Kullanıcı adı a-z, rakam, nokta/alt çizgi olmalı.')
     if len(sifre or '') < 8:
-        raise ValueError('Parola en az 8 karakter olmalı.')
+        raise ValueError('Şifre en az 8 karakter olmalı.')
     hash_value = generate_password_hash(sifre)
     with connection(ayar) as conn, db.transaction(conn):
         role = _canonical(conn, yetki_metni)
@@ -104,7 +104,7 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
     password_changed = 'sifre' in alanlar
     if password_changed:
         if len(alanlar['sifre'] or '') < 8:
-            raise ValueError('Parola en az 8 karakter olmalı.')
+            raise ValueError('Şifre en az 8 karakter olmalı.')
         alanlar['sifre_hash'] = generate_password_hash(alanlar.pop('sifre'))
         # 2.6.0 (R): şifre panelin "Şifre belirle" eylemi dışında bir yoldan (/sifre, CLI, Düzenle'deki sifre alanı)
         # değişiyorsa saklanan şifreli kopya silinir. sifre_degistir 1 → 0 olması tek başına SİLMEZ.
@@ -200,7 +200,7 @@ def guncelle(ayar, ad, expected_version=None, islem_yapan=None, ip=None, **alanl
 # Var olmayan/pasif/kilitli kullanıcı için de aynı hash maliyeti ödenir; yanıt süresi ve mesaj kullanıcı adının varlığını
 # ya da kilidi açık etmez (kilit yalnız İşlem Geçmişi'nde ve Kullanıcılar sayfasında görünür).
 _SAHTE_HASH = generate_password_hash(secrets.token_hex(16))
-GENEL_HATA = 'Kullanıcı adı veya parola hatalı.'
+GENEL_HATA = 'Kullanıcı adı veya şifre hatalı.'  # 2.6.0-S5: arayüzde tek terim: şifre
 KILIT_DAKIKA = 15
 KILIT_DENEME = 5
 
@@ -219,16 +219,16 @@ def parola_politikasi(ad, yeni, eski=None):
     yeni = yeni or ''
     ad = (ad or '').strip().lower()
     if len(yeni) < 8:
-        return 'Parola en az 8 karakter olmalı.'
+        return 'Şifre en az 8 karakter olmalı.'  # 2.6.0-S5: iletilerde "şifre"
     if len(yeni) > 200:
-        return 'Parola en çok 200 karakter olabilir.'
+        return 'Şifre en çok 200 karakter olabilir.'
     if eski is not None and yeni == eski:
-        return 'Yeni parola eskisiyle aynı olamaz.'
+        return 'Yeni şifre eskisiyle aynı olamaz.'
     if len(ad) >= 3 and ad in yeni.lower():
-        return 'Parola kullanıcı adını içeremez.'
+        return 'Şifre kullanıcı adını içeremez.'
     duz = yeni.lower().strip()
     if duz in YAYGIN_PAROLALAR or duz.rstrip('!.?*') in YAYGIN_PAROLALAR:
-        return 'Bu parola çok yaygın; tahmin edilmesi kolay. Harf, rakam ve işaret karışımı daha uzun bir parola seçin.'
+        return 'Bu şifre çok yaygın; tahmin edilmesi kolay. Harf, rakam ve işaret karışımı daha uzun bir şifre seçin.'
     return None
 
 

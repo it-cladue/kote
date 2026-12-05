@@ -15,8 +15,11 @@
 {% block head %}{% endblock %}
 </head>
 <body>
-{% if k and iki_adim_kilit %}
-{# 2.4.1: iki adımlı doğrulama zorunlu ve henüz kurulmadı — menü yok, yalnız kurulum sayfası ve çıkış #}
+<a class="icerige-atla" href="#icerik">İçeriğe atla</a>{# 2.6.0-S5: klavyede ilk durak; odakta görünür #}
+{% set kilit_ekrani = k and (iki_adim_kilit or k.sifre_degistir) %}{# 2.6.0-S5: geçici şifreyle ilk girişte de menüsüz kilit başlığı #}
+{% if kilit_ekrani %}
+{# 2.4.1: iki adımlı doğrulama zorunlu ve henüz kurulmadı — menü yok, yalnız kurulum sayfası ve çıkış.
+   2.6.0-S5: geçici şifreyle girişte de böyle; her bağlantı zaten /sifre'ye döndüğü için menü ve zil gösterilmez. #}
 <header class="ust ust-kilit" id="ust-menu">
   <span class="marka"><span class="marka-isaret" aria-hidden="true">K</span>Kanıt <span>Paneli</span></span>
   <div class="kilit-eylemler"><span class="kullanici-adi">{{ k.ad or k.kullanici_adi }}</span><button type="button" class="btn kucuk" data-tema-toggle>Koyu tema</button>
@@ -24,18 +27,19 @@
 </header>
 {% elif k %}
 {% set ep = request.endpoint or '' %}
-{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar','talepler','kisiler.liste','kisiler.duzenle','veri_aktarimi.sayfa') %}
+{% set yonetim_aktif = ep in ('katalog_yonetim','kategori_temizligi','yonetim_kullanicilar','bot_sayfasi','bot_kullanici_detay','arsiv','yonetim_api_anahtarlari','yonetim_erisim','isletim.yedekler','isletim.ayarlar','talepler','kisiler.liste','kisiler.duzenle','veri_aktarimi.sayfa','yonetim_kullanici_yeni') %}{# 2.6.0-S5: Yeni kullanıcı da Yönetim altında #}
+{% set kayitlar_aktif = ep in ('kayitlar','kayit_yeni','telegram_kayitlari') %}{# 2.6.0-S5: Kanıt ekle ve Telegram kişi kanıtları Kayıtlar altında #}
 <header class="ust" id="ust-menu" data-ana-menu>
   <a class="marka" href="{{ url_for('ana') }}" aria-label="Kanıt Paneli ana sayfa"><span class="marka-isaret" aria-hidden="true">K</span>Kanıt <span>Paneli</span></a>
   <nav class="menu" id="ana-menu" aria-label="Ana menü">
     <a href="{{ url_for('ana') }}" class="{{ 'aktif' if ep == 'ana' }}" {% if ep == 'ana' %}aria-current="page"{% endif %}>Ana sayfa</a>
-    <a href="{{ url_for('kayitlar') }}" class="{{ 'aktif' if ep == 'kayitlar' }}" {% if ep == 'kayitlar' %}aria-current="page"{% endif %}>Kayıtlar</a>
+    <a href="{{ url_for('kayitlar') }}" class="{{ 'aktif' if kayitlar_aktif }}" {% if kayitlar_aktif %}aria-current="page"{% endif %}>Kayıtlar</a>
     {% set bm = bekleyen_menu() %}{% if bm is not none %}<a href="{{ url_for('bekleyen.sayfa') }}" class="{{ 'aktif' if ep == 'bekleyen.sayfa' }}" {% if ep == 'bekleyen.sayfa' %}aria-current="page"{% endif %} data-bekleyen-menu title="Bekleyen onaylar"><span class="menu-genis">Bekleyen onaylar</span><span class="menu-dar">Onaylar</span>{% if bm %} <span class="menu-sayi" data-bekleyen-menu-sayi>{{ bm }}</span>{% endif %}</a>{% endif %}
     <a href="{{ url_for('disa_aktar_sayfasi') }}" class="{{ 'aktif' if ep == 'disa_aktar_sayfasi' }}" {% if ep == 'disa_aktar_sayfasi' %}aria-current="page"{% endif %}>Çıktı</a>
     {% if projeler() %}<a href="{{ url_for('rapor_personel') }}" class="{{ 'aktif' if ep == 'rapor_personel' }}" {% if ep == 'rapor_personel' %}aria-current="page"{% endif %}>Rapor</a>{% endif %}
-    <a href="{{ url_for('excel_kontrol') }}" class="{{ 'aktif' if ep == 'excel_kontrol' }}" {% if ep == 'excel_kontrol' %}aria-current="page"{% endif %}>Liste karşılaştırma</a>
-    <a href="{{ url_for('bildirim_sayfasi') }}" class="{{ 'aktif' if ep == 'bildirim_sayfasi' }}" {% if ep == 'bildirim_sayfasi' %}aria-current="page"{% endif %}>Bildirimler</a>
-    {% if yk.admin %}<a href="{{ url_for('denetim') }}" class="{{ 'aktif' if ep == 'denetim' }}" {% if ep == 'denetim' %}aria-current="page"{% endif %}>İşlem Geçmişi</a>{% endif %}{# 2.6.0 (R): yalnız süperadmin ve sahip #}
+    <a href="{{ url_for('excel_kontrol') }}" class="{{ 'aktif' if ep == 'excel_kontrol' }}" {% if ep == 'excel_kontrol' %}aria-current="page"{% endif %} title="Liste karşılaştırma"><span class="menu-genis">Liste karşılaştırma</span><span class="menu-dar">Karşılaştırma</span></a>{# 2.6.0-S5: 1440 px altında kısa etiket #}
+    <a href="{{ url_for('bildirim_sayfasi') }}" class="{{ 'aktif' if ep == 'bildirim_sayfasi' }}" {% if ep == 'bildirim_sayfasi' %}aria-current="page"{% endif %} data-menu-bildirimler>Bildirimler</a>{# 2.6.0-S5: dar masaüstünde gizlenir; zil aynı yere götürür #}
+    {% if yk.admin %}<a href="{{ url_for('denetim') }}" class="{{ 'aktif' if ep == 'denetim' }}" {% if ep == 'denetim' %}aria-current="page"{% endif %} title="İşlem Geçmişi"><span class="menu-genis">İşlem Geçmişi</span><span class="menu-dar">Geçmiş</span></a>{% endif %}{# 2.6.0 (R): yalnız süperadmin ve sahip #}
     {% if not yk.admin and kisiler_menu %}{# 2.5.0 (C): proje adminine Telegram kişileri (yalnız kendi projeleri) #}
     <a href="{{ url_for('kisiler.liste') }}" class="{{ 'aktif' if ep in ('kisiler.liste','kisiler.duzenle') }}" {% if ep in ('kisiler.liste','kisiler.duzenle') %}aria-current="page"{% endif %}>Kişiler</a>
     {% endif %}
@@ -48,7 +52,7 @@
         <div class="yonetim-grup" data-yonetim-grup="firma" role="group" aria-label="Firma">
         <small class="yonetim-grup-baslik">Firma</small>
         <a href="{{ url_for('katalog_yonetim') }}" class="{{ 'aktif' if ep in ('katalog_yonetim','kategori_temizligi') }}">Proje / Kategoriler</a>
-        <a href="{{ url_for('yonetim_kullanicilar') }}" class="{{ 'aktif' if ep == 'yonetim_kullanicilar' }}">Kullanıcılar</a>
+        <a href="{{ url_for('yonetim_kullanicilar') }}" class="{{ 'aktif' if ep in ('yonetim_kullanicilar','yonetim_kullanici_yeni') }}">Kullanıcılar</a>
         <a href="{{ url_for('kisiler.liste') }}" class="{{ 'aktif' if ep in ('kisiler.liste','kisiler.duzenle') }}">Kişiler</a>
         <a href="{{ url_for('talepler') }}" class="{{ 'aktif' if ep == 'talepler' }}" data-talep-baglanti>Düzeltme talepleri <span class="talep-sayi-rozet {{ 'gizli' if not talep_acik }}" data-talep-rozet><span data-talep-sayi>{{ talep_acik }}</span></span></a>
         </div>
@@ -94,19 +98,18 @@
 </div>
 {# 2.3.3: yeni bildirim kartları (zilin altında); sekme sırasında sayfa içeriğinden önce gelsin diye başlığın hemen ardında #}
 <div id="bildirim-popuplar" class="bildirim-popuplar" role="region" aria-label="Yeni bildirimler" aria-live="polite" aria-relevant="additions"></div>
-{% if k.sifre_degistir %}
-<div class="uyari-serit" role="status">Geçici şifre ile girdiniz. <a href="{{ url_for('sifre_degistir') }}">Şifrenizi değiştirin</a>.</div>
 {% endif %}
-{% endif %}
+{% if k and k.sifre_degistir %}<div class="uyari-serit" role="status">Geçici şifre ile girdiniz. <a href="{{ url_for('sifre_degistir') }}">Şifrenizi değiştirin</a>.</div>{% endif %}
 {% if k and iki_adim_kilit %}<div class="uyari-serit" role="status">İki adımlı doğrulama zorunlu: kurulumu bitirince panel açılır.</div>{% endif %}
+{% if tanimsiz_projeler %}<div class="bilgi-serit" role="status" data-tanimsiz-proje>Tanımsız proje yok sayıldı: {{ tanimsiz_projeler|join(', ') }}. Süzgeç tanımlı projelerle uygulandı.</div>{% endif %}{# 2.6.0-S5 #}
 {% with mesajlar = get_flashed_messages(with_categories=true) %}
   {% if mesajlar %}<div class="bilgi-serit" role="status">{% for kategori, m in mesajlar %}<div class="{{ 'flash-hata' if kategori == 'hata' }}">{{ m }}</div>{% endfor %}</div>{% endif %}
 {% endwith %}
-<main class="icerik" id="icerik">
+<main class="icerik" id="icerik" tabindex="-1">
 {% block icerik %}{% endblock %}
 </main>
 <div id="toast" class="toast gizli" role="status" aria-live="polite"></div>
-{% if k and not iki_adim_kilit %}
+{% if k and not kilit_ekrani %}
 <div id="degisiklik-serit" class="degisiklik-serit gizli" role="status">Yeni kayıt veya değişiklik var. <button type="button" class="serit-dugme" id="degisiklik-yenile">Sonuçları yenile</button></div>
 {% endif %}
 <script nonce="{{ csp_nonce }}">
@@ -114,7 +117,7 @@ window.PANEL_KULLANICI = {{ (k.kullanici_adi if k else "")|tojson }};
 window.PROJE_RENKLERI = {{ proje_renkleri|default({})|tojson }};
 </script>
 <script src="{{ url_for('static', filename='panel.js',v=SURUM) }}"></script>
-{% if k and not iki_adim_kilit %}<script nonce="{{ csp_nonce }}">Panel.menu();Panel.bildirimler();</script>{% endif %}
+{% if k and not kilit_ekrani %}<script nonce="{{ csp_nonce }}">Panel.menu();Panel.bildirimler();</script>{% endif %}
 {% block script %}{% endblock %}
 </body>
 </html>

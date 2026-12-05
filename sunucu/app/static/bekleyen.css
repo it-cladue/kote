@@ -21,7 +21,6 @@
 [data-theme="dark"] .bo-cip.bant-7arti[aria-pressed="true"], [data-theme="dark"] .bo-cip.bant-3-6[aria-pressed="true"] { color: #111827; }
 .bo-cip.bos:not([aria-pressed="true"]) { opacity: .55; }
 .bo-cip:focus-visible { outline: 3px solid var(--odak); outline-offset: 2px; }
-[data-theme="dark"] .bekleyen-sayfa .btn.basari { color: #06240f; }
 
 /* süperadmin özeti */
 .bo-geciken { padding: 10px 14px; margin-bottom: 14px; }

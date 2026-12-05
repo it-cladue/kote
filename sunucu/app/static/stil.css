@@ -1365,3 +1365,35 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):
 :root[data-theme="dark"] .gyazo-rozet.gri{background:#23272d;color:#d7dbe0;border-color:#3a4048}
 :root[data-theme="dark"] .gyazo-ana-uyari{background:#3b2f10;border-color:#6b5520}
 :root[data-theme="dark"] .gyazo-ana-uyari a{color:#f8e3a6}
+
+/* ===================================================================== 2.6.0 (S5): site geneli */
+/* 2.6.0-S5 (S5-01): koyu temada durum renkleri (yeşil/turuncu/kırmızı) açık tonlu; üstlerindeki beyaz yazı 1,7–2,3:1 kalıyordu.
+   Bu zeminlerde koyu yazı (≥ 7:1). Önceden yalnız bekleyen.css'te Bekleyen sayfasına özel yapılmıştı; artık her sayfada aynı. */
+[data-theme="dark"] .btn.basari { color: #06240f; }
+[data-theme="dark"] .menu-sayi { color: #2a1405; }
+[data-theme="dark"] .zil-sayi { color: #2a0b0b; }
+/* 2.6.0-S5 (S5-06): "İçeriğe atla" — klavyede ilk durak; odakta sol üstte görünür, yoksa ekran dışında. */
+.icerige-atla { position: absolute; left: 8px; top: -200px; z-index: 100; display: inline-flex; align-items: center; min-height: var(--dugme-yukseklik); padding: 0 16px; border-radius: var(--yuvarlak-kucuk); background: var(--kart); color: var(--birincil); border: 1px solid var(--cizgi-koyu); box-shadow: var(--golge-2); font-weight: 650; font-size: 14px; }
+.icerige-atla:focus { top: 8px; outline: 3px solid var(--odak); outline-offset: 2px; text-decoration: none; }
+.icerik:focus { outline: none; }
+/* 2.6.0-S5 (S5-02): süperadmin/sahip menüsü 1280 ve 1024 px'te ikinci satıra düşüyordu (başlık 60 → 74 px). 1440 px altında
+   "Liste karşılaştırma" ve "İşlem Geçmişi" de kısa etiket alır (base.html menu-genis/menu-dar); 1280 px altında (inceleme: 1180 → 1280) marka yalnız
+   "K" işaretiyle kalır (bağlantının aria-label'ı tam ad) ve menüdeki "Bildirimler" gizlenir (zil ve "Tüm bildirimler" aynı yere götürür). */
+@media (min-width: 901px) and (max-width: 1280px) {
+  .ust .marka { font-size: 0; gap: 0; }
+  .ust .menu > a[data-menu-bildirimler]:not(.aktif) { display: none; }
+  .ust .kullanici-kimlik { max-width: 104px; }
+  .ust .kullanici-kimlik .kullanici-rol { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .02em; }
+  /* tema düğmesi yalnız simge (adı tema.js'in aria-label'ında: "Koyu temaya geç" / "Açık temaya geç") */
+  .ust .kullanici .tema-dugmesi { font-size: 0; width: var(--ust-kontrol-yukseklik); padding: 0; justify-content: center; }
+  .ust .kullanici .tema-dugmesi::before { content: ""; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid currentColor; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+}
+/* 2.6.0-S5 (S5-02, inceleme): kesme noktalarının hemen üstünde (1181-1237, 1441-1573 px; 1536 px dahil) menü yine ikinci satıra
+   düşüyordu; en kötü durum uzun görünen adlı süperadmindi (kimlik 180 px). Kısa etiket ve simge-zil 1600 px'e kadar sürer; 1281-1680 px
+   arasında kimlik alanı 132 px'te kesilir (tam ad title'da); 1366 px altında menü aralığı daralır; 1040 px altında menü yazısı küçülür. */
+@media (min-width: 1441px) and (max-width: 1620px) { .ust .menu a, .ust .menu .menu-baglanti { padding: 8px 7px; font-size: 13.5px; } .ust .menu .menu-genis { display: none; } .ust .menu .menu-dar { display: inline; } }
+@media (min-width: 1367px) and (max-width: 1620px) { .ust .zil .zil-metin { display: none; } }
+@media (min-width: 1281px) and (max-width: 1680px) { .ust .kullanici-kimlik { max-width: 132px; } .ust .kullanici-kimlik .kullanici-rol { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+@media (min-width: 1301px) and (max-width: 1366px) { .ust { gap: 12px; } .ust .menu a, .ust .menu .menu-baglanti { padding: 8px 6px; } }
+@media (min-width: 901px) and (max-width: 1040px) { .ust { gap: 8px; padding: 0 10px; } .ust .menu { gap: 0; } .ust .menu a, .ust .menu .menu-baglanti { padding: 8px 5px; font-size: 12.5px; } .ust .kullanici-kimlik { max-width: 96px; } }
+@media (min-width: 901px) and (max-width: 960px) { .ust .menu a, .ust .menu .menu-baglanti { padding: 8px 4px; font-size: 12px; } }

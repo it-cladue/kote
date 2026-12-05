@@ -400,8 +400,16 @@ def test_gecersiz_parametreler_500_vermez(web):
             assert r.status_code == 200, (yol, sorgu, r.status_code)
     html = c.get('/rapor/personel?donem=yil').get_data(as_text=True)
     assert 'geçersiz değer' in html and 'role="status"' in html
+    for yol in ('/', '/rapor/personel'):
+        assert c.get(yol + '?proje=YOKPROJE').status_code == 200  # 2.6.0-S5: yöneticide tanımsız proje süzgeçten düşer (uyarıyla)
+    for yol in ('/rapor/personel.xlsx', '/rapor/personel.csv'):
+        assert c.get(yol + '?proje=YOKPROJE').status_code == 400  # 2.6.0-S5: dosya bütün projeleri kapsamasın; açık iletiyle reddedilir
+    # Proje kullanıcısında izinsiz/tanımsız proje 403 kalır (asıl amaç: yetki dışı proje süzülmez).
+    from app import kullanicilar as _k
+    _k.ekle(a, 'po_okur', 'OF:oku', 'Test-Password-123!', iki_adim_zorunlu=0); _k.guncelle(a, 'po_okur', sifre_degistir=0)
+    okur = panel.app.test_client(); login(okur, 'po_okur')
     for yol in ('/', '/rapor/personel', '/rapor/personel.xlsx', '/rapor/personel.csv'):
-        assert c.get(yol + '?proje=YOKPROJE').status_code == 403
+        assert okur.get(yol + '?proje=YOKPROJE').status_code == 403
     # Girişsiz istek giriş sayfasına gider.
     anon = panel.app.test_client()
     for yol in ('/rapor/personel', '/rapor/personel.xlsx', '/rapor/personel.csv'):

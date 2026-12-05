@@ -506,7 +506,7 @@ def test_kapatma_parola_ve_kod_ister(web, saat):
     c, a = web
     login(c); sir, kodlar = kur(c, a, saat)
     r = c.post('/profil/iki-adim', data={'csrf': csrf(c), 'islem': 'kapat', 'sifre': 'yanlis', 'kod': saat(sir)})
-    assert r.status_code == 400 and 'parolanız yanlış' in r.data.decode()
+    assert r.status_code == 400 and 'şifreniz yanlış' in r.data.decode()
     r = c.post('/profil/iki-adim', data={'csrf': csrf(c), 'islem': 'kapat', 'sifre': PW, 'kod': '000000'})
     assert r.status_code == 400 and kullanicilar.bul(a, 'testadmin')['iki_adim_acik'] == 1
     r = c.post('/profil/iki-adim', data={'csrf': csrf(c), 'islem': 'kapat', 'sifre': PW, 'kod': kodlar[3]})  # kurtarma koduyla da

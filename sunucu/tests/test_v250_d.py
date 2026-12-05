@@ -478,7 +478,7 @@ def test_menu_ve_ifade_taramasi(web):
     c, a = web
     login(c)
     html = c.get('/').get_data(as_text=True)
-    assert '>Liste karşılaştırma</a>' in html and 'Kanıt Kontrolü' not in html
+    assert '>Liste karşılaştırma</span><span class="menu-dar">Karşılaştırma</span></a>' in html and 'Kanıt Kontrolü' not in html  # 2.6.0-S5: dar ekranda kısa etiket
     assert c.get('/excel-kontrol').status_code == 200  # adres değişmedi
     yasak = ('3 gündür bekleyen', "Bu ID'nin kontrolü", 'Bekleyen kontroller hatırlatması', 'gündür bekleyen:')
     for yol in list(TEMPLATES.glob('*.html')) + list((ROOT / 'app').glob('*.py')) + [STATIC / 'panel.js', STATIC / 'bekleyen.js']:
