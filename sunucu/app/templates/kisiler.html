@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block baslik %}Kişiler — Kanıt Paneli{% endblock %}
+{% block baslik %}Telegram kişileri — Kanıt Paneli{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='kisiler.css', v=SURUM) }}">{% endblock %}
 {% block icerik %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">{{ 'Yönetim' if yonetici else 'Proje admini' }}</p><h1>Telegram kişileri</h1>
+  <div><p class="ust-etiket">{{ 'Firma' if yonetici else 'Proje admini' }}</p><h1>Telegram kişileri</h1>
   <p>{% if yonetici %}Telegram'dan kanıt gönderen kişiler: hangi projelere gönderebilecekleri, günlük sınırları ve gönderimin durdurulması.{% else %}Projelerinizde ({{ kapsam|join(', ') }}) kanıt gönderen kişiler. Bir kişinin projenize göndermesini kapatabilirsiniz; diğer ayarları süperadmin yönetir. Bugün / bu ay sayıları yalnız sizin projelerinizdeki kanıtları kapsar; günlük sınır ise kişinin bütün projeleri için geçerlidir.{% endif %}</p></div>
 </section>
 <form method="get" class="filtre-satir kisi-filtre" aria-label="Kişi süzgeçleri">

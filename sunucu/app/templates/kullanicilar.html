@@ -12,7 +12,7 @@
 {%- endmacro %}
 {% set iki_adim_adlari = {'acik': '2FA kurulu', 'zorunlu_bekliyor': 'Henüz kurmadı — ilk girişte kuracak', 'yok': 'Zorunlu değil'} %}
 <section class="sayfa-baslik">
-  <div><p class="ust-etiket">Erişim yönetimi</p><h1>Kullanıcılar</h1><p>Panel hesapları, rolleri ve proje yetkileri. Bir hesabı değiştirmek için satırındaki <b>Düzenle</b> düğmesine basın.{% if not ben_sahip %} Süperadmin ve sahip hesaplarını yalnız sahip düzenler. Tek istisna: telefon kaybında süperadmin, başka bir süperadminin iki adımlı doğrulamasını sıfırlayabilir ve güvenilen cihazlarını iptal edebilir.{% endif %}</p></div>
+  <div><p class="ust-etiket">Firma</p><h1>Kullanıcılar</h1><p>Panel hesapları, rolleri ve proje yetkileri. Bir hesabı değiştirmek için satırındaki <b>Düzenle</b> düğmesine basın.{% if not ben_sahip %} Süperadmin ve sahip hesaplarını yalnız sahip düzenler. Tek istisna: telefon kaybında süperadmin, başka bir süperadminin iki adımlı doğrulamasını sıfırlayabilir ve güvenilen cihazlarını iptal edebilir.{% endif %}</p></div>
   <div class="baslik-eylemler"><a class="btn birincil" href="{{ url_for('yonetim_kullanici_yeni') }}">Yeni kullanıcı</a></div>
 </section>
 {% if mesaj %}<div class="{{ 'hata' if mesaj.startswith('Hata') else 'bilgi' }}" role="{{ 'alert' if mesaj.startswith('Hata') else 'status' }}" id="kullanici-mesaj">{{ mesaj }}</div>{% endif %}

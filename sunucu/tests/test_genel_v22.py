@@ -227,7 +227,7 @@ def test_other_pages_render_with_new_header_pattern(web):
     conn = db.baglan(config['DB']); conn.execute("UPDATE kayitlar SET ekleyen_id='77'"); conn.execute("INSERT INTO tg_kullanicilar(id,username) VALUES('77','tester')"); conn.close()
     for url, title in [('/bildirimler', 'Bildirimler — Kanıt Paneli'), ('/denetim', 'İşlem Geçmişi — Kanıt Paneli'), ('/arsiv', 'Görsel arşivi — Kanıt Paneli'),
                        ('/bot', 'Bot yönetimi — Kanıt Paneli'), ('/bot/kullanici/77', 'Telegram kullanıcısı 77 — Kanıt Paneli'), ('/telegram/kullanici/77/kanitlar', 'Telegram kayıt profili — Kanıt Paneli'),
-                       ('/excel-kontrol', 'Liste karşılaştırma — Kanıt Paneli'), ('/disa-aktar', 'Çıktı (Excel) — Kanıt Paneli'), ('/yonetim/katalog', 'Proje ve kategoriler — Kanıt Paneli'),
+                       ('/excel-kontrol', 'Liste karşılaştırma — Kanıt Paneli'), ('/disa-aktar', 'Çıktı (Excel) — Kanıt Paneli'), ('/yonetim/katalog', 'Projeler ve kategoriler — Kanıt Paneli'),
                        ('/yonetim/kullanicilar', 'Kullanıcılar — Kanıt Paneli'), ('/sifre', 'Şifre değiştir — Kanıt Paneli')]:
         response = client.get(url)
         html = response.data.decode()

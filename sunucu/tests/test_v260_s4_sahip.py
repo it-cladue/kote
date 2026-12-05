@@ -290,6 +290,19 @@ def test_s412_ust_etiket_ve_baslik_esit(web, url):
     assert baslik == h1, (url, baslik, h1)
 
 
+@pytest.mark.parametrize('url', ['/yonetim/kullanicilar', '/yonetim/katalog', '/kisiler'])
+def test_s412_firma_sayfalari_ust_etiket_ve_baslik_esit(web, url):
+    """Koordinatör (birleştirme): S4-12'nin S3'e devredilen üç Firma sayfası — üst etiket "Firma", <title> h1 ile aynı."""
+    c, a = web
+    _sahip(c, a)
+    html = c.get(url).get_data(as_text=True)
+    ust = re.search(r'<p class="ust-etiket">([^<]*)</p>\s*<h1', html)
+    assert ust and ust.group(1) == 'Firma', (url, ust and ust.group(1))
+    baslik = re.search(r'<title>([^<]*) — Kanıt Paneli</title>', html).group(1)
+    h1 = re.search(r'<h1[^>]*>([^<]*)</h1>', html).group(1).strip()
+    assert baslik == h1, (url, baslik, h1)
+
+
 # ---------------------------------------------------------------- S4-13
 def test_s413_erisim_bos_listede_temizle_ve_onay_yok(web):
     c, a = web
