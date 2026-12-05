@@ -3,8 +3,8 @@ import html
 import re
 from . import db,bot_yonetim as service
 
-# Hedef Telegram kimliği: yalnız rakam, 5-15 hane. Serbest metin tg_kullanicilar'a yazılmaz.
-_TG_ID=re.compile(r'[1-9][0-9]{4,14}')
+# Hedef Telegram kimliği: yalnız rakam, 5-16 hane. Serbest metin tg_kullanicilar'a yazılmaz.
+_TG_ID=re.compile(r'[1-9][0-9]{4,15}')  # 2.6.0: 16 haneye kadar (panel ile aynı)
 # Uzun listeler Telegram'ın 4096 sınırını aşmasın; bot._say zaten HTML güvenli böler.
 SON_KULLANICI_SINIRI=100
 SON_HATA_SATIRI=25
@@ -13,7 +13,7 @@ SON_HATA_SATIR_UZUNLUGU=300
 
 def _hedef_id(value,ornek):
     value=str(value or '').strip()
-    if not _TG_ID.fullmatch(value):raise ValueError(f'Telegram ID yalnız rakamlardan oluşmalı (5-15 hane). Örnek: {ornek}')
+    if not _TG_ID.fullmatch(value):raise ValueError(f'Telegram ID yalnız rakamlardan oluşmalı (5-16 hane). Örnek: {ornek}')
     return value
 
 

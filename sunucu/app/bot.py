@@ -48,8 +48,8 @@ _GECERLI_FORMATLAR = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}
 _GUVENLI = re.compile(r"[^A-Za-z0-9_.-]+")
 _TOKEN_URL = re.compile(r"(bot)(?:\d+:[A-Za-z0-9_-]+)", re.I)
 _GYAZO_URL = re.compile(r"^https?://(?:[a-z0-9-]+\.)?gyazo\.com/[^\s]+$", re.I)
-# Telegram kullanıcı kimliği: yalnız rakam, 5-15 hane (yönetici komutlarının hedefi).
-_TG_ID = re.compile(r"[1-9][0-9]{4,14}")
+# Telegram kullanıcı kimliği: yalnız rakam, 5-16 hane (yönetici komutlarının hedefi).
+_TG_ID = re.compile(r"[1-9][0-9]{4,15}")  # 2.6.0: 16 haneye kadar (panel bot_yonetim ile aynı sınır)
 # Telegram getFile tavanı 20 MB; MAX_GORSEL_BYTES bunu aşamaz.
 _INDIRME_TAVANI = 20 * 1024 * 1024
 # Tek mesaj 4096 karakter; HTML güvenli bölme için pay bırakılır.
@@ -1340,7 +1340,7 @@ class KanitBot:
             if not target:
                 self._say(chat_id, "Kullanım: /engel TELEGRAM_ID [sebep]")
             elif not _TG_ID.fullmatch(target):
-                self._say(chat_id, "Telegram ID yalnız rakamlardan oluşmalı (5-15 hane). Örnek: /engel 123456789 sebep")
+                self._say(chat_id, "Telegram ID yalnız rakamlardan oluşmalı (5-16 hane). Örnek: /engel 123456789 sebep")
             elif target == uid:
                 self._say(chat_id, "Kendi hesabınızı engelleyemezsiniz.")
             else:
