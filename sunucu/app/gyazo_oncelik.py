@@ -90,8 +90,8 @@ def ayar_acik(ad, varsayilan='1', conn=None):
 
 
 def kanit_modu(conn=None):
-    m = _ham('TELEGRAM_KANIT_MODU', 'gyazo_once', conn).strip().lower()
-    return m if m in ('gyazo_once', 'yalniz_gyazo', 'serbest') else 'gyazo_once'
+    m = _ham('TELEGRAM_KANIT_MODU', 'gorsel', conn).strip().lower()  # 2.6.1: varsayılan 'gorsel'
+    return m if m in ('gorsel', 'gyazo_once', 'yalniz_gyazo', 'serbest') else 'gorsel'
 
 
 # ------------------------------------------------------------------ yardımcılar

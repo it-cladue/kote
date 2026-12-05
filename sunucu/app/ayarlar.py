@@ -132,11 +132,13 @@ KAYIT = [
 # ---------------------------------------------------------------- 2.6.0-Q: Telegram ve Gyazo (Gyazo öncelikli kanıt)
 KAYIT += [
     Ayar('TELEGRAM_KANIT_MODU', 'Telegram ve Gyazo', 'Telegram\'da kanıt nasıl başlasın',
-         '"Gyazo öncelikli": bot önce Gyazo bağlantısı ister; görsel gelirse de kabul eder ve sunucu onu Gyazo\'ya kendisi yükler. '
-         '"Yalnız Gyazo": görsel tek başına kanıt olarak alınmaz (açıklamasında Gyazo bağlantısı olan görsel ve panelden istenen '
-         'görsel hariç). "Serbest": 2.5.7 davranışı aynen (karşılama metinleri dahil).',
-         'secim', 'gyazo_once', secenekler=[('gyazo_once', 'Gyazo öncelikli (görsel de kabul)'), ('yalniz_gyazo', 'Yalnız Gyazo bağlantısı'),
-                                             ('serbest', 'Serbest (2.5.7 gibi)')], okuyan='Telegram botu (her mesaj)'),
+         'gorsel (varsayılan): personel görsel gönderir, Gyazo\'ya sunucu yükler, bot Gyazo\'dan hiç söz etmez. '
+         'gyazo_once: önce Gyazo bağlantısı istenir (görsel de kabul edilir). '
+         'yalniz_gyazo: yalnız bağlantı (açıklamasında Gyazo bağlantısı olan görsel ve panelden istenen görsel hariç). '
+         'serbest: 2.5.7 gibi, otomatik yükleme yok.',
+         'secim', 'gorsel', secenekler=[('gorsel', 'Görsel (bot Gyazo demez; sunucu yükler)'),
+                                         ('gyazo_once', 'Gyazo öncelikli (görsel de kabul)'), ('yalniz_gyazo', 'Yalnız Gyazo bağlantısı'),
+                                         ('serbest', 'Serbest (2.5.7 gibi)')], okuyan='Telegram botu (her mesaj)'),
     Ayar('TELEGRAM_GYAZO_OTOMATIK', 'Telegram ve Gyazo', 'Telegram görselini Gyazo\'ya otomatik yükle',
          'Açık: görselle gelen kanıt sunucuda saklanır ve arka planda Gyazo\'ya yüklenir. Kapalı: görsel yalnız sunucuda kalır.',
          'evet', '1', secenekler=_EVET, okuyan='Telegram botu'),
@@ -153,7 +155,8 @@ KAYIT += [
          '404 ve 410 tek denemede sayılır; öteki hatalar (503 dahil) bu kadar denemede.', 'tam', '3', 1, 20,
          okuyan='Gece görsel işi, dakikalık tarama'),
     Ayar('TELEGRAM_GYAZO_SONUC_BILDIR', 'Telegram ve Gyazo', 'Gyazo başarısını personele bildir',
-         'Kapalı (önerilen): yalnız başarısızlıkta kısa bir mesaj gider. Açık: başarıda da "bağlantı eklendi" mesajı gider.',
+         'Kapalı (önerilen): yalnız başarısızlıkta kısa bir mesaj gider; "gorsel" modunda (varsayılan) hiçbir sonuç bildirilmez. '
+         'Açık: başarıda da "bağlantı eklendi" mesajı gider (gorsel modunda da başarı ve başarısızlık bildirilir; onay mesajı yine Gyazo\'dan söz etmez).',
          'evet', '0', secenekler=_EVET, okuyan='Telegram botu'),
 ]
 SOZLUK = {a.ad: a for a in KAYIT}

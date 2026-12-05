@@ -40,6 +40,9 @@ def env(monkeypatch):
                 "GYAZO_INDIRME_DAKIKA", "GYAZO_HATALI_ESIK", "TELEGRAM_GYAZO_SONUC_BILDIR"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("BOT_ONAY_TOPLAMA_SN", "0")
+    # 2.6.1: varsayılan mod 'gorsel' oldu; bu dosya gyazo_once akışını sınar (ayar açıkça yazılı). gorsel modu:
+    # tests/test_v261_gorsel_modu.py. Modu değiştiren testler (yalniz_gyazo, serbest) bunu kendileri ezer.
+    monkeypatch.setenv("TELEGRAM_KANIT_MODU", "gyazo_once")
 
 
 @pytest.fixture
@@ -98,7 +101,7 @@ def tek(ayar, kid):
 def test_gyazo_link_ile_kanit_baslar(setup):
     ayar, fake, bot, tetik = setup
     giris(bot)
-    assert bot_modul.KARSILAMA_GYAZO_ONCE in fake.texts()[-1]  # gyazo_once karşılaması (varsayılan mod)
+    assert bot_modul.KARSILAMA_GYAZO_ONCE in fake.texts()[-1]  # gyazo_once karşılaması (2.6.1'de açıkça seçilen mod)
     feed(bot, message(10, 10, GYAZO))
     s = session(ayar, bot)
     assert (s["source_type"], s["step"], s["gyazo_link"]) == ("gyazo", "project", GYAZO)

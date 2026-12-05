@@ -84,7 +84,8 @@ YARDIM_METNI = (
     "/iptal — işlemi iptal et\n"
     "/yardim — bu rehber"
 )
-# 2.6.0-Q: Gyazo öncelikli akış metinleri (TELEGRAM_KANIT_MODU=serbest iken hiçbiri kullanılmaz; 2.5.7 metinleri aynen).
+# 2.6.0-Q: Gyazo öncelikli akış metinleri (TELEGRAM_KANIT_MODU=serbest ya da gorsel iken hiçbiri kişiye gitmez; 2.5.7 metinleri aynen;
+# gorsel modunda GYAZO_HENUZ_EKLENEMEDI yalnız TELEGRAM_GYAZO_SONUC_BILDIR=1 ile gider).
 KARSILAMA_GYAZO_ONCE = ("<b>Gyazo bağlantısını gönderin</b> (https://gyazo.com/…). Bağlantınız yoksa görseli gönderin; "
                         "biz Gyazo'ya yükleriz. Lead ID için yazmanız yeterli.")
 KARSILAMA_YALNIZ_GYAZO = "<b>Gyazo bağlantısını gönderin</b> (https://gyazo.com/…) veya Lead ID yazın."
@@ -99,6 +100,21 @@ GYAZO_HENUZ_EKLENEMEDI = ("Kayıt <code>{kid}</code>: Gyazo bağlantısı henüz
 YARDIM_GYAZO_SATIRI = ("1) <b>Gyazo bağlantısını</b> gönderin; bağlantınız yoksa fotoğrafı gönderin (en iyi kalite için "
                        "\"dosya olarak\" gönderin) ya da Lead ID yazın. Projeyi ve kategoriyi seçin, bilgileri yazıp <b>Onayla</b>'ya basın. "
                        "Kayıt numaranız hemen gelir.\n")
+# 2.6.1: TELEGRAM_KANIT_MODU=gorsel (varsayılan) — personele Gyazo'dan hiç söz edilmez; karşılama, /start, /yardim ve onay
+# 2.5.7 metinleriyle aynıdır. Kişi yine de bağlantı gönderirse kabul edilir; yanıtlarda yalnız "bağlantı" denir.
+GORSEL_BAGLANTI_GECERSIZ = "Bu bağlantı okunamadı. Görseli gönderin ya da Lead ID yazın."
+GORSEL_ISTE_YANIT_BEKLENIR = "Görseli bu mesaja <b>yanıt olarak</b> gönderin."
+
+
+def _gorsel_modu() -> bool:
+    """2.6.1: personele Gyazo'dan söz edilmeyen varsayılan mod mu."""
+    return bot_bildirim.kanit_modu() == "gorsel"
+
+
+def _baglanti_gecersiz_metni() -> str:
+    return GORSEL_BAGLANTI_GECERSIZ if _gorsel_modu() else GYAZO_GECERSIZ
+
+
 _GYAZO_METIN = re.compile(r"^\S*gyazo\.com\S*$", re.I)
 _URL_PARCA = re.compile(r"https?://\S+", re.I)
 
@@ -1727,11 +1743,15 @@ class KanitBot:
         if session.get("source_type") == "yazili":
             lines.append(f"<b>Lead ID:</b> <code>{_h(session.get('lead_id'))}</code>")
         elif session.get("source_type") == "gyazo":
-            lines.append("<b>Görsel:</b> Gyazo bağlantısı (sunucuya da kopyalanacak)")  # 2.6.0-Q
+            lines.append("<b>Görsel:</b> bağlantı (sunucuya da kopyalanacak)" if _gorsel_modu()  # 2.6.1
+                         else "<b>Görsel:</b> Gyazo bağlantısı (sunucuya da kopyalanacak)")  # 2.6.0-Q
         else:
             count = "2 görsel" if session.get("pending2_path") else "Görsel"
             if session.get("save_mode") == "gyazo" and session.get("gyazo_url"):
-                lines.append(f"<b>{count}:</b> Gyazo bağlantısı ve sunucu kopyası hazır")
+                lines.append(f"<b>{count}:</b> " + ("bağlantı ve sunucu kopyası hazır" if _gorsel_modu()
+                                                     else "Gyazo bağlantısı ve sunucu kopyası hazır"))
+            elif session.get("save_mode") == "gyazo" and _gorsel_modu():
+                lines.append(f"<b>{count}:</b> sunucuda saklanacak")  # 2.6.1: yükleme arka planda, kişiye söz edilmez
             elif session.get("save_mode") == "gyazo":
                 lines.append(f"<b>{count}:</b> sunucuda saklanacak; Gyazo bağlantısı arka planda eklenecek")
             else:
@@ -1945,15 +1965,18 @@ class KanitBot:
             session["admin_until"] = old_session["admin_until"]
         if mod != "serbest":
             # 2.6.0-Q: Gyazo öncelikli akış. Saklama sorusu (BOT_GYAZO_SOR) yalnız serbest modda sorulur.
+            # 2.6.1: gorsel modunda yükleme yolu aynıdır; yalnız kişiye giden metinlerde Gyazo geçmez (2.5.7 metni).
             onek = "<b>Görsel alındı.</b>\n\n"
             if aciklama_linki:
                 # Açıklamasında Gyazo bağlantısı olan görsel: bağlantı + yerel kopya; yükleme yapılmaz.
                 session.update({"save_mode": "gyazo", "gyazo_url": aciklama_linki[0], "giris_tipi": "gyazo"})
-                onek = "<b>Görsel ve Gyazo bağlantısı alındı.</b>\n\n"
+                onek = ("<b>Görsel ve bağlantı alındı.</b>\n\n" if mod == "gorsel"
+                        else "<b>Görsel ve Gyazo bağlantısı alındı.</b>\n\n")
             elif bot_bildirim.gyazo_otomatik():
                 if os.environ.get("GYAZO_TOKEN", "").strip():
                     self._gyazo_kuyruga(conn, uid, chat_id, session)
-                    onek = GORSEL_ALINDI_GYAZO
+                    if mod != "gorsel":
+                        onek = GORSEL_ALINDI_GYAZO
                 else:
                     # Anahtar yok: iş açılmaz, kayıt "Gyazo bekliyor" olur; kişiye Gyazo'dan söz edilmez (2.5.7 ekranı).
                     session["gyazo_anahtar_yok"] = 1
@@ -1971,14 +1994,14 @@ class KanitBot:
 
     # ---- 2.6.0-Q: Gyazo öncelikli akış --------------------------------------------------
     def _karsilama(self, eski: str, onek: str = "", sonek: str = "") -> str:
-        """Karşılama / yönlendirme metni. serbest modda 2.5.7 metni (``eski``) birebir döner."""
+        """Karşılama / yönlendirme metni. serbest ve gorsel (2.6.1) modunda 2.5.7 metni (``eski``) birebir döner."""
         mod = bot_bildirim.kanit_modu()
-        if mod == "serbest":
+        if mod in ("serbest", "gorsel"):
             return eski
         return onek + (KARSILAMA_YALNIZ_GYAZO if mod == "yalniz_gyazo" else KARSILAMA_GYAZO_ONCE) + sonek
 
     def _yardim_metni(self) -> str:
-        if bot_bildirim.kanit_modu() == "serbest":
+        if bot_bildirim.kanit_modu() in ("serbest", "gorsel"):
             return YARDIM_METNI
         bas, _, kalan = YARDIM_METNI.partition("1) ")
         return bas + YARDIM_GYAZO_SATIRI + kalan.split("\n", 1)[1]
@@ -2004,7 +2027,8 @@ class KanitBot:
         if old_session and old_session.get("admin_until"):
             session["admin_until"] = old_session["admin_until"]
         self._save_session(conn, uid, session)
-        self._proje_adimina_gec(conn, uid, session, chat_id, "<b>Gyazo bağlantısı alındı.</b>\n\n")
+        self._proje_adimina_gec(conn, uid, session, chat_id,
+                                "<b>Bağlantı alındı.</b>\n\n" if _gorsel_modu() else "<b>Gyazo bağlantısı alındı.</b>\n\n")
 
     def _gyazo_kayit_alanlari(self, session: dict, gorsel: Optional[str]) -> dict:
         """Yeni Telegram kaydının ilk Gyazo durumu (INSERT ile birlikte yazılır)."""
@@ -2113,10 +2137,15 @@ class KanitBot:
             else:
                 _, sonuc = _metin_gyazo(text)
                 if not sonuc:
-                    self._say(chat_id, GYAZO_GECERSIZ)
+                    # 2.6.1: gorsel modunda Gyazo'dan söz edilmeden görsel istenir.
+                    self._say(chat_id, GORSEL_ISTE_YANIT_BEKLENIR if _gorsel_modu() else GYAZO_GECERSIZ)
                     return
                 if r["link"] == sonuc[0] and r["link_turu"] == "gyazo" and not r["gorsel_dosya"]:
                     # Aynı (açılmayan) bağlantı: kayıt değişmez, istek açık kalır.
+                    if _gorsel_modu():
+                        self._say(chat_id, f"Bu bağlantı kayıt <code>{kid}</code> içinde zaten var ve açılmıyor. "
+                                           + GORSEL_ISTE_YANIT_BEKLENIR)
+                        return
                     self._say(chat_id, f"Bu bağlantı kayıt <code>{kid}</code> içinde zaten var ve açılmıyor. Yeni bir Gyazo bağlantısını ya da "
                                        "görseli bu mesaja <b>yanıt olarak</b> gönderin.")
                     return
@@ -2286,7 +2315,8 @@ class KanitBot:
             self._log(logging.WARNING, f"Mükerrer denetimi yapılamadı: {exc}")
         if found and int(session.get("dup_ok") or 0) != int(found["id"]):
             session.update({"step": "dup_warn", "dup_id": int(found["id"]),
-                            "dup_metin": (f"Bu Gyazo bağlantısı #{int(found['id'])} kaydında zaten var." if found.get("_gyazo")
+                            "dup_metin": ((f"Bu bağlantı #{int(found['id'])} kaydında zaten var." if _gorsel_modu() else
+                                           f"Bu Gyazo bağlantısı #{int(found['id'])} kaydında zaten var.") if found.get("_gyazo")
                                           else bot_bildirim.mukerrer_metni(found))})
             self._save_session(conn, uid, session)
             self._show(conn, uid, session, chat_id, self._screen(session), self._dup_keyboard())
@@ -3275,6 +3305,12 @@ class KanitBot:
                 note = "\nGörseliniz sunucuda saklandı; Gyazo bağlantısı arka planda eklenecek."
             if created and session.get("source_type") == "resim" and session.get("gyazo_anahtar_yok"):
                 note = "\nGörseliniz sunucuda saklandı."  # 2.6.0-Q: anahtar yokken kişiye Gyazo'dan söz edilmez
+            if bot_bildirim.kanit_modu() == "gorsel":
+                # 2.6.1: gorsel modunda onay her zaman 2.5.7 metniyle aynıdır; arka plandaki Gyazo yüklemesinden
+                # söz edilmez. TELEGRAM_GYAZO_SONUC_BILDIR=1 yalnız sonuç mesajlarını açar, onayı değiştirmez.
+                message_text = ("<b>✅ Kanıtınız panele işlendi, teşekkürler.</b>" if created
+                                else "Bu kaynak mesaj zaten kaydedilmişti; tekrar kayıt oluşturulmadı.")
+                note = ""
             self._terminal(conn, chat_id, int(message["message_id"]), message_text + f"\nKayıt: <code>{kid}</code>" + note)
         elif data == "cancel" and step == "summary":
             session["step"] = "cancel_menu"
@@ -3574,7 +3610,7 @@ class KanitBot:
             # 2.6.0-Q: Gyazo bağlantısıyla kanıt başlar (ağ çağrısı yok; görsel commit sonrası sunucuya alınır). Yanında sözcük olan
             # bağlantı da ayıklanır; içinde gyazo.com geçen metin hiçbir zaman Lead ID onayına düşmez.
             if not sonuc:
-                self._say(chat_id, GYAZO_GECERSIZ)
+                self._say(chat_id, _baglanti_gecersiz_metni())
                 return
             if session and session.get("step") not in (None, "idle"):
                 if session.get("step") != "yarim":
@@ -3727,10 +3763,14 @@ class KanitBot:
                         pass
             # ``claim_notices`` also returns prior queued reservations after a
             # crash. Unique action keys make this outbox handoff idempotent.
-            gyazo_once = bot_bildirim.kanit_modu() != "serbest"  # 2.6.0-Q
+            kanit_modu = bot_bildirim.kanit_modu()
+            gyazo_once = kanit_modu != "serbest"  # 2.6.0-Q (gorsel modu da bu kurallara uyar)
+            # 2.6.1: gorsel modunda Gyazo sonucu (başarı da başarısızlık da) yalnız TELEGRAM_GYAZO_SONUC_BILDIR=1 ile bildirilir.
+            sessiz = kanit_modu == "gorsel" and not bot_bildirim.gyazo_sonuc_bildir()
             for job in donusum_isleri.claim_notices(conn, limit=max(1, limit * 2), bot_id=self.bot_id):
                 basari = job.get("durum") == "tamam" and bool(job.get("record_applied")) and job.get("uygulama_durumu") == "uygulandi"
-                if gyazo_once and ((basari and not bot_bildirim.gyazo_sonuc_bildir()) or (job.get("durum") == "tamam" and not basari)):
+                if sessiz or (gyazo_once and ((basari and not bot_bildirim.gyazo_sonuc_bildir())
+                                              or (job.get("durum") == "tamam" and not basari))):
                     # 2.6.0-Q: başarı (varsayılan) ve "görsel değişti" sonucu kişiye bildirilmez; görsel panelde.
                     conn.execute("UPDATE donusum_isleri SET notice_durum='tamam',guncelleme=? WHERE id=?", (_simdi(), job["id"]))
                     continue

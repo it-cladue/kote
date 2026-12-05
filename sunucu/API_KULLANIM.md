@@ -575,6 +575,8 @@ adlı tam eşleşen süzgeçlerle de sorgulanabilir (§3.2).
 
 Mevcut alanların anlamı değişmedi. Veri aktarımı paketinde (`kayitlar.csv` / `kayitlar.jsonl`) aynı iki sütun en sona eklendi;
 SQL dökümü değişmedi. `giris_tipi` artık `gyazo` da olabilir (Telegram'dan Gyazo bağlantısıyla gelen kanıt).
+2.6.1: Telegram'ın varsayılan kanıt modu `gorsel` oldu (personel görsel gönderir, Gyazo'ya sunucu yükler); API alanları ve
+anlamları değişmedi. Görselle gelen kayıt `gyazo_durum` `bekliyor` → `tamam` akışını izler.
 
 ## 5. Hata kodları
 

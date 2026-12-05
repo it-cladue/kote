@@ -31,6 +31,8 @@ _SIRA = [0]
 def _ortam(monkeypatch):
     for k in ('GYAZO_TOKEN', 'TELEGRAM_KANIT_MODU', 'GYAZO_KOPYA_OTOMATIK', 'GYAZO_YUKLEME_DAKIKA', 'API_ACIK'):
         monkeypatch.delenv(k, raising=False)
+    # 2.6.1: varsayılan 'gorsel'; bu dosyadaki "görsel iste" metni gyazo_once metnidir (ayar açıkça yazılı).
+    monkeypatch.setenv('TELEGRAM_KANIT_MODU', 'gyazo_once')
     api.HIZ.sifirla(); api.YETKISIZ_HIZ.sifirla()
     yield
     api.HIZ.sifirla(); api.YETKISIZ_HIZ.sifirla()
@@ -325,7 +327,7 @@ def test_giris_tipi_ve_islem_adlari():
 def test_ayarlar_telegram_ve_gyazo_grubu():
     from app import ayarlar
     assert 'Telegram ve Gyazo' in ayarlar.GRUPLAR
-    beklenen = {'TELEGRAM_KANIT_MODU': 'gyazo_once', 'TELEGRAM_GYAZO_OTOMATIK': '1', 'GYAZO_KOPYA_OTOMATIK': '1',
+    beklenen = {'TELEGRAM_KANIT_MODU': 'gorsel', 'TELEGRAM_GYAZO_OTOMATIK': '1', 'GYAZO_KOPYA_OTOMATIK': '1',  # 2.6.1: varsayılan gorsel
                 'GYAZO_YUKLEME_DAKIKA': '20', 'GYAZO_INDIRME_DAKIKA': '60', 'GYAZO_HATALI_ESIK': '3', 'TELEGRAM_GYAZO_SONUC_BILDIR': '0'}
     for ad, v in beklenen.items():
         assert ayarlar.SOZLUK[ad].varsayilan == v and ayarlar.SOZLUK[ad].grup == 'Telegram ve Gyazo'

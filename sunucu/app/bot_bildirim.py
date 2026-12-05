@@ -546,13 +546,15 @@ def panel_mukerrer(conn, proje: Any, kategori_code: Any, degerler: dict) -> Opti
 
 
 # ---- 2.6.0-Q: Telegram ve Gyazo -----------------------------------------------------------
-KANIT_MODLARI = ("gyazo_once", "yalniz_gyazo", "serbest")
+# 2.6.1: 'gorsel' varsayılan oldu: personel görsel gönderir, bot Gyazo'dan hiç söz etmez (2.5.7 metinleri), sunucu yükler.
+KANIT_MODLARI = ("gorsel", "gyazo_once", "yalniz_gyazo", "serbest")
 
 
 def kanit_modu() -> str:
-    """TELEGRAM_KANIT_MODU: gyazo_once (varsayılan) | yalniz_gyazo | serbest (2.5.7 davranışı aynen)."""
-    deger = _ayar("TELEGRAM_KANIT_MODU", "gyazo_once").strip().lower()
-    return deger if deger in KANIT_MODLARI else "gyazo_once"
+    """TELEGRAM_KANIT_MODU: gorsel (varsayılan, 2.6.1) | gyazo_once | yalniz_gyazo | serbest (2.5.7 davranışı aynen).
+    Geçersiz değer varsayılana ('gorsel') düşer."""
+    deger = _ayar("TELEGRAM_KANIT_MODU", "gorsel").strip().lower()
+    return deger if deger in KANIT_MODLARI else "gorsel"
 
 
 def gyazo_otomatik() -> bool:
@@ -570,6 +572,9 @@ def kopya_otomatik() -> bool:
 
 
 def gorsel_iste_metni(kayit_id: int) -> str:
+    if kanit_modu() == "gorsel":  # 2.6.1: personele Gyazo'dan söz edilmez
+        return (f"<b>Kayıt {int(kayit_id)}</b> için görsel yeniden gerekiyor.\n"
+                "Görseli bu mesaja <b>yanıt olarak</b> gönderin.")
     return (f"<b>Kayıt {int(kayit_id)}</b> için Gyazo bağlantısı açılmıyor.\n"
             "Yeni Gyazo bağlantısını ya da görseli bu mesaja <b>yanıt olarak</b> gönderin.")
 

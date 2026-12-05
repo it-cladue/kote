@@ -93,8 +93,9 @@ Proje adminlerinin her şeyine ek olarak:
 ### 2.6.0-Q: Gyazo (proje admini)
 
 Gyazo eylemleri ve Gyazo durumu sizde görünmez. Kayıtta görseli ve bağlantıyı eskisi gibi görürsünüz; bağlantı açılmıyorsa
-firma yöneticinize (süperadmin) bildirin. Telegram'daki personel için kural: **önce Gyazo bağlantısı** gönderilir; bağlantı
-yoksa görsel gönderilir, sistem onu Gyazo'ya kendisi yükler.
+firma yöneticinize (süperadmin) bildirin. Telegram'daki personel için kural (2.6.1, varsayılan): personel yalnız **görseli** gönderir;
+bot Gyazo'dan söz etmez, sistem görseli sunucuda saklar ve Gyazo'ya kendisi yükler. (Sistem sahibi isterse
+`TELEGRAM_KANIT_MODU=gyazo_once` ile bot önce Gyazo bağlantısı ister.)
 
 ### 2.6.0-Q: Gyazo rozetleri ve eylemleri (süperadmin)
 
@@ -102,7 +103,8 @@ yoksa görsel gönderilir, sistem onu Gyazo'ya kendisi yükler.
   "Bekliyor (2. deneme)" (sarı), "Gyazo: Link açılmıyor" (kırmızı), "Gyazo: Yok" (gri). Yanında "Sunucu kopyası: Var/Yok".
 - Düğmeler: **Gyazo'ya yükle** (bağlantısı olmayan, sunucuda görseli olan kayıt), **Gyazo linkini yenile**, **Gyazo linki
   hatalı** (sunucuda görsel varsa yeni bağlantı kendiliğinden oluşturulur; yoksa **Ekleyenden görsel iste (Telegram)**
-  çıkar: ekleyene "Kayıt N için Gyazo bağlantısı açılmıyor" mesajı gider, yanıtı kaydı kendiliğinden günceller),
+  çıkar: ekleyene "Kayıt N için görsel yeniden gerekiyor" mesajı gider — `gyazo_once` modunda "Kayıt N için Gyazo
+  bağlantısı açılmıyor" —, yanıtı kaydı kendiliğinden günceller),
   **Yeniden dene** (aynı görsel Gyazo'da iki kez görünebilir; onay ister). Sunucuda Gyazo anahtarı yoksa yükleme düğmeleri
   soluk görünür; sistem sahibi anahtarı kurup servisleri yeniden başlatınca bekleyenler (ve anahtarsızken "Gyazo linki
   hatalı" denen kayıtlar) kendiliğinden yüklenir. Görsel isteği ilk yanıtla kapanır.

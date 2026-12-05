@@ -134,6 +134,12 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
   anahtarı kur → `sudo systemctl restart kanit-web kanit-bot` → `gyazo-yukle --bekleyenler`. Bot sayfasında
   "Gyazo kuyruğu: bekleyen N, yükleniyor N, son 24 saatte tamam N, hata N" satırı vardır.
 - Ayarlar **Çalışma ayarları → Telegram ve Gyazo**'dadır (TELEGRAM_KANIT_MODU, dakika sınırları, hatalı eşiği).
+- **2.6.1:** TELEGRAM_KANIT_MODU'nun varsayılanı `gorsel` oldu: personel görsel gönderir, Gyazo'ya sunucu yükler, bot
+  Gyazo'dan söz etmez (Gyazo sonucu da kişiye bildirilmez; yalnız TELEGRAM_GYAZO_SONUC_BILDIR=1 ise). Ayar veritabanında
+  açıkça `gyazo_once` yazılıysa o geçerli kalır. Hangisinin geçerli olduğunu görmek (salt okunur):
+  `cd /opt/kanit-paneli && sudo runuser -u kanit -- .venv/bin/python -m app.cli ayar --listele 2>/dev/null | grep TELEGRAM_KANIT_MODU`
+  (ham değer değil etiket yazar: `Görsel (bot Gyazo deme…` = gorsel, `Gyazo öncelikli (görse…` = gyazo_once; köşeli
+  parantezde DB / .env / varsayılan yazar). Varsayılana dönmek: `… -m app.cli ayar TELEGRAM_KANIT_MODU --sil`.
 
 ### 2.6.0-S4: Teknik sayfalarda değişenler
 
