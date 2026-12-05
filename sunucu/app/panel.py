@@ -1059,11 +1059,11 @@ def _q_personel_var(c,q,selected,taban_sql,taban_par):
     return c.execute(f"SELECT 1 FROM kayitlar WHERE {personel_ozeti.kirp_sql('personel')}=? AND proje IN ({yer}){ek} LIMIT 1",[q,*selected,*taban_par]).fetchone() is not None
 
 def _q_personel_modu(args,q,selected):
-    """Arama modu: '' (q yok) | 'genis' (arama=genis) | 'personel' (tam eşleşme) | 'parca' (eski parça araması).
+    """Arama modu: '' (q yok) | 'genis' (yalnız rakamlı q + arama=genis) | 'personel' (tam eşleşme) | 'parca' (eski parça araması).
     Sonuç istek başına g üzerinde önbelleklenir (_filtre_sql bir sayfada 6-8 kez çağrılır)."""
     if not q: return ''
+    if not _Q_PERSONEL_RX.match(q): return 'parca'  # harfli q her zaman parça araması (arama=genis olsa da; çip "Yalnız personel kodu" demez)
     if str(args.get('arama','') or '').strip().lower()=='genis': return 'genis'
-    if not _Q_PERSONEL_RX.match(q): return 'parca'
     taban_sql,taban_par=_gizli_kayit_sql('',selected)  # görünmeyen (gizli / kapsam dışı) kayıt modu değiştirmez
     anahtar=(q,tuple(selected),taban_sql,tuple(taban_par))
     onbellek=g.get('_q_personel')

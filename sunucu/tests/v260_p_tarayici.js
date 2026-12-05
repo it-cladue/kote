@@ -3,7 +3,10 @@
    2) Taze .yok işaretli Gyazo kaydı listede "Link açılmıyor" kutusudur; ayrıntı penceresi "yaklaşık N dk sonra yeniden denenecek" der.
    3) Önbellekte olmayan Gyazo görseli önce yer tutucuyla gelir (data-bekliyor, "Gyazo" etiketi gizli); panel.js 4 sn / 10 sn sonra
       yeniden sorar ve sayfa yenilenmeden gerçek görsel gelir.
-   tests/test_v260_p_gorsel.py çalıştırır (Node + Playwright yoksa atlanır). Ortam: PANEL_URL, EKRAN_KLASOR, OLU_KAYIT, BEKLEYEN_KAYIT. */
+   4) İnceleme sonrası: bekleyen görsel sunucuda hazır olduktan sonra, ilk yeniden deneme gelmeden "Yenile" (AJAX) basılırsa
+      yeni HTML'deki küçük resim eski yer tutucuyu yeniden kullanmaz (bekleyen src '?b=1' ile ayrışır).
+   tests/test_v260_p_gorsel.py çalıştırır (Node + Playwright yoksa atlanır). Ortam: PANEL_URL, EKRAN_KLASOR, OLU_KAYIT, BEKLEYEN_KAYIT,
+   BEKLEYEN2_KAYIT. */
 'use strict';
 const { chromium } = require('playwright');
 const path = require('path');
@@ -12,6 +15,7 @@ const PANEL = process.env.PANEL_URL;
 const EKRAN = process.env.EKRAN_KLASOR || '';
 const OLU = process.env.OLU_KAYIT;
 const BEKLEYEN = process.env.BEKLEYEN_KAYIT;
+const BEKLEYEN2 = process.env.BEKLEYEN2_KAYIT;
 const SIFRE = 'Test-Password-123!';
 
 function adim(m) { process.stdout.write('ADIM ' + m + '\n'); }
@@ -41,6 +45,39 @@ async function satirlar(page) {
       await page.fill('#giris-kullanici', 'testadmin');
       await page.fill('#giris-sifre', SIFRE);
       await Promise.all([page.waitForURL(PANEL + '/'), page.click('button[type=submit]')]);
+
+      if (tema === 'light') {
+        adim('bekleyen-ajax-yenile');
+        // İnceleme sonrası (Bulgu 1): görsel sunucuda hazır olunca, 4 sn'lik ilk deneme gelmeden "Yenile" (AJAX) basılır.
+        // İlk adım olmalı: başka sayfa bu kaydın küçük resmini daha önce istememiş olsun (personel süzgeci).
+        // Yeni HTML'de data-bekliyor yoktur; src yer tutucununkiyle aynı olsaydı tarayıcı eski SVG'yi (400 px) yeniden kullanırdı.
+        await page.goto(PANEL + '/kayitlar?durum=hepsi&donem=hepsi&gorunum=tablo&personel=BEK2');
+        const sec2 = 'tr.kayit[data-id="' + BEKLEYEN2 + '"]';
+        dogrula((await page.locator(sec2 + ' img[data-mini]').getAttribute('data-bekliyor')) === '1', 'ikinci bekleyen img data-bekliyor="1"');
+        await page.waitForFunction((id) => { const i = document.querySelector('tr.kayit[data-id="' + id + '"] img[data-mini]'); return i && i.complete && i.naturalWidth === 400; }, BEKLEYEN2, { timeout: 3000 });
+        const hazir = await page.evaluate(async (id) => {
+          for (let n = 0; n < 25; n++) {
+            const r = await fetch('/kucuk/' + id + '?hazir=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
+            if (r.ok && r.headers.get('X-Gorsel-Durum') !== 'hazirlaniyor') return true;
+            await new Promise((s) => setTimeout(s, 100));
+          }
+          return false;
+        }, BEKLEYEN2);
+        dogrula(hazir, 'ikinci bekleyen görsel sunucuda hazır');
+        const eskiKok = await page.$('#kayit-sonuclari');
+        await page.click('#sonuclari-yenile');
+        await page.waitForFunction((k) => !document.documentElement.contains(k), eskiKok, { timeout: 5000 });
+        dogrula(!(await page.locator(sec2 + ' img[data-mini]').getAttribute('data-bekliyor')), 'AJAX sonrası data-bekliyor yok');
+        const geldi = await page.waitForFunction((id) => {
+          const i = document.querySelector('tr.kayit[data-id="' + id + '"] img[data-mini]');
+          return i && i.complete && i.naturalWidth > 0 && i.naturalWidth !== 400;
+        }, BEKLEYEN2, { timeout: 8000 }).then(() => true, () => false);
+        if (!geldi) await ekran(page, 'p260-bekleyen-ajax-takili', sec2);
+        const durum2 = await page.$eval(sec2 + ' img[data-mini]', (i) => [i.getAttribute('src'), i.naturalWidth, i.closest('.mini-kutu').className]);
+        dogrula(geldi, 'AJAX sonrası yer tutucu (400 px, "Görsel hazırlanıyor") kalmadı: ' + JSON.stringify(durum2));
+        dogrula(await page.locator(sec2 + ' .mini-etiket').isVisible(), 'AJAX sonrası Gyazo etiketi gerçek görselin üstünde');
+        await ekran(page, 'p260-bekleyen-ajax-geldi', sec2);
+      }
 
       adim('olu-link-' + tema);
       await page.goto(PANEL + '/kayitlar?durum=hepsi&donem=hepsi&gorunum=tablo');

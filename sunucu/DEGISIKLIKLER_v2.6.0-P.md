@@ -100,9 +100,10 @@ etiketi duruyordu.
 
 ## Testler
 
-- Yeni: `tests/test_v260_p_arama.py` (15 test), `tests/test_v260_p_gorsel.py` (17 test, ikisi tarayıcı),
+- Yeni: `tests/test_v260_p_arama.py` (16 test), `tests/test_v260_p_gorsel.py` (17 test, ikisi tarayıcı),
   `tests/v260_p_tarayici.js` (arama çipi ve geniş arama, 390 px'de çip, gelişmiş alan, "(boş)" süzgeci üstüne kod yazma,
-  açık/koyu temada "Link açılmıyor", ayrıntı penceresi metni, bekleyen küçük resmin sayfa yenilenmeden gelmesi),
+  açık/koyu temada "Link açılmıyor", ayrıntı penceresi metni, bekleyen küçük resmin sayfa yenilenmeden gelmesi,
+  hazır olduktan sonra "Yenile" (AJAX) basılınca da gelmesi),
   `tests/v260_p_tarayici_cok.js` (12 bekleyen görsel + 1 ölü link: hepsi 45 sn içinde gelir, ölü link kutusu
   "Link açılmıyor" olur).
 - HEAD'de (2.5.7) yeni 32 testin 27'si düşüyordu (iki tarayıcı testi dahil); kalan 5'i eski davranışı koruyan sınamalar
@@ -114,10 +115,25 @@ etiketi duruyordu.
   aşımı), 390 px çip (tarayıcı adımı `arama-cip-390`; eski kayit.css ile `<b>` 10,5 px genişlik, 56 px yükseklik = 3 satır).
 - Hedefli koşu: yeni iki dosya 32 passed; ilgili dosyalarla (belge testleri, kayitlar_v22, dis_gorsel_232, v240_panel, fixpass_kayitlar, guvenlik_gorsel, personel_ozet_234, v255_api_personel, panel_kanit_ekle_236 vb.) 304 passed.
 - Tam koşu (`python3 -m pytest -q -p no:cacheprovider tests --deselect tests/test_paket_manifesti.py`): 1168 passed, 0 failed (2 deselected: test_paket_manifesti), 638 sn
+  (inceleme sonrası kapatılanlardan önce; o turda tam koşu koordinatörde).
+
+### İnceleme sonrası kapatılanlar
+
+- **"Yenile" sonrası takılan küçük resim:** Görsel sunucuda hazır olduktan sonra, panel.js'in 4 sn'lik ilk denemesi
+  gelmeden "Yenile" (AJAX) basılınca yeni HTML'deki küçük resim aynı adresi (`/kucuk/<id>`) taşıdığı için tarayıcı
+  belgedeki eski "Görsel hazırlanıyor" yer tutucusunu yeniden kullanıyor ve "Gyazo" etiketi onun üstünde kalıyordu.
+  Artık bekleyen küçük resmin adresi `?b=1` ile ayrışır (kayitlar.html: tablo, kart ve galeri; rota eki yok sayar), hazır
+  görselin adresi farklı olduğu için gerçek görsel hemen gelir. Önce düşen tarayıcı adımı yazıldı
+  (`bekleyen-ajax-yenile`; eski şablonla `["/kucuk/5",400,"mini-kutu mini-tablo"]` ile düştü), sonra düzeltildi.
+- **Harfli aramada "Yalnız personel kodu":** `q=ali&arama=genis` isteğinde çip "(tüm alanlarda) · Yalnız personel kodu"
+  diyordu. `_q_personel_modu` artık rakam denetimini `arama=genis`'ten önce yapar: harfli q her zaman parça aramasıdır
+  (`test_harfli_q_arama_genis_ile_parca`; eski sırayla `'genis' == 'parca'` ile düştü).
+- Bu turdaki hedefli koşu: `test_v260_p_arama.py` 16, `test_v260_p_gorsel.py` 17 test (toplam 33); HEAD'de (2.5.7) 33'ün
+  28'i düşer (yeni arama testi dahil).
 - Tarayıcı testleri ekran görüntülerini `KP_EKRAN_KLASOR` klasörüne yazar (varsayılan `/tmp/kanit-ekran/p260-p`):
   `p260-olu-link-light/dark`, `p260-olu-link-pencere`, `p260-bekleyen-geldi`, `p260-arama-personel`, `p260-arama-cip-390`,
-  `p260-arama-cip-390-genis`, `p260-arama-genis`, `p260-gelismis-personel`, `p260-cok-bekleyen-geldi`. Düzeltme turunda
-  hepsi yeniden alındı.
+  `p260-arama-cip-390-genis`, `p260-arama-genis`, `p260-gelismis-personel`, `p260-cok-bekleyen-geldi`,
+  `p260-bekleyen-ajax-geldi` (adım düşerse `p260-bekleyen-ajax-takili`). Düzeltme turunda hepsi yeniden alındı.
 
 ## Sapmalar (brief'e göre) ve gerekçeleri
 
@@ -157,6 +173,10 @@ etiketi duruyordu.
     eklerse bu okuma kendiliğinden devre dışı kalır.
 11. **`_filtre_sql` içinde bir satır daha:** q bloğunun başına `args=_personel_tekle(args)` eklendi (çok değerli
     `personel`). 1100-1106 tam eşleşme döngüsüne dokunulmadı; döngü yalnız tekleştirilmiş args'ı okur.
+12. **Ayrıntı penceresindeki "Gyazo linki açılmıyor" kutusunda "Linki yeni sekmede aç" bağlantısı var** (panel.js `linkAc`).
+    Brief "eylem içermez" diyordu; bağlantı bilinçli olarak kaldı: bir işlem düğmesi değildir (kaydı değiştirmez, yetki
+    gerektirmez), yalnız Gyazo adresini açar ve liste kutusunun title metnindeki "Ayrıntıdan linki açabilir" sözüyle
+    tutarlıdır. Öteki görsel hatası kutuları da aynı bağlantıyı taşır.
 
 ## Koordinatör için
 
@@ -178,7 +198,7 @@ etiketi duruyordu.
 ### TEST_SONUCLARI.md satırı
 
 > 2.6.0-P (worktree, HEAD 360b100 üstüne): tam koşu 1168 passed, 0 failed (2 deselected: test_paket_manifesti), 638 sn (`--deselect tests/test_paket_manifesti.py`);
-> yeni 32 test (15 arama, 17 görsel; 2 tarayıcı; HEAD'de 27'si düşüyor); güncellenen 1 test (test_kayitlar_v22.py:231).
+> yeni 33 test (16 arama, 17 görsel; 2 tarayıcı; HEAD'de 28'i düşüyor); güncellenen 1 test (test_kayitlar_v22.py:231).
 
 ### Şema bayrağı / ayarlar
 
@@ -211,6 +231,8 @@ Yok. Şema, `.env`, Çalışma ayarları değişmedi. Yeni sabitler (gorsel.py):
 - `app/templates/kayitlar.html`: :18 (gizli alan döngüsü), :27 (ipucu), :33 (details open + rozet), Ekleyen'den önce yeni
   satır (Personel kodu (tam); "(boş)" etkinken placeholder/title), :62 (Süzgeç: etiketi), :65 (çip), :73 mini makrosu,
   galeri (:79) ve kart (:81) görsel blokları; boş sonuç kutularındaki üç "Aramayı temizle" bağlantısına `arama=''`.
+  İnceleme sonrası: mini makrosundan önce bir Jinja yorum satırı (:74) ve dört küçük resim `src`'si (mini :75 iki kez,
+  galeri :81, kart :83) bekleyen görselde `url_for('kucuk_goster', kid=k.id, b=1)`.
 - `app/templates/ana.html`: :17 yer tutucu, :20 ipucu (yalnız bu iki satır).
 - `app/static/panel.js`: 237'deki error dinleyicisinin hemen altına `bekleyenGorselleriDene` bloğu (düzeltme turunda
   `bekBitir`, `bekSor`, `bekTur` ve `BEK_*` sabitleriyle aynı yerde yeniden yazıldı); 442 dalından önce

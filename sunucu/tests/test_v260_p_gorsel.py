@@ -88,11 +88,12 @@ def test_isaret_eskiyince_gyazo_ve_bekliyor(web, cozucu_ag_yok):
     d = c.get(f'/kayit/{kid}').json
     assert d['gorsel_kaynak'] == 'gyazo' and d['gorsel_var'] and d['gorsel_bekliyor'] is True and d['gyazo_yeniden_sn'] is None
     html = c.get('/kayitlar?durum=hepsi&donem=hepsi&gorunum=tablo').get_data(as_text=True)
-    img = re.search(r'<img class="mini"[^>]*src="/kucuk/%d"[^>]*>' % kid, html).group(0)
+    # İnceleme sonrası: bekleyen küçük resmin adresi '?b=1' ile ayrışır (AJAX "Yenile" eski yer tutucuyu yeniden kullanmasın)
+    img = re.search(r'<img class="mini"[^>]*src="/kucuk/%d\?b=1"[^>]*>' % kid, html).group(0)
     assert 'data-bekliyor="1"' in img
     for gorunum in ('kart', 'galeri'):
         html = c.get('/kayitlar?durum=hepsi&donem=hepsi&gorunum=' + gorunum).get_data(as_text=True)
-        assert re.search(r'<img[^>]*src="/kucuk/%d"[^>]*data-bekliyor="1"' % kid, html), gorunum
+        assert re.search(r'<img[^>]*src="/kucuk/%d\?b=1"[^>]*data-bekliyor="1"' % kid, html), gorunum
 
 
 def test_proxy_kapaliyken_yok(web, cozucu_ag_yok):
@@ -112,6 +113,8 @@ def test_yerel_dosya_varken_acilmadi_olmaz(web, cozucu_ag_yok):
     kid = insert(a, link='https://gyazo.com/' + OLU, link_turu='gyazo', gorsel_dosya=str(yol))
     d = c.get(f'/kayit/{kid}').json
     assert d['gorsel_kaynak'] == 'yerel' and d['gorsel_var'] and d['gorsel_bekliyor'] is False
+    html = c.get('/kayitlar?durum=hepsi&donem=hepsi&gorunum=tablo').get_data(as_text=True)
+    assert 'src="/kucuk/%d"' % kid in html and '/kucuk/%d?b=1' % kid not in html  # hazır görselin adresi ekli değil
 
 
 def test_gyazo_erisim_degerleri(web, cozucu_ag_yok):
@@ -327,13 +330,15 @@ def test_tarayicida_arama_olu_link_ve_bekleyen_kucuk(web, sahte_gyazo, tmp_path)
     isaret(a, OLU)
     olu = insert(a, link='https://gyazo.com/' + OLU, link_turu='gyazo', personel='OLU', uye_id='U3', tarih=eski)
     bekleyen = insert(a, link='https://gyazo.com/' + GID, link_turu='gyazo', personel='BEK', uye_id='U4', tarih=eski)
+    # İnceleme sonrası: AJAX "Yenile" adımı için ikinci bekleyen görsel (sahte Gyazo 'b'*32'yi aynı PNG'ye yönlendirir).
+    bekleyen2 = insert(a, link='https://gyazo.com/' + 'b' * 32, link_turu='gyazo', personel='BEK2', uye_id='U5', tarih=eski)
     sunucu = create_server(panel.app, host='127.0.0.1', port=0, threads=6)
     threading.Thread(target=sunucu.run, daemon=True).start()
     try:
         ekran = os.environ.get('KP_EKRAN_KLASOR', '/tmp/kanit-ekran/p260-p')
         Path(ekran).mkdir(parents=True, exist_ok=True)
         ortam = dict(os.environ, PANEL_URL='http://127.0.0.1:%s' % sunucu.effective_port, EKRAN_KLASOR=ekran,
-                     OLU_KAYIT=str(olu), BEKLEYEN_KAYIT=str(bekleyen))
+                     OLU_KAYIT=str(olu), BEKLEYEN_KAYIT=str(bekleyen), BEKLEYEN2_KAYIT=str(bekleyen2))
         r = subprocess.run(['node', str(ROOT / 'tests' / 'v260_p_tarayici.js')], capture_output=True, text=True, timeout=300, env=ortam, cwd=str(tmp_path))
         cikti = r.stdout + r.stderr
         print(cikti[-3000:])

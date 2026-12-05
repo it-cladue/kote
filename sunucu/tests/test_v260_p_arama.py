@@ -96,6 +96,20 @@ def test_arama_genis_kacisi(web):
     assert 'Süzgeçler (1 etkin)' in html
 
 
+
+def test_harfli_q_arama_genis_ile_parca(web):
+    """İnceleme sonrası: harfli q'da arama=genis kararı verilmez; mod 'parca', çip "Yalnız personel kodu" bağlantısı göstermez."""
+    c, a = web; login(c); tohum(a)
+    h = ekle(a, personel='ALI7', aciklama='not')
+    from app import panel
+    with panel.app.test_request_context('/kayitlar?q=ali&arama=genis'):
+        assert panel._q_personel_modu({'arama': 'genis'}, 'ali', ['OF']) == 'parca'
+        assert panel._q_personel_modu({'arama': 'genis'}, '115', ['OF']) == 'genis'
+    html = c.get('/kayitlar?durum=hepsi&q=ali&arama=genis').get_data(as_text=True)
+    assert h in satir_idleri(html)
+    cip = re.search(r'<span class="arama-rozet" id="arama-rozet">.*?</span>', html, re.S).group(0)
+    assert 'Arama: <b>ali</b>' in cip and 'Yalnız personel kodu' not in cip and '(tüm alanlarda)' not in cip
+
 def test_sekme_sayaclari_tutarli(web):
     c, a = web; login(c)
     sil = ekle(a, personel='115', silindi=1, silme_zamani=db.simdi())
