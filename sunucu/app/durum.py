@@ -8,6 +8,8 @@ Her satır: {kod, ad, renk ('yesil'|'sari'|'kirmizi'|'gri'), deger, aciklama, ko
   hatirlatma    son çalışma < max(20 dk, 2×aralık) yeşil, < max(60 dk, 6×aralık) sarı, değilse kırmızı; aralık 0 ise gri
   disk          veri klasörünün diski < %80 yeşil, < %90 sarı, değilse kırmızı
   kuyruk        ölü (işlenemeyen) mesaj yok ve bekleyen < 20 yeşil; ölü > 0 ya da bekleyen ≥ 20 sarı; bekleyen ≥ 200 kırmızı
+  gyazo         (2.6.0-Q) anahtar yok + bekleyen yok gri; anahtar yok + bekleyen var ya da 1 saatten eski bekleyen sarı;
+                anahtar varken son 24 saatte 401/403 ya da 24 saatten eski bekleyen kırmızı
 Kırmızı satır için günde bir, satır başına bir 'Sistem' bildirimi sahip hesaplarına yazılır (2.5.0; süperadmin almaz) (uyari_uret; idempotent).
 Saat (simdi) ve işaretler test için dışarıdan verilebilir.
 """
@@ -218,6 +220,15 @@ def kuyruk_satiri(conn):
     return _satir('kuyruk', 'Bot kuyruğu', 'yesil', deger, 'Kuyruk normal.')
 
 
+def gyazo_satiri(conn, an):
+    """2.6.0-Q: Gyazo anahtarı ve bekleyen yüklemeler (gri / sarı / kırmızı; komut sütunlu). Ayrıntı: gyazo_oncelik.durum_satiri."""
+    try:
+        from . import gyazo_oncelik
+        return gyazo_oncelik.durum_satiri(conn, an)
+    except Exception:
+        return _satir('gyazo', 'Gyazo', 'gri', 'Okunamadı', 'Gyazo durumu okunamadı.')
+
+
 def satirlar(conn, ayar, surum='', simdi=None, isaretler=None, disk=None, komut_satiri=False):
     """Bütün satırlar (sıra sabittir). simdi: naive yerel datetime (test); isaretler: {'yedek' (gece yedeği):…, 'yedek_diger':…, 'gece_gorsel':…, 'hatirlatma':…}.
     komut_satiri: CLI'dan çağrı (web sürecinin çalışma süresi bilinmez; satır gri ve yönlendirici)."""
@@ -228,7 +239,7 @@ def satirlar(conn, ayar, surum='', simdi=None, isaretler=None, disk=None, komut_
                   'sudo systemctl status kanit-web --no-pager; curl -s http://127.0.0.1:18080/saglik') if komut_satiri else web_satiri(surum, ts))
     return [web, bot_satiri(conn, an), yedek_satiri(ayar, an, isaretler.get('yedek'), isaretler.get('yedek_diger')),
             gece_gorsel_satiri(conn, an, isaretler.get('gece_gorsel')), hatirlatma_satiri(conn, ayar, an, isaretler.get('hatirlatma')),
-            disk_satiri(ayar, disk), veritabani_satiri(ayar), kuyruk_satiri(conn)]
+            disk_satiri(ayar, disk), veritabani_satiri(ayar), kuyruk_satiri(conn), gyazo_satiri(conn, an)]
 
 
 def ozet(rows):

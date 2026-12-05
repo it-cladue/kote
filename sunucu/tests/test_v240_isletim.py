@@ -285,7 +285,8 @@ def test_durum_esikleri_bot_yedek_gece_hatirlatma_disk_kuyruk(web):
         assert _satir(tum(), 'kuyruk')['renk'] == 'sari'
         con.executemany("INSERT INTO tg_gelen(bot_id,update_id,veri,durum) VALUES('b',?,'{}','bekliyor')", [(i,) for i in range(2, 205)])
         assert _satir(tum(), 'kuyruk')['renk'] == 'kirmizi'
-        assert [r['kod'] for r in tum()] == ['web', 'bot', 'yedek', 'gece_gorsel', 'hatirlatma', 'disk', 'veritabani', 'kuyruk']
+        # 2.6.0-Q: sona 'gyazo' satırı eklendi (sıra sabit)
+        assert [r['kod'] for r in tum()] == ['web', 'bot', 'yedek', 'gece_gorsel', 'hatirlatma', 'disk', 'veritabani', 'kuyruk', 'gyazo']
         assert durum.ozet(tum())['genel'] == 'kirmizi'
     finally:
         con.close()

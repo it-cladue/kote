@@ -665,3 +665,10 @@ def test_gyazo_gorsel_degistiginde_baglanti_uygulandi_diye_bildirilmez(setup, mo
     texts = [payload.get('text', '') for method, payload in fake.calls if method == 'sendMessage']
     assert any('Görsel değişti; bağlantı kayda eklenmedi, yerel kanıt korunuyor' in text for text in texts)
     assert not any('Kanıtınız panele işlendi' in text for text in texts)
+
+
+@pytest.fixture(autouse=True)
+def _v260_serbest_mod(monkeypatch):
+    """2.6.0-Q: bu dosya 2.5.7 Telegram akışını (karşılama metinleri, BOT_GYAZO_SOR saklama sorusu) sınar; o davranış
+    TELEGRAM_KANIT_MODU=serbest ile birebir korunur. Gyazo öncelikli mod tests/test_v260_q_gyazo_oncelik.py'de."""
+    monkeypatch.setenv("TELEGRAM_KANIT_MODU", "serbest")

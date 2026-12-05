@@ -117,6 +117,10 @@ KAYIT_SUTUNLARI = (
 KAYIT_DOSYA_SUTUNLARI = KAYIT_SUTUNLARI + (
     ('kategori_basligi', 'metin', "Panelde gösterilen kategori başlığı: katalog kategorisinin adı (yazım farkı olsa da) ya da katalogda "
                                   "olmayan yazımlarda 'Manuel kayıt'; kategorisizse boş. Yalnız CSV/JSONL'de (SQL dökümünde yok)."),
+    # 2.6.0-Q (yalnız ekleme; SQL dökümüne konmaz, kategori_basligi ile aynı gerekçe)
+    ('gyazo_durum', 'kod', "Gyazo durumu: 'tamam', 'bekliyor', 'yukleniyor', 'hatali' (bağlantı açılmıyor), 'yok' ya da boş (eski kayıt). "
+                           "Yalnız CSV/JSONL'de."),
+    ('sunucu_kopyasi', 'bool', '1 = görselin kalıcı bir kopyası sunucuda var (yerel dosya ya da Gyazo sunucu kopyası). Yalnız CSV/JSONL\'de.'),
 )
 YORUM_SUTUNLARI = (
     ('id', 'id', 'Yorum numarası. Kalıcıdır; yorumlar silinmez ve değiştirilmez (yalnız eklenir).'),
@@ -173,6 +177,7 @@ KAYNAK_KAYIT_SUTUNLARI = ('id', 'anahtar', 'proje', 'kategori', 'kategori_code',
                           'tarih', 'tarih_ham', 'kt', 'kt_kim', 'kt_zaman', 'kt_kaynak', 'ekleyen_id', 'ekleyen_ad', 'kaynak', 'giris_tipi',
                           'link', 'link_turu', 'gorsel_dosya', 'gorsel2', 'gorsel2_dosya', 'aciklama', 'ek_not', 'cevaplar_json',
                           'soru_anlik_json', 'silindi', 'silen', 'silme_zamani', 'ilk_gorulme', 'guncelleme', 'surum')
+KAYNAK_KAYIT_SUTUNLARI += ('gyazo_durum', 'gorsel_kopya')  # 2.6.0-Q: yalnız var/yok ve durum için okunur
 KAYNAK_YORUM_SUTUNLARI = ('id', 'kayit_id', 'kullanici', 'tur', 'metin', 'zaman', 'yanit_id', 'alici')
 
 
@@ -416,7 +421,7 @@ def _uzanti(yol):
 def _gorsel_plani(conn, where, par, cozucu):
     """{kayit_id: [(yol, zip_adi) | None, (yol, zip_adi) | None]}, eksikler listesi, toplam bayt."""
     plan, eksik, toplam = {}, [], 0
-    sql = f'SELECT id,proje,anahtar,gorsel_dosya,link,link_turu,gorsel2,gorsel2_dosya FROM kayitlar WHERE {where} ORDER BY id'
+    sql = f'SELECT id,proje,anahtar,gorsel_dosya,link,link_turu,gorsel2,gorsel2_dosya,gorsel_kopya,gorsel2_kopya FROM kayitlar WHERE {where} ORDER BY id'
     for r in conn.execute(sql, par):
         d = {k: r[k] for k in r.keys()}
         ogeler = [None, None]
@@ -608,6 +613,10 @@ def _kayit_satiri(r, katalog, yorum_sayilari, plan, bolge, an):
     from . import kategori_baslik
     b = katalog.baslik.baslik(r['kategori'], r['kategori_code'])
     d['kategori_basligi'] = None if b == kategori_baslik.BOS else b
+    anahtarlar = r.keys()  # 2.6.0-Q: kopyanın yolu verilmez, yalnız var/yok
+    d['gyazo_durum'] = r['gyazo_durum'] if 'gyazo_durum' in anahtarlar else None
+    from .gyazo_oncelik import sunucu_kopyasi_var  # panel ve API ile tek tanım
+    d['sunucu_kopyasi'] = 1 if sunucu_kopyasi_var(r) else 0
     return {k: _temiz(d[k]) for k, _, _ in KAYIT_DOSYA_SUTUNLARI}
 
 

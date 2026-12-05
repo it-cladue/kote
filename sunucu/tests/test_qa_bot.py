@@ -346,3 +346,10 @@ def test_429_tek_sohbeti_duraklatir_diger_sohbet_teslim_edilir_iki_sohbette_gene
     bot._hiz_siniri_zamani.clear()
     assert bot._hiz_siniri_kaydet("1", 5) == 0 and bot._hiz_siniri_kaydet("1", 5) == 0 and bot._outbox_duraklama() == 0
     assert bot._hiz_siniri_kaydet("2", 200) == 60 and 59 < bot._outbox_duraklama() <= 60
+
+
+@pytest.fixture(autouse=True)
+def _v260_serbest_mod(monkeypatch):
+    """2.6.0-Q: bu dosya 2.5.7 Telegram akışını (karşılama metinleri, BOT_GYAZO_SOR saklama sorusu) sınar; o davranış
+    TELEGRAM_KANIT_MODU=serbest ile birebir korunur. Gyazo öncelikli mod tests/test_v260_q_gyazo_oncelik.py'de."""
+    monkeypatch.setenv("TELEGRAM_KANIT_MODU", "serbest")

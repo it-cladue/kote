@@ -117,3 +117,20 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
   `cd /opt/kanit-paneli && sudo runuser -u kanit -- .venv/bin/python -m app.cli gyazo-onbellekle --tekrar-tara` çalıştırın;
   aynı görseli 3 ya da daha fazla farklı linkte taşıyan dosyalar listelenir. Silmek için aynı komuta `--sil` ekleyin
   (yalnız önbellek; görsel klasörüne dokunmaz). Ayrıntı: ADMIN_KOMUTLARI.md.
+
+### 2.6.0-Q: Gyazo anahtarı, toplu yükleme, Sistem durumu
+
+- **Anahtar kurmak / yenilemek:** `cd /opt/kanit-paneli && sudo .venv/bin/python deploy/configure-gyazo.py` (anahtar ekrana
+  ve günlüğe yazılmaz), ardından `sudo systemctl restart kanit-web kanit-bot`.
+- **Bekleyenleri hemen yüklemek:** `cd /opt/kanit-paneli && sudo runuser -u kanit -- .venv/bin/python -m app.cli gyazo-yukle --bekleyenler`
+  (çıktı `GYAZO_YUKLE_TAMAM` ya da `GYAZO_YUKLE_DEVAM: kalan N`; anahtar yoksa çıkış kodu 2). Eski, yalnız sunucuda duran
+  Telegram kayıtları kendiliğinden yüklenmez; isterseniz `--tarih-den YYYY-AA-GG` ekleyin. Önce `--kuru` ile sayıya bakın.
+- **Eski kayıtların durumunu doldurmak (isteğe bağlı):** `… -m app.cli gyazo-durum-doldur --kuru`, sonra `--kuru`'suz.
+- **Sistem durumu → Gyazo** satırı: gri (anahtar yok, bekleyen yok), sarı (anahtar yok ve bekleyen var; 1 saatten eski
+  bekleyen; sonucu belirsiz kalan yükleme — Kayıtlar → Gyazo → kayıt → **Yeniden dene**), kırmızı (anahtar reddedildi ya da
+  24 saattir hiç işlenmeyen bekleyen; size "Sistem" bildirimi de gelir). Bekleme süresi kaydın eklendiği günden değil,
+  beklemenin başladığı andan sayılır: `--tarih-den` ile eski kayıtları yüklemek ya da anahtarı sonradan kurmak alarm üretmez.
+  Sunucu kopyası olmayan Gyazo kayıtlarının sayısı satırda ayrıca yazılır, rengi değiştirmez. Satırdaki komut sırası:
+  anahtarı kur → `sudo systemctl restart kanit-web kanit-bot` → `gyazo-yukle --bekleyenler`. Bot sayfasında
+  "Gyazo kuyruğu: bekleyen N, yükleniyor N, son 24 saatte tamam N, hata N" satırı vardır.
+- Ayarlar **Çalışma ayarları → Telegram ve Gyazo**'dadır (TELEGRAM_KANIT_MODU, dakika sınırları, hatalı eşiği).

@@ -1340,3 +1340,28 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):
 @media (max-width: 700px) {
   .proje-ac { min-height: 32px; }
 }
+
+/* 2.6.0-Q */
+.gyazo-rozet-satir{display:flex;flex-wrap:wrap;gap:var(--b2,8px);align-items:center;margin-bottom:6px}
+.gyazo-rozet{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:600;font-size:.9em;border:1px solid transparent}
+.gyazo-rozet.yesil{background:#e6f4ea;color:#14532d;border-color:#a7d7b5}
+.gyazo-rozet.sari{background:#fff7e0;color:#713f12;border-color:#f2d58a}
+.gyazo-rozet.kirmizi{background:#fdecec;color:#7f1d1d;border-color:#f3b4b4}
+.gyazo-rozet.gri{background:#f1f3f5;color:#374151;border-color:#d7dbe0}
+.gyazo-kopya{font-size:.9em;color:var(--soluk,#555)}
+.gyazo-ana-uyari{margin:8px 0 0;padding:8px 12px;border-radius:8px;background:#fff7e0;border:1px solid #f2d58a}
+.gyazo-ana-uyari a{color:#713f12;font-weight:600}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .gyazo-rozet.yesil{background:#163b24;color:#c7f0d4;border-color:#2f6b45}
+  :root:not([data-theme="light"]) .gyazo-rozet.sari{background:#3b2f10;color:#f8e3a6;border-color:#6b5520}
+  :root:not([data-theme="light"]) .gyazo-rozet.kirmizi{background:#3d1717;color:#f8c4c4;border-color:#7a2d2d}
+  :root:not([data-theme="light"]) .gyazo-rozet.gri{background:#23272d;color:#d7dbe0;border-color:#3a4048}
+  :root:not([data-theme="light"]) .gyazo-ana-uyari{background:#3b2f10;border-color:#6b5520}
+  :root:not([data-theme="light"]) .gyazo-ana-uyari a{color:#f8e3a6}
+}
+:root[data-theme="dark"] .gyazo-rozet.yesil{background:#163b24;color:#c7f0d4;border-color:#2f6b45}
+:root[data-theme="dark"] .gyazo-rozet.sari{background:#3b2f10;color:#f8e3a6;border-color:#6b5520}
+:root[data-theme="dark"] .gyazo-rozet.kirmizi{background:#3d1717;color:#f8c4c4;border-color:#7a2d2d}
+:root[data-theme="dark"] .gyazo-rozet.gri{background:#23272d;color:#d7dbe0;border-color:#3a4048}
+:root[data-theme="dark"] .gyazo-ana-uyari{background:#3b2f10;border-color:#6b5520}
+:root[data-theme="dark"] .gyazo-ana-uyari a{color:#f8e3a6}

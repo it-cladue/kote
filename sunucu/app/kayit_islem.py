@@ -189,8 +189,18 @@ def gorsel_link_degistir(c, r, link, link_turu, alan, kim, ip=None, aciklama=Non
         yeni = {'link': link, 'link_turu': link_turu, 'gorsel_dosya': None}
     if all(eski.get(k) == v for k, v in yeni.items()):
         return {}
+    # 2.6.0-Q: bağlantı değişince kalıcı sunucu kopyası bağı da boşalır (eski değer denetime yazılır; dosya diskte kalır).
+    kopya = 'gorsel2_kopya' if alan == 'gorsel2' else 'gorsel_kopya'
+    if kopya in r.keys() and r[kopya]:
+        eski[kopya] = r[kopya]
+        yeni[kopya] = None
     c.execute('UPDATE kayitlar SET ' + ','.join(k + '=?' for k in yeni) + ',surum=surum+1,guncelleme=? WHERE id=?',
               (*yeni.values(), db.simdi(), r['id']))
+    if alan != 'gorsel2' and 'gyazo_durum' in r.keys():
+        # 2.6.0-Q: Gyazo bağlantısıyla gelen kayıtta yüklenecek bir şey yok: 'tamam' (kopya eksikliği 'kopyasiz' ile ayrı izlenir);
+        # başka tür bağlantıda 'yok'. Deneme sayacı ve eski hata sıfırlanır. Kanıt alanı değil; denetime yazılmaz.
+        c.execute('UPDATE kayitlar SET gyazo_durum=?,gyazo_deneme=0,gyazo_son_hata=NULL WHERE id=?',
+                  ('tamam' if link_turu == 'gyazo' and link else 'yok', r['id']))
     db.denetim_yaz(c, kim, 'duzenle', r['proje'], r['anahtar'], json.dumps(eski, ensure_ascii=False),
                    json.dumps(yeni, ensure_ascii=False), ip, aciklama=aciklama)
     return yeni

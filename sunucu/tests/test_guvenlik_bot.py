@@ -777,3 +777,10 @@ def test_run_forever_getme_ag_hatasinda_bekler_kalici_hatada_cikar(setup, monkey
     monkeypatch.delenv("BOT_PASSWORD")
     assert bot3.run_forever(once=True) is False
     assert "BOT_PASSWORD ayarlanmamış" in Path(ayar["LOG_DOSYA"]).read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def _v260_serbest_mod(monkeypatch):
+    """2.6.0-Q: bu dosya 2.5.7 Telegram akışını (karşılama metinleri, BOT_GYAZO_SOR saklama sorusu) sınar; o davranış
+    TELEGRAM_KANIT_MODU=serbest ile birebir korunur. Gyazo öncelikli mod tests/test_v260_q_gyazo_oncelik.py'de."""
+    monkeypatch.setenv("TELEGRAM_KANIT_MODU", "serbest")

@@ -526,7 +526,7 @@ class GorselCozucu:
                     continue
                 for dp, dirs, fns in os.walk(kok, followlinks=False):
                     # Klasör symlink'lerini os.walk takip etmez; yine de taramayı azalt.
-                    dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(dp, d))]
+                    dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(dp, d)) and d != KOPYA_DIZINI]  # 2.6.0-Q
                     for fn in fns:
                         if Path(fn).suffix.lower() not in GORSEL_UZANTILARI:
                             continue
@@ -542,7 +542,7 @@ class GorselCozucu:
                 if not os.path.isdir(kok):
                     continue
                 for dp, dirs, fns in os.walk(kok, followlinks=False):
-                    dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(dp, d))]
+                    dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(dp, d)) and d != KOPYA_DIZINI]  # 2.6.0-Q
                     for fn in fns:
                         if fn.lower() != "indeks.csv":
                             continue
@@ -573,6 +573,10 @@ class GorselCozucu:
         dosya, link = self._dosya_alani(kayit, ikinci)
         # DB'de yazılı yol, ancak izinli kök altında çözümlenebiliyorsa geçerlidir.
         yol = self._goreli_dosya(dosya)
+        if yol:
+            return yol, "yerel"
+        # 2.6.0-Q: kalıcı sunucu kopyası (GORSEL_KLASOR/gyazo_kopya/…) yerel dosyadan hemen sonra gelir.
+        yol = self._goreli_dosya(kayit.get("gorsel2_kopya" if ikinci else "gorsel_kopya"))
         if yol:
             return yol, "yerel"
         tur, kimlik = link_turu_ve_kimlik(link)
@@ -1312,6 +1316,127 @@ class GorselCozucu:
         except Exception:
             return None
 
+    # ------------------------------------------------------------ 2.6.0-Q: kalıcı sunucu kopyası
+    def _kopya_klasor(self):
+        """Kalıcı kopya dizini: GORSEL_KLASOR/gyazo_kopya. Önbellek değildir; hiçbir koşulda silinmez, yedeğe girer."""
+        return os.path.join(self.gorsel_klasor, KOPYA_DIZINI)
+
+    def _q_taze_indir(self, kimlik, bekle=TOPLU_BEKLEME_SN):
+        """2.6.0-Q: kalıcı kopya için Gyazo görselini (önbelleğe bakmadan) yeniden indirir; mevcut güvenli yol (_gyazo_getir: host
+        izin listesi, SSRF koruması) kullanılır. Ham bayt ya da None döner; None'da sebep _gyazo_son_durum'dadır (None: meşgul ya
+        da 10 dakikalık olumsuz işaret — deneme sayılmaz). Önbelleğe yazmaz."""
+        if self._gyazo_olumsuz(kimlik):
+            self._gyazo_son_durum = None
+            return None
+        if not self._gyazo_semafor.acquire(timeout=max(0, bekle)):
+            self._gyazo_son_durum = None
+            return None
+        try:
+            self._gyazo_son_durum = None
+            try:
+                veri = self._gyazo_getir(self.gyazo_kaynak.format(id=kimlik))
+            except Exception as e:
+                veri = None
+                self._gyazo_son_durum = "hata" if _hata_turu(e) != "ic_adres" else "ic_adres"
+            if not veri:
+                self._gyazo_olumsuz_yaz(kimlik)
+                return None
+            return veri
+        finally:
+            self._gyazo_semafor.release()
+
+    def kalici_kopyala(self, kayit, ikinci=False, conn=None, kaynak=None, simdi=None, bekle=TOPLU_BEKLEME_SN):
+        """Gyazo bağlantılı kaydın görselini kalıcı sunucu kopyası olarak saklar ve (conn verilirse) kayda bağlar.
+
+        * İndirme mevcut güvenli yoldan yapılır (gyazo_indir → _gyazo_getir/_gorsel_dogrula/_atomik_yaz; host izin listesi ve
+          SSRF koruması aynen). Önbellekte varsa ağa çıkılmaz; ``kaynak`` verilirse (gece işi) o dosya kullanılır.
+        * Kayıt tarihi GYAZO_TAZE_SN (varsayılan 600 sn) saniyeden yeniyse BAĞLAMAZ: Gyazo'nun henüz hazır olmayan görseli
+          kalıcı kopya olmasın. Yalnız geçici görüntü üretilir; bağlamayı dakikalık tarama 10 dakika sonra yapar.
+        * Yazım: UPDATE … WHERE id=? AND link=? AND gorsel_kopya IS NULL (bağlantı arada değiştiyse yanlış kopya bağlanmaz).
+          surum ve guncelleme DEĞİŞMEZ (kanıt değişmedi).
+        Dönüş: {'durum': 'baglandi'|'kopyalandi'|'var'|'taze'|'kimliksiz'|'yok'|'hata', ...}.
+        """
+        from . import db as _db
+        d = dict(kayit or {})
+        if conn is not None and d.get("id") is not None:
+            row = conn.execute("SELECT * FROM kayitlar WHERE id=?", (int(d["id"]),)).fetchone()
+            if not row:
+                return {"durum": "yok"}
+            d = dict(row)
+        alan, link_alani = ("gorsel2_kopya", "gorsel2") if ikinci else ("gorsel_kopya", "link")
+        if d.get(alan):
+            return {"durum": "var", "goreli": d.get(alan)}
+        d["_gorsel2"] = bool(ikinci)
+        kimlik = self.gyazo_kimlik(d)
+        if not kimlik:
+            return {"durum": "kimliksiz"}
+        taze_sn = int(globals().get("GYAZO_TAZE_SN", 600) or 600)
+        # 2.6.0-Q düzeltme: tazelik kayıt tarihinden değil max(tarih, guncelleme)'den ölçülür. Bağlantı sonradan değişebilir
+        # (Düzenle, düzeltme talebi, "görsel iste" yanıtı); o an guncelleme şimdiye çekilir ve yeni bağlantı da 10 dakika bekler.
+        tarih = max([t for t in (_q_tarih(d.get("tarih")), _q_tarih(d.get("guncelleme"))) if t is not None], default=None)
+        an = simdi or datetime.now()
+        if tarih is not None and (an - tarih).total_seconds() < taze_sn:
+            if kaynak is None and self.gyazo_acik:
+                try:
+                    self.gyazo_indir(d, bekle=bekle)  # yalnız geçici görüntü
+                except Exception:
+                    pass
+            return {"durum": "taze"}
+        ad = None
+        for uz in (".jpg", ".png"):  # aynı kimliğin kalıcı kopyası zaten varsa ağa ve önbelleğe hiç bakılmaz
+            aday = os.path.join(self._kopya_klasor(), kimlik + uz)
+            try:
+                if os.path.isfile(aday) and os.path.getsize(aday) > 0:
+                    ad = kimlik + uz
+                    break
+            except OSError:
+                pass
+        if ad is None:
+            # Taze dönemde (bağlantı yazıldıktan sonraki ilk GYAZO_TAZE_SN içinde) inmiş dosya kalıcı kopyaya kaynak olmaz: Gyazo
+            # görseli henüz hazır olmayabilir (Ç4). Önbellek dosyasının (ya da verilen kaynağın) zamanı buna bakılarak süzülür.
+            sinir = tarih.timestamp() + taze_sn if tarih is not None else None
+            if kaynak is None:
+                kaynak = self._gyazo_onbellek(kimlik)
+            if kaynak is not None and sinir is not None:
+                try:
+                    if os.path.getmtime(kaynak) < sinir:
+                        kaynak = None
+                except OSError:
+                    kaynak = None
+            veri = None
+            if kaynak is None:
+                if not self.gyazo_acik:
+                    return {"durum": "hata", "http": "kapali"}
+                veri = self._q_taze_indir(kimlik, bekle)
+                if veri is None:
+                    return {"durum": "hata", "http": self._gyazo_son_durum}
+            else:
+                try:
+                    with open(kaynak, "rb") as f:
+                        veri = f.read(GYAZO_MAX_BYTES + 1)
+                except OSError:
+                    return {"durum": "hata", "http": "okuma"}
+            if len(veri) > GYAZO_MAX_BYTES:
+                return {"durum": "hata", "http": "bozuk"}
+            dogru = self._gorsel_dogrula(veri)
+            if not dogru:
+                return {"durum": "hata", "http": "bozuk"}
+            veri, uz = dogru
+            ad = kimlik + (uz if uz in (".jpg", ".png") else ".jpg")
+            if not self._atomik_yaz(self._kopya_klasor(), ad, veri, "kopya-"):
+                return {"durum": "hata", "http": "yazma"}
+        hedef = os.path.join(self._kopya_klasor(), ad)
+        goreli = KOPYA_DIZINI + "/" + ad
+        if conn is None or d.get("id") is None:
+            return {"durum": "kopyalandi", "goreli": goreli, "yol": hedef}
+        ek = "" if ikinci else ",gyazo_durum='tamam',gyazo_deneme=0,gyazo_son_hata=NULL"
+        try:
+            n = conn.execute("UPDATE kayitlar SET " + alan + "=?" + ek + ",gyazo_kontrol=? WHERE id=? AND " + link_alani + "=? AND "
+                             + alan + " IS NULL", (goreli, _db.simdi(), int(d["id"]), d.get(link_alani))).rowcount
+        except Exception:
+            n = 0
+        return {"durum": "baglandi" if n else "kopyalandi", "goreli": goreli, "yol": hedef}
+
 
 def onbellek_durumu(ayar=None, onbellek=None):
     """``AYAR`` (veya verilen ayar) için önbellek özeti; panel/CLI ``gorsel.onbellek_durumu()`` diye çağırır."""
@@ -1519,7 +1644,9 @@ def gyazo_toplu_indir(conn, cozucu, ayar=None, *, en_cok=0, yeni_en_cok=0, bitis
     açılamayanları raporlamak. Yeniden çalıştırılabilir: önbellekte olan kimlikler atlanır, her kimlik
     bu çalıştırmada bir kez daha denenir (10 dakikalık olumsuz işaret yok sayılır). Hız sınırında (429)
     30/60/120/300 s bekler; yine 429 ise durur ve sonraki çalıştırma kaldığı yerden sürer.
-    Kayıt satırları hiçbir zaman değiştirilmez; yalnız önbellek dosyaları ve rapor dosyası yazılır.
+    Kanıt alanları hiçbir zaman değiştirilmez. 2.6.0-Q: indirilen Gyazo görseli kalıcı sunucu kopyası olarak da bağlanır
+    (gorsel_kopya; surum/guncelleme değişmez) ve açılamayan bağlantı kayda yazılır (gyazo_deneme, gyazo_son_hata; 404/410
+    tek denemede, öteki hatalar GYAZO_HATALI_ESIK denemede gyazo_durum='hatali'). CSV raporu sürer.
     """
     gyazo_acik = bool(getattr(cozucu, "gyazo_acik", False))
     if not gyazo_acik and not getattr(cozucu, "dis_acik", False):
@@ -1691,6 +1818,7 @@ def gyazo_toplu_indir(conn, cozucu, ayar=None, *, en_cok=0, yeni_en_cok=0, bitis
             gorulen[kimlik] = True
             sayac["zaten_var"] += 1
             t["zaten_var"] += 1
+            _q_gece_sonuc(conn, cozucu, r, k, tur, cozucu._gyazo_onbellek(kimlik) if tur == "gyazo" else None, None)
         else:
             etiket = kimlik[:8] if tur == "gyazo" else "%s %s" % (servis, coz["anahtar"][:8])
             sayac["kimlik"] += 1
@@ -1743,6 +1871,7 @@ def gyazo_toplu_indir(conn, cozucu, ayar=None, *, en_cok=0, yeni_en_cok=0, bitis
                     sayac.setdefault("ariza", []).append(servis)
             if tur != "gyazo":
                 ardisik[tur] = ardisik.get(tur, 0) + 1 if (not yol and durum == "erisim") else 0
+            _q_gece_sonuc(conn, cozucu, r, k, tur, yol, durum)  # 2.6.0-Q: kalıcı kopya / açılmayan link kayda
             if yol:
                 gorulen[kimlik] = True
                 basarili.add(tur)
@@ -1964,3 +2093,64 @@ def tekrar_tara(cozucu, conn=None, esik=TEKRAR_TARA_ESIK, sil=False):
         except OSError:
             pass
     return rapor
+
+# ------------------------------------------------------------------ 2.6.0-Q: Gyazo öncelikli kanıt
+KOPYA_DIZINI = "gyazo_kopya"  # GORSEL_KLASOR altında kalıcı sunucu kopyaları (D8: 'gyazo' değil; _yenile bu dizini atlar)
+
+
+def _q_tarih(metin):
+    if not metin:
+        return None
+    for bicim in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(str(metin)[:19], bicim)
+        except ValueError:
+            continue
+    return None
+
+
+def gyazo_link_dogrula(url, hostlar=None):
+    """Telegram ve panel için ortak Gyazo bağlantısı doğrulaması (panel._ekleme_linki'nin Gyazo kısmından taşındı).
+
+    Şartlar: https, en çok 2048 karakter, ``_guvenli_url`` (host tam eşleşme: gyazo.com, i.gyazo.com, t.gyazo.com), 32 karakterlik
+    Gyazo kimliği. Dönüş: ``(normal_url, kimlik)`` (normal_url = https://gyazo.com/<kimlik>) ya da geçersizse ``None``.
+    """
+    v = url.strip() if isinstance(url, str) else ""
+    if not v or len(v) > 2048 or not v.lower().startswith("https://"):
+        return None
+    if not _guvenli_url(v, tuple(hostlar) if hostlar else GYAZO_HOSTLAR):
+        return None
+    tur, kimlik = link_turu_ve_kimlik(v)
+    if tur != "gyazo" or not KIMLIK_RX.fullmatch(kimlik or ""):
+        return None
+    return "https://gyazo.com/" + kimlik.lower(), kimlik.lower()
+
+
+def _q_gece_sonuc(conn, cozucu, r, k, tur, yol, durum):
+    """Gece işinin her Gyazo bağlantısı için: indirildiyse kalıcı kopyayı bağlar; açılamadıysa kayda deneme ve son hatayı yazar.
+    Hiçbir hata gece işini durdurmaz. 429 (hız sınırı) ve denenmeyen bağlantılar sayılmaz."""
+    if tur != "gyazo" or conn is None:
+        return
+    try:
+        ikinci = bool(k.get("_gorsel2"))
+        if yol:
+            bagla = getattr(cozucu, "kalici_kopyala", None)
+            if bagla:
+                bagla({"id": r.get("id")}, ikinci=ikinci, conn=conn, kaynak=yol)
+            return
+        if ikinci or durum in (None, 429):
+            return
+        from . import ayarlar, db as _db
+        try:
+            esik = max(1, min(20, int(str(ayarlar.deger("GYAZO_HATALI_ESIK", "3", conn=conn)).strip())))
+        except Exception:
+            esik = 3
+        kesin = durum in (404, 410)
+        conn.execute(
+            "UPDATE kayitlar SET gyazo_deneme=COALESCE(gyazo_deneme,0)+1,gyazo_son_hata=?,gyazo_kontrol=?,"
+            "gyazo_durum=CASE WHEN ? OR COALESCE(gyazo_deneme,0)+1>=? THEN 'hatali' ELSE gyazo_durum END "
+            "WHERE id=?",
+            (("Gece işi: " + _gyazo_sebep(durum))[:300], _db.simdi(), 1 if kesin else 0, esik, int(r.get("id"))),
+        )
+    except Exception:
+        pass

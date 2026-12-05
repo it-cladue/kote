@@ -13,6 +13,7 @@
   <span>Açık oturum: <b>{{ istatistik.oturum }}</b></span>
   <span>Telegram kullanıcısı: <b>{{ istatistik.kullanicilar.toplam }}</b> · onaylı <b>{{ istatistik.kullanicilar.onayli }}</b> · engelli <b>{{ istatistik.kullanicilar.engelli }}</b></span>
   <span>Sürüm: <b>{{ durum.surum }}</b></span>
+  {% set gyazo_kuyruk = gyazo_kuyruk_satiri() if gyazo_kuyruk_satiri is defined else None %}{% if gyazo_kuyruk %}<span id="bot-gyazo-kuyruk">{{ gyazo_kuyruk.metin }}</span>{% endif %}{# 2.6.0-Q #}
 </div>
 <div class="buton-satir">{% if bakim %}{{ button('bakim_kapat','Bakımı kapat') }}{% else %}{{ button('bakim_ac','Bakımı aç','tehlike','Kullanıcı akışları bakım moduna alınsın mı?') }}{% endif %}{% if istatistik.duraklatildi %}{{ button('bot_surdur','Botu sürdür','birincil') }}{% else %}{{ button('bot_duraklat','Botu güvenli duraklat','tehlike','Bot mesaj işlemeyi duraklatacak. Site çalışmaya devam eder; Sürdür ile açabilirsiniz. Onaylıyor musunuz?') }}{% endif %}{{ button('yedek','Yedek al (geri yüklenebilir)') }}{{ button('oturum_temizle','Tüm oturumları temizle','','Tüm yarım kullanıcı akışları silinecek. Onaylıyor musunuz?') }}</div>
 <p class="kucukyazi">Duraklatma kalıcıdır; süreç yeniden başlasa bile Sürdür seçilene kadar mesaj işleme durur. Yedek düğmesi veritabanını gece yedeğiyle aynı biçimde (<code>.db.gz</code>) alır; sunucuda <code>kanit-yedek.sh --geri-yukle</code> ile geri yüklenir. Görseller haftalık aynada ayrıca yedeklenir.</p>

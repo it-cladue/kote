@@ -149,7 +149,8 @@ def test_kayit_penceresi_liste_galeri_kart(web):
         d = k.get('/kayit/%d' % kid, headers=XHR).json
         assert d['link'] is None and d['dis_link'] is None and d['gorsel_var'] is False and d['gorsel2_var'] is False
         assert d['gorselsiz'] is True and d['gorsel_kaynak'] == 'yok'
-        assert d['izin_gyazo'] is False
+        # 2.6.0-Q: Gyazo eylem izni yalnız süperadmin ve sahipte (görselsiz kayıtta sunucu görseli yok, yükleme düğmesi çıkmaz)
+        assert d['izin_gyazo'] is (ad == 'testadmin') and not d.get('gyazo_sunucu_gorsel')
         for gorunum in ('tablo', 'galeri', 'kart'):
             r = k.get('/kayitlar?durum=hepsi&gorunum=' + gorunum)
             assert r.status_code == 200, (ad, gorunum)

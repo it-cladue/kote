@@ -201,7 +201,7 @@ def test_gyazo_job_status_error_and_retry(web, monkeypatch):
     assert len(rows) == 2 and rows[0]['durum'] == 'hata' and rows[1]['durum'] == 'bekliyor' and ':tekrar' in rows[1]['job_key']
     con = db.baglan(a['DB']); assert con.execute("SELECT COUNT(*) FROM denetim WHERE islem='gyazo_istek'").fetchone()[0] == 2; con.close()
     # Arayüz: durum kutusu ve "tekrar dene" düğmesi
-    js = static('panel.js'); assert 'function renderGyazo' in js and 'data-tekrar="1"' in js and 'Gyazo’yu tekrar dene' in js
+    js = static('panel.js'); assert 'function renderGyazo' in js and 'data-tekrar="1"' in js and 'Yeniden dene' in js
     assert 'id="m-gyazo"' in template('kayitlar.html')
     # Anahtar yokken açıklama
     monkeypatch.delenv('GYAZO_TOKEN')

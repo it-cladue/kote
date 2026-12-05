@@ -1148,6 +1148,11 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
         v=personel_ozeti.kirp(args.get(name,''))[:200]
         if v: where.append(kolon+'=?'); par.append('' if v==personel_ozeti.BOS_DEGER else v)
         tam[name]=v
+    # 2.6.0-Q gyazo süzgeci: gyazo=bekliyor|hatali|kopyasiz; yalnız süperadmin ve sahip (başkasında yok sayılır).
+    gyazo_suz=str(args.get('gyazo','') or '').strip()
+    if gyazo_suz and yetki.gorsel_yonetimi_mi(g.yk):
+        from . import gyazo_web as _gw;_gyazo_kosul=_gw.suzgec_sql(gyazo_suz)
+        if _gyazo_kosul:where.append(_gyazo_kosul)
     silinmemis=args.get('silinmemis')=='1' and state in ('hepsi','onayli','bekleyen')
     if silinmemis: where.append('silindi=0')
     dates={}
@@ -1277,7 +1282,7 @@ def kayit_sozluk(row):
     except Exception: ikinci=None
     d.update(gorsel_var=bool(path) or uzak,gorsel_yerel=bool(path),gorsel_kaynak=source,link_kaynak=link_kaynak,gorsel2_var=bool(ikinci),renk=renk(d['proje']),
              gorsel_kayip=kayip,gorsel_dosya_adi=(os.path.basename(str(dosya).replace('\\','/').rstrip('/')) or None) if kayip else None,
-             izin_gyazo=kayit_izin(d,'kt') and kayit_izin(d,'gorsel') and bool(path) and not d['silindi'],izin_kt=kayit_izin(d,'kt'),izin_yorum=kayit_izin(d,'kt'),izin_duzenle=kayit_izin(d,'duzenle'),izin_sil=kayit_izin(d,'sil'),geri_al_olur=bool(d['silindi']))
+             izin_gyazo=yetki.gorsel_yonetimi_mi(g.yk) and not d['silindi'],izin_kt=kayit_izin(d,'kt'),izin_yorum=kayit_izin(d,'kt'),izin_duzenle=kayit_izin(d,'duzenle'),izin_sil=kayit_izin(d,'sil'),geri_al_olur=bool(d['silindi']))
     d.update(_gorsel_bekleme_alanlari(d,path,source,gyazo_erisim))  # 2.6.0-P: gorsel_bekliyor, gyazo_yeniden_sn (ayrı satır)
     # 2.3.1: kt yetkisi olmayan kullanıcı için onaysız kayıt 'uyar' modunda kırmızı rozet/şeritle işaretlenir.
     d['onay_uyari']=bool(_onaysiz_modu()=='uyar' and not d['izin_kt'] and not d['kt'] and not d['silindi'])
@@ -1299,6 +1304,7 @@ def kayit_sozluk(row):
     d['giris_tipi_metni']=giris_tipi_metni(d)
     for name in ('file_id','file_unique_id','chat_id','gorsel_dosya','gorsel2_dosya'):
         d.pop(name,None)
+    from . import gyazo_web as _gw;_gw.sozluk_alanlari(d,row)  # 2.6.0-Q: Gyazo ayrıntısı yalnız süperadmin ve sahipte
     _ham_hata_suz(d)  # 2.6.0 (R): ham otomatik işlem hatası yalnız yöneticiye (liste rozeti, Bekleyen, pencere)
     return d
 
@@ -1541,12 +1547,7 @@ def kayit_json(kid):
         from . import bot_bildirim; d['tg_ekleyen']=bool(d['izin_yorum'] and bot_bildirim.tg_hedef(r) and bot_bildirim.soru_acik())  # 2.4.0: "Ekleyene sor (Telegram)"
         from .guvenli_log import log_row
         d['soru_cevaplar']=_question_answers(r)
-        d['gyazo_hazir']=_gyazo_hazir()
-        try:
-            job=baglanti().execute('SELECT * FROM donusum_isleri WHERE record_id=? ORDER BY id DESC LIMIT 1',(kid,)).fetchone()
-            d['gyazo_bekliyor']=bool(job and job['durum'] not in ('tamam','hata','belirsiz','iptal') and job['expected_gorsel']==r['gorsel_dosya'])
-            d['gyazo_is']=_gyazo_result(job,r) if job else None
-        except Exception: d['gyazo_bekliyor']=False; d['gyazo_is']=None
+        from . import gyazo_web as _gw;_gw.json_alanlari(d,r)  # 2.6.0-Q: yönetici değilse gyazo_hazir/bekliyor False, gyazo_is None
         d['gorsel_bozuk']=False
         try:
             if d['gorsel_yerel']:
@@ -1706,19 +1707,20 @@ def _gyazo_result(job,record):
 @giris_gerekli
 def kayit_gyazo(kid):
     import hashlib
-    from . import donusum_isleri
-    c=baglanti();record=_kayit_al(kid,'kt');version_check(record)
-    if not kayit_izin(record,'gorsel') or record['silindi']:_json_hata(403,'Bu kayıt için görsel dönüştürme yetkiniz yok.')
+    from . import donusum_isleri,gyazo_web as _gw,gyazo_oncelik as _go
+    if not yetki.gorsel_yonetimi_mi(g.yk):_json_hata(403,_gw.YETKI_YOK)  # 2.6.0-Q: _kayit_al'dan (ve kilit 409'undan) önce
+    c=baglanti();record=_kayit_al(kid,'oku');version_check(record)
+    if record['silindi']:_json_hata(403,'Bu kayıt için görsel dönüştürme yetkiniz yok.')
     if gorselsiz_mi(record):return jsonify(ok=False,hata='Bu kayıtta görsel yok; dönüştürülecek bir görsel bulunmuyor. Görseli önce "Düzenle" ya da düzeltme talebiyle ekleyin.'),400  # 2.5.4 (K1): anahtar denetiminden önce
-    if not os.environ.get('GYAZO_TOKEN','').strip():return jsonify(ok=False,hata='Gyazo anahtarı yapılandırılmadı. Süperadmin sunucudaki gizli ayardan eklemeli.'),400
-    path,_=COZUCU.yerel_dosya(dict(record))
-    if not path:return jsonify(ok=False,hata='Bu kaydın eşleşmiş yerel görseli yok.'),400
+    if not os.environ.get('GYAZO_TOKEN','').strip():return jsonify(ok=False,hata='Gyazo anahtarı yapılandırılmadı. Sistem sahibi sunucuda deploy/configure-gyazo.py ile eklemeli.'),400
+    path=_go.sunucu_gorseli(COZUCU,record)  # 2.6.0-Q: yerel dosya, kalıcı kopya ya da Gyazo önbelleği
+    if not path:return jsonify(ok=False,hata='Bu kaydın sunucuda görseli yok (yerel dosya, sunucu kopyası ya da önbellek).'),400
     fingerprint=hashlib.sha256()
     with open(path,'rb') as image:
         for part in iter(lambda:image.read(1048576),b''):fingerprint.update(part)
     key='web:'+str(kid)+':'+fingerprint.hexdigest()
     with db.transaction(c):
-        current=_kayit_al(kid,'kt');version_check(current)
+        current=_kayit_al(kid,'oku');version_check(current)
         from . import kilit
         sahip=kilit.baskasinin(c,kid,g.k['kullanici_adi'])  # 2.5.1 (G): görsel değişikliği de inceleme kilidine uyar
         if sahip:_json_hata(409,kilit.mesaj(sahip),kilit=dict(var=True,bende=False,kullanici_adi=sahip['kullanici_adi'],ad=sahip['ad'] or sahip['kullanici_adi']))
@@ -1727,7 +1729,7 @@ def kayit_gyazo(kid):
             son=_gyazo_result(last,current)
             if son['pending']:
                 return jsonify(dict(son,mesaj='Bu kayıt için dönüşüm zaten sürüyor; tamamlanınca burada görünecek.'))
-            if son['converted']:
+            if son['converted'] and request.form.get('tekrar')!='1':  # 2.6.0-Q: "Gyazo linkini yenile" tekrar=1 ile gelir
                 return jsonify(dict(son,mesaj='Bu kaydın Gyazo bağlantısı zaten oluşturulmuş; yeniden dönüştürme gerekmez.'))
             if son['tekrar_olur'] and request.form.get('tekrar')!='1':
                 return jsonify(dict(son,mesaj='Önceki dönüşüm tamamlanamadı. Yeniden başlatmak için "Tekrar dene" düğmesini kullanın.'))
@@ -1735,14 +1737,17 @@ def kayit_gyazo(kid):
         if existing and existing['durum'] in ('tamam','hata','belirsiz','iptal'):
             # Biten işler asla canlandırılmaz; yeniden deneme yeni bir iş kaydıdır.
             key=key+':tekrar'+str(last['id'] if last else 0)
-        job=donusum_isleri.enqueue(c,kid,g.k['kullanici_adi'],local_path=path,job_key=key)
+        job=donusum_isleri.enqueue(c,kid,g.k['kullanici_adi'],local_path=path,job_key=key,tetikleyen='panel')
+        c.execute("UPDATE kayitlar SET gyazo_durum=CASE WHEN gyazo_durum='hatali' OR (link_turu='gyazo' AND COALESCE(link,'')!='') THEN gyazo_durum ELSE 'bekliyor' END,gyazo_kontrol=? WHERE id=?",(db.simdi(),kid))  # 2.6.0-Q: bağlantılı kayıtta "linki yenile" durumu değiştirmez
         db.denetim_yaz(c,g.k['kullanici_adi'],'gyazo_istek',current['proje'],current['anahtar'],yeni={'is':job['id'],'durum':job['durum'],'tekrar':request.form.get('tekrar')=='1'},ip=ip(),hedef_turu='kayit',hedef_id=kid)
     return jsonify(_gyazo_result(job,current))
 
 @app.route('/kayit/<int:kid>/gyazo-durum')
 @giris_gerekli
 def kayit_gyazo_durum(kid):
-    record=_kayit_al(kid,'kt')
+    from . import gyazo_web as _gw
+    if not yetki.gorsel_yonetimi_mi(g.yk):_json_hata(403,_gw.YETKI_YOK)  # 2.6.0-Q
+    record=_kayit_al(kid,'oku')
     job=baglanti().execute('SELECT * FROM donusum_isleri WHERE record_id=? ORDER BY id DESC LIMIT 1',(kid,)).fetchone()
     return jsonify(_gyazo_result(job,record))
 
@@ -1851,7 +1856,7 @@ def _ekleme_linki(ham,zorunlu):
     if not gorsel._guvenli_url(v,EKLEME_HOSTLARI):
         return None,'Yalnız şu adreslerin bağlantıları kabul edilir: '+', '.join(EKLEME_HOSTLARI)+'. Bağlantıda boşluk, @ işareti, tırnak, < > gibi işaretler veya Türkçe karakter olmamalıdır.'
     tur,kimlik=gorsel.link_turu_ve_kimlik(v)
-    if tur=='gyazo' and gorsel.KIMLIK_RX.fullmatch(kimlik or ''):return (v,'gyazo'),None
+    if tur=='gyazo' and gorsel.gyazo_link_dogrula(v,EKLEME_HOSTLARI):return (v,'gyazo'),None  # 2.6.0-Q: Telegram ile ortak
     if tur in ('snappark','teamzone') and gorsel.dis_gorsel_cozumle(v):return (v,tur),None
     return None,'Bağlantıda görsel kimliği bulunamadı. Gyazo için https://gyazo.com/… (32 karakterlik kimlik), Snappark için https://img.snappark.net/s/…/raw/ biçimini kullanın.'
 
@@ -1972,6 +1977,7 @@ def kayit_yeni():
                'soru_anlik_json':json.dumps({'questions':sorular,'category_code':kat['code'],'project':proje},ensure_ascii=False,separators=(',',':')),
                'cevaplar_json':json.dumps(cevaplar,ensure_ascii=False,separators=(',',':'))}
         alanlar.update({k:v for k,v in ekler.items() if k in mevcut})
+        if degerler.get('link_tur')=='gyazo' and 'gyazo_durum' in mevcut:alanlar['gyazo_durum']='tamam'  # 2.6.0-Q: bağlantı var; kopya 'kopyasiz' ile izlenir
         kid=c.execute('INSERT INTO kayitlar('+','.join(alanlar)+') VALUES('+','.join('?'*len(alanlar))+')',list(alanlar.values())).lastrowid
         if not onayli:db.bildirim_uret(c,kid,haric=kad)  # onaylı eklenen kayıt için onay bildirimi gerekmez
         db.denetim_yaz(c,kad,'panel_kanit_ekle',proje,anahtar,
@@ -1979,6 +1985,8 @@ def kayit_yeni():
                        ip=ip(),hedef_turu='kayit',hedef_id=kid)
         db.degisti(c)
     _ekleme_jetonu_dus(jeton)
+    if degerler.get('link_tur')=='gyazo':
+        from . import gyazo_web as _gw;_gw.kopya_tetikle(kid)  # 2.6.0-Q: transaction dışında, istek beklemez
     mesaj='Kayıt #%d eklendi%s.' % (kid,' (onaylı)' if onayli else '; onay bekliyor')
     # ONAYSIZ_GORUNUM=gizle ve onay yetkisi yok: kullanıcı kendi eklediği onaysız kaydı da göremez; ayrıntı açılmaz, ileti bunu söyler.
     acilabilir=onayli or _onaysiz_modu()!='gizle' or yetki.izin(g.yk,proje,'kt')
@@ -2971,6 +2979,7 @@ def _yorum_ozetleri(ids):
     return out
 
 GIRIS_TIPI_ADLARI={'resim':'Görsel','lead':'Lead ID','metin':'Metin','link':'Bağlantı','panel':'Panel (bağlantı)'}
+GIRIS_TIPI_ADLARI['gyazo']='Telegram (Gyazo bağlantısı)'  # 2.6.0-Q
 KAYNAK_ADLARI={'telegram':'Telegram','excel':'Eski Excel','legacy_excel':'Eski Excel','panel':'Panel'}
 
 def _cikti_degeri(r,name,yorumlar):
@@ -3425,6 +3434,9 @@ def _start_web_converter():
             try:
                 conn=db.baglan(AYAR['DB'])
                 processed=bool(donusum_isleri.worker_step(conn,'web-'+str(os.getpid())))
+                try:  # 2.6.0-Q: dakikalık Gyazo taraması (bekleyenlere yükleme işi, kopyasız kayıtlara kalıcı kopya); ayrı çağrı
+                    from . import gyazo_oncelik;gyazo_oncelik.dakikalik_tarama(conn,COZUCU)
+                except Exception as error:print('Gyazo taraması: '+type(error).__name__,flush=True)
                 if time.time()-son_temizlik>=GECICI_SIFRE_TEMIZLIK_SN:
                     son_temizlik=time.time();gecici_sifreleri_temizle(conn)
             except Exception as error:
@@ -3573,6 +3585,7 @@ def katalog_yonetim():
 # Önizleme yazmaz; Uygula önizleme damgasını transaction içinde yeniden doğrular. Ayrıntı: app/kategori_temizlik.py
 ISLEM_ADLARI['kategori_birlestir']='Kayıt kategorilerini birleştirdi'
 DENETIM_ADLARI['kategori_birlestir']='Kategori birleştirme'
+ISLEM_ADLARI.update(gyazo_hatali_isaret='Gyazo linkini hatalı işaretledi',gyazo_gorsel_iste='Ekleyenden görsel istedi (Telegram)');DENETIM_ADLARI.update(gyazo_hatali_isaret='Gyazo: link hatalı',gyazo_gorsel_iste='Gyazo: görsel istendi')  # 2.6.0-Q
 
 def _temizlik_secimleri():
     anahtarlar=request.form.getlist('g');hedefler_=request.form.getlist('h')
@@ -3635,6 +3648,10 @@ _bekleyen_modulu.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.
 # 2.5.1 (G): inceleme kilidi (/kayit/<id>/kilit, -birak, -kaldir); ayrıntı app/kilit.py
 from . import kilit as _kilit_modulu
 _kilit_modulu.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
+
+# 2.6.0-Q: Gyazo yüzeyi (/kayit/<id>/gyazo-hatali, -gyazo-gorsel-iste; ana sayfa uyarısı, Kayıtlar süzgeci); ayrıntı app/gyazo_web.py
+from . import gyazo_web as _gyazo_web
+_gyazo_web.kaydet(app,_sys.modules.get(__name__) or _sys.modules.get('app.panel'))
 
 if __name__=='__main__':
     calistir()

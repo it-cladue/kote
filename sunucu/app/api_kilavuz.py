@@ -70,6 +70,7 @@ ORNEK_KAYIT = {
     'yorum_sayisi': 0, 'guncelleme': '2026-11-20 15:10:00', 'surum': 1,
     'kategori_basligi': 'CVPS',  # 2.5.1 (H): panelin gösterdiği başlık (katalogda olmayan yazımda 'Manuel kayıt')
 }
+ORNEK_KAYIT.update(gyazo_durum=None, sunucu_kopyasi=False)  # 2.6.0-Q (yalnız ekleme): Gyazo durumu, kalıcı sunucu kopyası var mı
 ORNEK_KAYITLAR = {
     'ok': True, 'toplam': 1, 'sayfa': 1, 'adet': 100, 'sayfa_sayisi': 1,
     'suzgec': {'proje': [], 'durum': 'onayli', 'tarih1': '', 'tarih2': '', 'kategori': '', 'q': '', 'ekleyen': ''},

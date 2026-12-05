@@ -361,11 +361,12 @@ def test_veri_aktarimi_kategori_basligi_son_sutun(web):
     satirlar = [json.loads(s) for s in d['kayitlar.jsonl'].decode('utf-8').splitlines() if s.strip()]
     beklenen = {kid: t for kid, t in zip(ids, TOHUM)}
     for x in satirlar:
-        assert list(x)[-1] == 'kategori_basligi'
+        # 2.6.0-Q: kategori_basligi'ndan sonra yalnız dosyaya özel gyazo_durum ve sunucu_kopyasi eklendi
+        assert list(x)[-3:] == ['kategori_basligi', 'gyazo_durum', 'sunucu_kopyasi']
         t = beklenen[x['id']]
         assert x['kategori_basligi'] == (None if t[6] == kb.BOS else t[6])
     rows = list(csv.reader(io.StringIO(d['kayitlar.csv'].decode('utf-8-sig')), delimiter=';'))
-    assert rows[0][-1] == 'kategori_basligi' and rows[0][:-1] == [s for s, _, _ in va.KAYIT_SUTUNLARI]
+    assert rows[0][-3:] == ['kategori_basligi', 'gyazo_durum', 'sunucu_kopyasi'] and rows[0][:-3] == [s for s, _, _ in va.KAYIT_SUTUNLARI]
     readme = d['README_VERI.md'].decode('utf-8')
     assert '| kategori_basligi |' in readme
     # SQL dökümü değişmedi: eski paketlerle kurulmuş hedef tabloya artımlı paket hata vermeden yüklenir

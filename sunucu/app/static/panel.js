@@ -554,12 +554,8 @@ window.Panel = (function () {
         /* 2.4.0: birincil "Onayla ve sonraki" (O); ikincil "Onayla" pencerede kalır. */
         if(k.izin_kt)buttons.push(k.kt?'<button class="btn" type="button" data-islem="kt" data-deger="0">Onayı kaldır</button>':'<button class="btn basari" type="button" data-islem="kt-sonraki" data-deger="1" title="Onaylar ve bu sayfadaki sıradaki bekleyen kaydı açar (kısayol: O)">Onayla ve sonraki</button><button class="btn" type="button" data-islem="kt" data-deger="1" title="Onaylar, bu kayıtta kalır">Onayla</button>');
         if(k.izin_duzenle)buttons.push('<button class="btn" type="button" data-islem="duzenle">Düzenle</button>');
-        /* 2.4.0: sunucuda Gyazo anahtarı yoksa dönüştürme düğmesi hiç gösterilmez (yalnız evet/hayır bilgisi gelir, anahtar gelmez). */
-        if(k.izin_gyazo&&k.gyazo_hazir&&!(gy&&gy.converted)){
-          if(gyPending)buttons.push('<button class="btn" type="button" data-islem="gyazo" disabled>Gyazo işlemi sürüyor</button>');
-          else if(gy&&gy.tekrar_olur)buttons.push('<button class="btn" type="button" data-islem="gyazo" data-tekrar="1">Gyazo’yu tekrar dene</button>');
-          else buttons.push('<button class="btn" type="button" data-islem="gyazo">Gyazo’ya dönüştür</button>');
-        }
+        /* 2.6.0-Q: Gyazo eylemleri yalnız süperadmin ve sahipte (izin_gyazo); anahtar yokken devre dışı görünür (anahtarın kendisi gelmez). */
+        if(k.izin_gyazo)gyazoDugmeleri(k,gy,gyPending).forEach(function(b){buttons.push(b);});
         if(k.izin_sil)buttons.push('<button class="btn tehlike" type="button" data-islem="sil">Sil</button>');
         if(!buttons.length)notlar.push('Bu projede yalnız görüntüleme yetkiniz var; onaylama, düzenleme ve silme için proje yetkisi gerekir.');
         if(bittiNotu===k.id)notlar.push('Bu sayfadaki bekleyenler bitti.');
@@ -627,7 +623,7 @@ window.Panel = (function () {
       if(kilitliMi()){kilitIpucu();return;}  /* 2.5.1 (G): düğmeler zaten kapalı; sunucu da 409 verir */
       if(action==='kt-sonraki'){onaylaVeSonraki(k);return;}
       if(action==='duzenle'){['personel','uye_id','ana_uye_id','lead_id','tip','aciklama'].forEach(function(n){form.elements[n].value=k[n]||'';form.elements[n].classList.remove('hatali');});form.elements.link.value='';form.elements.link.classList.remove('hatali');document.getElementById('m-duzenle-link-alan').classList.toggle('gizli',!k.gorsel_eklenebilir);  /* 2.5.4 (K1): görselsiz kayda görsel bağlantısı eklenebilir */kategoriSecenekleri(k);formHata.classList.add('gizli');form.classList.remove('gizli');form.elements.personel.focus();return;}
-      if(action==='gyazo'&&!confirm((button.getAttribute('data-tekrar')?'Dönüşüm yeniden denenecek. ':'')+'Görsel Gyazo dış servisine gönderilecek; yerel görsel korunur. Dönüştürülsün mü?'))return;
+      if(action==='gyazo'&&!confirm((button.getAttribute('data-tekrar')?'Dönüşüm yeniden denenecek. Aynı görsel Gyazo\'da iki kez görünebilir. ':'')+'Görsel Gyazo dış servisine gönderilecek; yerel görsel korunur. Dönüştürülsün mü?'))return;  /* 2.6.0-Q: iki kez yükleme uyarısı */
       var data=action==='kt'?{deger:button.getAttribute('data-deger')}:{};
       if(action==='gyazo'&&button.getAttribute('data-tekrar'))data.tekrar='1';
       if(action==='sil'){var sebep=prompt('Kayıt silinenlere taşınacak. Silme nedeni (isteğe bağlı):','');if(sebep===null)return;data.sebep=sebep.trim();}
@@ -635,9 +631,20 @@ window.Panel = (function () {
       var url='/kayit/'+k.id+'/'+(action==='geri_al'?'geri-al':action);data.surum=k.surum;button.disabled=true;
       kayitPost(url,data).then(function(r){if(!r.ok)throw new Error(r.hata||'İşlem yapılamadı');toast(r.mesaj||(action==='kt'?(r.kt?'Onaylandı.':'Onay kaldırıldı.'):(action==='sil'?'Silinenlere taşındı.':action==='geri_al'?'Geri alındı.':'Kaydedildi.')),action==='gyazo'&&!r.pending&&!r.converted);if(action!=='gyazo'&&r.degisiklik!==false)kendiIslem(r);if(action==='gyazo'&&r.pending)watchGyazo(k.id);updateCard(k.id,action,r);openRecord(k.id,acan);}).catch(function(e){button.disabled=false;if(oturumKontrol(e))return;if(e.status===409){toast(e.message,true);openRecord(k.id,acan);}else toast(e.message,true);});
     }
-    function renderGyazo(gy,k){var box=document.getElementById('m-gyazo');if(!box)return;if(!gy||!gy.durum||(gy.converted&&k&&k.gorsel_kaynak!=='yerel')){box.innerHTML='';box.classList.add('gizli');return;}
+    /* 2.6.0-Q: Gyazo düğmeleri (metinler sabit): yükle / linki yenile / linki hatalı / yeniden dene / ekleyenden görsel iste. */
+    function gyazoDugmeleri(k,gy,gyPending){var b=[],ana=!!k.gyazo_hazir,t=ana?'':' disabled title="'+esc(k.gyazo_anahtar_yok_title||'')+'"',sg=!!k.gyazo_sunucu_gorsel,gl=k.link_kaynak==='gyazo'&&!!k.dis_link,d=k.gyazo_durum;
+      if(gyPending){b.push('<button class="btn" type="button" data-islem="gyazo" disabled>Gyazo işlemi sürüyor</button>');return b;}
+      if(gy&&gy.tekrar_olur&&sg)b.push('<button class="btn" type="button" data-islem="gyazo" data-tekrar="1"'+t+'>Yeniden dene</button>');
+      else if(!gl&&sg)b.push('<button class="btn" type="button" data-islem="gyazo"'+t+'>Gyazo\'ya yükle</button>');
+      else if(gl&&sg&&(d==='hatali'||d==='tamam'||!d))b.push('<button class="btn" type="button" data-islem="gyazo" data-tekrar="1"'+t+'>Gyazo linkini yenile</button>');
+      if(gl&&d!=='hatali')b.push('<button class="btn" type="button" data-islem="gyazo-hatali">Gyazo linki hatalı</button>');
+      if(!sg&&k.gyazo_tg_ekleyen&&(d==='hatali'||!gl))b.push('<button class="btn" type="button" data-islem="gyazo-gorsel-iste">Ekleyenden görsel iste (Telegram)</button>');
+      return b;}
+    function renderGyazo(gy,k){var box=document.getElementById('m-gyazo');if(!box)return;var rz=k&&k.gyazo_rozet;
+      var rozet=rz?'<div class="gyazo-rozet-satir"><span class="gyazo-rozet '+esc(rz.renk)+'" data-gyazo-rozet>'+esc(rz.metin)+'</span> <span class="gyazo-kopya" data-sunucu-kopyasi="'+(k.sunucu_kopyasi?1:0)+'">Sunucu kopyası: '+(k.sunucu_kopyasi?'Var':'Yok')+'</span>'+(k.gyazo_son_hata&&k.gyazo_durum!=='tamam'?'<div class="kucukyazi gyazo-hata">'+esc(k.gyazo_son_hata)+'</div>':'')+'</div>':'';
+      if(!gy||!gy.durum||(gy.converted&&k&&k.gorsel_kaynak!=='yerel')){box.innerHTML=rozet;box.className='gyazo-durum'+(rozet?'':' gizli');return;}
       var sinif=gy.pending?'suruyor':(gy.converted?'tamam':'hata');
-      var html='<b>Gyazo dönüşümü: '+esc(gy.durum_adi||gy.durum)+'</b>'+(gy.deneme?' <span class="kucukyazi">('+gy.deneme+' deneme)</span>':'')+'<div>'+esc(gy.mesaj||'')+'</div>';
+      var html=rozet+'<b>Gyazo dönüşümü: '+esc(gy.durum_adi||gy.durum)+'</b>'+(gy.deneme?' <span class="kucukyazi">('+gy.deneme+' deneme)</span>':'')+'<div>'+esc(gy.mesaj||'')+'</div>';
       if(gy.hata&&!gy.pending&&(gy.mesaj||'').indexOf(gy.hata)<0)html+='<div class="gyazo-hata">Hata: '+esc(gy.hata)+'</div>';
       if(gy.url)html+='<div><a href="'+esc(gy.url)+'" target="_blank" rel="noopener">'+esc(gy.url)+'</a></div>';
       if(gy.pending)html+='<div class="kucukyazi">Bu pencere açıkken durum her birkaç saniyede bir yenilenir.</div>';

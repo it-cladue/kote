@@ -272,3 +272,14 @@ def eski_wildcardlari_sabitle(conn, codes):
         db.denetim_yaz(conn, 'sunucu-gecis', 'yetki_kanonik', anahtar=user['kullanici_adi'], eski='*', yeni=explicit,
                        hedef_turu='hesap', hedef_id=user['kullanici_adi'])
     db.ayar_yaz(conn, 'rol_gecis_21', '1')
+
+
+# ---------------------------------------------------------------- 2.6.0-Q: Gyazo yönetimi
+def gorsel_yonetimi_mi(yk):
+    """2.6.0-Q: Gyazo eylemleri (yükle, yenile, "link hatalı", ekleyenden görsel iste) ve ayrıntılı Gyazo durumu yalnız
+    süperadmin ve sahipte (yk['admin']). Proje kullanıcısı (Görüntüleyici, Düzenleyici, Proje admini) yalnız görseli ve
+    bağlantıyı görür."""
+    try:
+        return bool(yk and yk.get('admin'))
+    except AttributeError:
+        return False

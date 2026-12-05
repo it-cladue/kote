@@ -34,6 +34,7 @@ class Ayar:
 
 
 GRUPLAR = ('Hatırlatmalar', 'Bildirimler', 'Görünürlük', 'API', 'Görseller', 'Güvenlik', 'Eski kayıt başına hatırlatma')
+GRUPLAR += ('Telegram ve Gyazo',)  # 2.6.0-Q
 _EVET = [('1', 'Açık'), ('0', 'Kapalı')]
 
 KAYIT = [
@@ -123,6 +124,33 @@ KAYIT = [
          'Süreyi kısaltırsanız önceden güvenilen cihazlar da yeni süreye uyar (oluşturma tarihinden sayılır). '
          '0 = özellik kapalı (her girişte kod istenir; mevcut güvenilen cihazlar da kullanılamaz).',
          'tam', '30', 0, 365, okuyan='Giriş (kod adımı)', sifir='0 = kapalı'),
+]
+# ---------------------------------------------------------------- 2.6.0-Q: Telegram ve Gyazo (Gyazo öncelikli kanıt)
+KAYIT += [
+    Ayar('TELEGRAM_KANIT_MODU', 'Telegram ve Gyazo', 'Telegram\'da kanıt nasıl başlasın',
+         '"Gyazo öncelikli": bot önce Gyazo bağlantısı ister; görsel gelirse de kabul eder ve sunucu onu Gyazo\'ya kendisi yükler. '
+         '"Yalnız Gyazo": görsel tek başına kanıt olarak alınmaz (açıklamasında Gyazo bağlantısı olan görsel ve panelden istenen '
+         'görsel hariç). "Serbest": 2.5.7 davranışı aynen (karşılama metinleri dahil).',
+         'secim', 'gyazo_once', secenekler=[('gyazo_once', 'Gyazo öncelikli (görsel de kabul)'), ('yalniz_gyazo', 'Yalnız Gyazo bağlantısı'),
+                                             ('serbest', 'Serbest (2.5.7 gibi)')], okuyan='Telegram botu (her mesaj)'),
+    Ayar('TELEGRAM_GYAZO_OTOMATIK', 'Telegram ve Gyazo', 'Telegram görselini Gyazo\'ya otomatik yükle',
+         'Açık: görselle gelen kanıt sunucuda saklanır ve arka planda Gyazo\'ya yüklenir. Kapalı: görsel yalnız sunucuda kalır.',
+         'evet', '1', secenekler=_EVET, okuyan='Telegram botu'),
+    Ayar('GYAZO_KOPYA_OTOMATIK', 'Telegram ve Gyazo', 'Gyazo bağlantılı kayıtların sunucu kopyası',
+         'Açık: Gyazo bağlantılı her kaydın görseli sunucuya da kalıcı olarak kopyalanır (bağlantı ölse de kanıt kalır).',
+         'evet', '1', secenekler=_EVET, okuyan='Web süreci (dakikalık tarama), Telegram botu'),
+    Ayar('GYAZO_YUKLEME_DAKIKA', 'Telegram ve Gyazo', 'Dakikada en çok Gyazo yüklemesi',
+         'Bekleyen görseller bu hızla Gyazo\'ya yüklenir (bütün süreçler için ortak sayılır).', 'tam', '20', 1, 60,
+         okuyan='Web süreci (dakikalık tarama)'),
+    Ayar('GYAZO_INDIRME_DAKIKA', 'Telegram ve Gyazo', 'Dakikada en çok sunucu kopyası indirme',
+         '10 dakikayı geçmiş, sunucu kopyası olmayan Gyazo kayıtları bu hızla kopyalanır.', 'tam', '60', 1, 300,
+         okuyan='Web süreci (dakikalık tarama)'),
+    Ayar('GYAZO_HATALI_ESIK', 'Telegram ve Gyazo', 'Kaç başarısız denemede "link açılmıyor" sayılsın',
+         '404 ve 410 tek denemede sayılır; öteki hatalar (503 dahil) bu kadar denemede.', 'tam', '3', 1, 20,
+         okuyan='Gece görsel işi, dakikalık tarama'),
+    Ayar('TELEGRAM_GYAZO_SONUC_BILDIR', 'Telegram ve Gyazo', 'Gyazo başarısını personele bildir',
+         'Kapalı (önerilen): yalnız başarısızlıkta kısa bir mesaj gider. Açık: başarıda da "bağlantı eklendi" mesajı gider.',
+         'evet', '0', secenekler=_EVET, okuyan='Telegram botu'),
 ]
 SOZLUK = {a.ad: a for a in KAYIT}
 _KULLANICI = re.compile(r'[a-z0-9_.]{1,40}')

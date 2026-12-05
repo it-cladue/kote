@@ -170,6 +170,15 @@ def main():
     va.add_argument('--tahmin',action='store_true',help='Paket oluşturma; yalnız kaç kayıt/görsel ve yaklaşık boyutu yaz')
     va.add_argument('--json',action='store_true',help='Sonucu JSON olarak yaz')
     va.add_argument('--kim',default='sunucu-cli',metavar='AD',help="İşlem Geçmişi'ne yazılacak ad (varsayılan sunucu-cli). Panel hesabı verilirse o hesap sahip olmalı")
+    # 2.6.0-Q: Gyazo öncelikli kanıt
+    gy=_alt(sub,'gyazo-yukle','Gyazo bekleyen kayıtlar için yükleme işi aç (2.6.0). Yüklemeyi web/bot işçisi yapar; dakika sınırına (GYAZO_YUKLEME_DAKIKA) uyar. Anahtar yoksa çıkış kodu 2. Çıktı: GYAZO_YUKLE_TAMAM | GYAZO_YUKLE_DEVAM: kalan N | GYAZO_YUKLE_YARIM: neden')
+    gy.add_argument('--bekleyenler',action='store_true',required=True,help='Gyazo bekleyen kayıtlar (zorunlu)')
+    gy.add_argument('--en-cok',dest='en_cok',type=int,default=0,metavar='N',help='Bu çalıştırmada en çok N kayıt')
+    gy.add_argument('--kayit',type=int,metavar='ID',help='Yalnız bu kayıt')
+    gy.add_argument('--tarih-den',dest='tarih_den',metavar='YYYY-AA-GG',help='Bu tarihten beri eklenmiş, yalnız sunucuda duran eski Telegram kayıtlarını da yükle (eskiler kendiliğinden yüklenmez)')
+    gy.add_argument('--kuru',action='store_true',help='Hiçbir şey yazma; yalnız kaç kayıt yükleneceğini yaz')
+    gd=_alt(sub,'gyazo-durum-doldur','Eski kayıtlarda yalnız boş (NULL) Gyazo durumunu doldur (2.6.0): Gyazo bağlantısı + sunucuda görsel → tamam; bağlantısız yerel görsel → yok')
+    gd.add_argument('--kuru',action='store_true',help='Hiçbir şey yazma; yalnız sayıları yaz')
     args=parser.parse_args()
     if args.command=='sifre-sifirla' and args.uret:
         _sifre_sifirla_uret(args);return
@@ -300,6 +309,7 @@ def main():
             print(hatirlatma.rapor_metni(rapor),file=sys.stderr)
         elif args.command=='kategori-temizle': _kategori_temizle(c,args)
         elif args.command=='ayar': _ayar(c,args)
+        elif args.command in ('gyazo-yukle','gyazo-durum-doldur'): _gyazo_q(c,args)  # 2.6.0-Q
         elif args.command=='veritabani-kur': print('Veritabanı hazır:',AYAR['DB'])
         elif args.command=='2fa-sifirla': _iki_adim_sifirla(c,args)
         elif args.command=='2fa-durum': _iki_adim_durum(c,args)
@@ -508,5 +518,28 @@ def _kategori_temizle(c,args):
         print('  %s → %s: %d kayıt %s (%d silinmiş)' % (k['gorunen'] or kt.BOS_AD,k['hedef_gorunen'],k['degisecek'],'değişecek' if args.onizle else 'değişti',k['degisecek_silinen']),file=sys.stderr)
     if args.onizle: print('ÖNİZLEME: toplam %d kayıt değişecek; hiçbir şey yazılmadı. Uygulamak için aynı komutu --onizle olmadan çalıştırın.' % sonuc['toplam_degisecek'],file=sys.stderr)
     else: print('UYGULANDI: %d kayıt güncellendi; İşlem Geçmişi\'ne %d satır yazıldı.' % (sonuc['uygulanan'],sum(1 for k in sonuc['kalemler'] if k['degisecek'])),file=sys.stderr)
+
+def _gyazo_q(c,args):
+    """2.6.0-Q: gyazo-yukle --bekleyenler ve gyazo-durum-doldur. Anahtar değeri hiçbir zaman yazılmaz."""
+    from . import gorsel,gyazo_oncelik as go
+    cozucu=gorsel.GorselCozucu(AYAR,AYAR['ONBELLEK'])
+    if args.command=='gyazo-durum-doldur':
+        s=go.durum_doldur(c,cozucu,kuru=args.kuru)
+        print(('ÖNİZLEME: ' if args.kuru else '')+'tamam %d · yok %d · boş kalan %d' % (s['tamam'],s['yok'],s['bos']))
+        return
+    if not go.anahtar_var():
+        print('Hata: GYAZO_TOKEN kurulu değil. Önce: cd /opt/kanit-paneli && sudo .venv/bin/python deploy/configure-gyazo.py',file=sys.stderr)
+        raise SystemExit(2)
+    if args.tarih_den:
+        try: datetime.strptime(args.tarih_den,'%Y-%m-%d')
+        except ValueError: raise SystemExit('Hata: --tarih-den YYYY-AA-GG biçiminde olmalı.')
+    try:
+        s=go.bekleyenleri_yukle(c,cozucu,en_cok=args.en_cok,kayit=args.kayit,tarih_den=args.tarih_den,kuru=args.kuru)
+    except Exception as hata:
+        print('GYAZO_YUKLE_YARIM: '+type(hata).__name__);raise SystemExit(1)
+    if args.kuru:
+        print('ÖNİZLEME: %d kayıt Gyazo\'ya yüklenecek; hiçbir şey yazılmadı.' % s['aday']);return
+    print('%d yükleme işi açıldı (dakikada en çok %d).' % (s['acilan'],go.ayar_tam('GYAZO_YUKLEME_DAKIKA',20,1,60,c)))
+    print('GYAZO_YUKLE_TAMAM' if not s['kalan'] else 'GYAZO_YUKLE_DEVAM: kalan %d (bir dakika sonra aynı komutu yeniden çalıştırın; web işçisi de dakikada bir kendiliğinden açar)' % s['kalan'])
 
 if __name__=='__main__':main()

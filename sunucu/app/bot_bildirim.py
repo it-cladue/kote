@@ -543,3 +543,66 @@ def panel_mukerrer(conn, proje: Any, kategori_code: Any, degerler: dict) -> Opti
     if not bulunan:
         return None
     return "⚠️ " + mukerrer_metni(bulunan) + " Yine de kaydetmek için yeniden gönderin."
+
+
+# ---- 2.6.0-Q: Telegram ve Gyazo -----------------------------------------------------------
+KANIT_MODLARI = ("gyazo_once", "yalniz_gyazo", "serbest")
+
+
+def kanit_modu() -> str:
+    """TELEGRAM_KANIT_MODU: gyazo_once (varsayılan) | yalniz_gyazo | serbest (2.5.7 davranışı aynen)."""
+    deger = _ayar("TELEGRAM_KANIT_MODU", "gyazo_once").strip().lower()
+    return deger if deger in KANIT_MODLARI else "gyazo_once"
+
+
+def gyazo_otomatik() -> bool:
+    """TELEGRAM_GYAZO_OTOMATIK=1: fotoğrafla gelen kanıt Gyazo'ya sunucu tarafından yüklenir (soru sorulmaz)."""
+    return acik("TELEGRAM_GYAZO_OTOMATIK", "1")
+
+
+def gyazo_sonuc_bildir() -> bool:
+    """TELEGRAM_GYAZO_SONUC_BILDIR=1: başarı mesajı da gider (varsayılan 0: yalnız başarısızlıkta kısa mesaj)."""
+    return acik("TELEGRAM_GYAZO_SONUC_BILDIR", "0")
+
+
+def kopya_otomatik() -> bool:
+    return acik("GYAZO_KOPYA_OTOMATIK", "1")
+
+
+def gorsel_iste_metni(kayit_id: int) -> str:
+    return (f"<b>Kayıt {int(kayit_id)}</b> için Gyazo bağlantısı açılmıyor.\n"
+            "Yeni Gyazo bağlantısını ya da görseli bu mesaja <b>yanıt olarak</b> gönderin.")
+
+
+def gorsel_iste_kuyruga(conn, record: Any) -> int:
+    """Panelin "Ekleyenden görsel iste (Telegram)" eylemi: ekleyene kalıcı kuyruktan (bot_giden; ağ yok) mesaj. Aynı anda çok
+    istek varsa her biri bir öncekinden 1 sn sonraya ertelenir (saniyede en çok 1 mesaj)."""
+    hedef = tg_hedef(record)
+    if not hedef:
+        raise ValueError("Bu kaydı Telegram botuyla ekleyen biri yok; görsel ancak panelden eklenebilir.")
+    ensure_schema(conn)
+    chat_id, bot_id = hedef
+    sira = conn.execute("SELECT COUNT(*) FROM bot_giden WHERE tur='gorsel_iste' AND durum='bekliyor'").fetchone()[0]
+    kid = int(_sozluk(record)["id"])
+    return kuyruga(conn, chat_id, gorsel_iste_metni(kid), "gorsel_iste", kid, bot_id=bot_id, gecikme=int(sira))
+
+
+def gorsel_iste_kapat(conn, kayit_id: Any) -> int:
+    """Kaydın gönderilmiş "görsel iste" istekleri ilk başarılı yanıtla kapanır (durum='yanitlandi'); aynı mesaja sonradan gelen
+    yanıtlar kaydı değiştirmez. Kapatılan satır sayısı."""
+    return int(conn.execute("UPDATE bot_giden SET durum='yanitlandi' WHERE tur='gorsel_iste' AND kayit_id=? AND durum='tamam'",
+                            (int(kayit_id),)).rowcount or 0)
+
+
+def gorsel_iste_bul(conn, chat_id: Any, message_id: Any):
+    """Telegram'da yanıtlanan (Reply) mesaj bir "görsel iste" mesajıysa bot_giden satırı (kapanmış olsa da; durum
+    'yanitlandi' ise çağıran yanıtı kabul etmez)."""
+    ensure_schema(conn)
+    try:
+        mid = int(message_id)
+    except (TypeError, ValueError):
+        return None
+    return conn.execute(
+        "SELECT * FROM bot_giden WHERE tur='gorsel_iste' AND chat_id=? AND message_id=? ORDER BY id DESC LIMIT 1",
+        (str(chat_id), mid),
+    ).fetchone()

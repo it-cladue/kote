@@ -491,3 +491,13 @@ def test_komutla_yanit_acik_adimdaki_eski_soruya_gider(web, env):
     assert [(r["yanit_id"], r["metin"]) for r in satir] == [(eski, "eskiye cevap")]
     # Yeni soru hâlâ açık: liste onu gösterir.
     assert [b["callback_data"] for b in liste_klavyesi(fake)] == [f"yanit:{yeni}"]
+
+
+import pytest  # noqa: E402  (2.6.0-Q)
+
+
+@pytest.fixture(autouse=True)
+def _v260_serbest_mod(monkeypatch):
+    """2.6.0-Q: bu dosya 2.5.7 Telegram akışını (karşılama metinleri, BOT_GYAZO_SOR saklama sorusu) sınar; o davranış
+    TELEGRAM_KANIT_MODU=serbest ile birebir korunur. Gyazo öncelikli mod tests/test_v260_q_gyazo_oncelik.py'de."""
+    monkeypatch.setenv("TELEGRAM_KANIT_MODU", "serbest")

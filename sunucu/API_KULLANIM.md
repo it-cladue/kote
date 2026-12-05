@@ -566,6 +566,16 @@ adlı tam eşleşen süzgeçlerle de sorgulanabilir (§3.2).
 | `surum` | — | 2.5.0: düzenleme sayacı; kayıt her değiştiğinde 1 artar (yorum artırmaz). |
 | `gorsel_url` | — | Yalnız görsel izinli anahtarda: `/api/v1/gorsel/<id>` (görsel yoksa null). Yerel dosya, Gyazo, Snappark ve Teamzone kayıtlarında doludur; dış sitedeki görsel ilk istekte sunucuya kopyalanır. |
 
+### 2.6.0-Q: Gyazo alanları (yalnız ekleme)
+
+| Alan (`/kayitlar`, `/kayit/<id>` JSON) | Anlamı |
+|---|---|
+| `gyazo_durum` | `tamam`, `bekliyor`, `yukleniyor`, `hatali` (bağlantı açılmıyor), `yok` ya da `null` (eski kayıt, bilinmiyor). |
+| `sunucu_kopyasi` | `true`: görselin kalıcı bir kopyası sunucuda var (yerel dosya ya da Gyazo sunucu kopyası). Kopyanın sunucudaki yolu verilmez. |
+
+Mevcut alanların anlamı değişmedi. Veri aktarımı paketinde (`kayitlar.csv` / `kayitlar.jsonl`) aynı iki sütun en sona eklendi;
+SQL dökümü değişmedi. `giris_tipi` artık `gyazo` da olabilir (Telegram'dan Gyazo bağlantısıyla gelen kanıt).
+
 ## 5. Hata kodları
 
 Tüm hatalar `{"ok": false, "hata": "<Türkçe açıklama>", "kod": <HTTP kodu>}` biçimindedir.

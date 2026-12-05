@@ -25,9 +25,21 @@ UPLOAD_URL = "https://upload.gyazo.com/api/upload"
 
 
 def _failure(message: str, *, status: int | None = None, retryable: bool = False,
-             ambiguous: bool = False) -> dict:
-    return {"ok": False, "url": None, "error": message, "http_status": status,
-            "retryable": bool(retryable), "ambiguous": bool(ambiguous)}
+             ambiguous: bool = False, retry_after: int | None = None) -> dict:
+    sonuc = {"ok": False, "url": None, "error": message, "http_status": status,
+             "retryable": bool(retryable), "ambiguous": bool(ambiguous)}
+    if retry_after:
+        sonuc["retry_after"] = int(retry_after)
+    return sonuc
+
+
+def _retry_after(response) -> int | None:
+    """2.6.0-Q: 429 yanıtındaki Retry-After (saniye) başlığı; en çok 1 saat. Tarih biçimi ya da geçersiz değer yok sayılır."""
+    try:
+        ham = str((getattr(response, "headers", None) or {}).get("Retry-After", "") or "").strip()
+        return max(1, min(3600, int(ham))) if ham.isdigit() else None
+    except (TypeError, ValueError, AttributeError):
+        return None
 
 
 def _message(status: int | None, *, verify: bool = False) -> str:
@@ -104,7 +116,8 @@ def upload(path: str | Path, token: str | None = None, *, http=None) -> dict:
             )
         status = int(getattr(response, "status_code", 0) or 0)
         if not 200 <= status < 300:
-            return _failure(_message(status), status=status, retryable=status == 429 or status >= 500)
+            return _failure(_message(status), status=status, retryable=status == 429 or status >= 500,
+                            retry_after=_retry_after(response) if status == 429 else None)
         try:
             result = response.json()
         except (ValueError, TypeError):
@@ -152,7 +165,8 @@ def verify(image_id: str | None, image_url: str | None, *, http=None) -> dict:
         if status == 200 and content_type.startswith("image/"):
             return {"ok": True, "url": "https://gyazo.com/" + gid.lower(), "error": None,
                     "http_status": status, "retryable": False, "ambiguous": False}
-        return _failure(_message(status, verify=True), status=status, retryable=status == 429 or status >= 500)
+        return _failure(_message(status, verify=True), status=status, retryable=status == 429 or status >= 500,
+                        retry_after=_retry_after(response) if status == 429 else None)  # 2.6.0-Q: doğrulamada da Retry-After
     except (requests.ConnectTimeout, requests.ConnectionError):
         return _failure("Gyazo görüntü bağlantısına ulaşılamadı.", retryable=True)
     except requests.Timeout:

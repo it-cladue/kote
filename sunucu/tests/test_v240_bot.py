@@ -549,3 +549,10 @@ def test_turkce_yazimli_komutlar(setup):
     assert "KISA REHBER" in fake.texts()[-1]
     feed(bot, message(6, 6, "/kayıtlarım"))
     assert "Henüz Telegram ile girdiğiniz kayıt yok" in fake.texts()[-1]
+
+
+@pytest.fixture(autouse=True)
+def _v260_serbest_mod(monkeypatch):
+    """2.6.0-Q: bu dosya 2.5.7 Telegram akışını (karşılama metinleri, BOT_GYAZO_SOR saklama sorusu) sınar; o davranış
+    TELEGRAM_KANIT_MODU=serbest ile birebir korunur. Gyazo öncelikli mod tests/test_v260_q_gyazo_oncelik.py'de."""
+    monkeypatch.setenv("TELEGRAM_KANIT_MODU", "serbest")

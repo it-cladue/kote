@@ -84,6 +84,41 @@ YARDIM_METNI = (
     "/iptal — işlemi iptal et\n"
     "/yardim — bu rehber"
 )
+# 2.6.0-Q: Gyazo öncelikli akış metinleri (TELEGRAM_KANIT_MODU=serbest iken hiçbiri kullanılmaz; 2.5.7 metinleri aynen).
+KARSILAMA_GYAZO_ONCE = ("<b>Gyazo bağlantısını gönderin</b> (https://gyazo.com/…). Bağlantınız yoksa görseli gönderin; "
+                        "biz Gyazo'ya yükleriz. Lead ID için yazmanız yeterli.")
+KARSILAMA_YALNIZ_GYAZO = "<b>Gyazo bağlantısını gönderin</b> (https://gyazo.com/…) veya Lead ID yazın."
+GYAZO_GECERSIZ = ("Bu Gyazo bağlantısı okunamadı. Bağlantıyı Gyazo'dan 'Bağlantıyı kopyala' ile alıp olduğu gibi gönderin "
+                  "(https://gyazo.com/ ve 32 karakter).")
+YALNIZ_GYAZO_RED = ("Görsel tek başına kanıt olarak alınmıyor. Lütfen <b>Gyazo bağlantısını</b> gönderin. "
+                    "(Görseli Gyazo'ya yükleyip bağlantıyı kopyalayın.)")
+GORSEL_ALINDI_GYAZO = ("<b>Görsel alındı.</b> Gyazo'ya biz yükleyeceğiz; bir dahaki sefere Gyazo bağlantısını göndermeniz "
+                       "daha hızlı olur.\n\n")
+GYAZO_HENUZ_EKLENEMEDI = ("Kayıt <code>{kid}</code>: Gyazo bağlantısı henüz eklenemedi; görseliniz sunucuda güvende. "
+                          "Sizin bir şey yapmanız gerekmez.")
+YARDIM_GYAZO_SATIRI = ("1) <b>Gyazo bağlantısını</b> gönderin; bağlantınız yoksa fotoğrafı gönderin (en iyi kalite için "
+                       "\"dosya olarak\" gönderin) ya da Lead ID yazın. Projeyi ve kategoriyi seçin, bilgileri yazıp <b>Onayla</b>'ya basın. "
+                       "Kayıt numaranız hemen gelir.\n")
+_GYAZO_METIN = re.compile(r"^\S*gyazo\.com\S*$", re.I)
+_URL_PARCA = re.compile(r"https?://\S+", re.I)
+
+
+def _metin_gyazo(text: Any) -> tuple:
+    """2.6.0-Q: (Gyazo metni mi, (normal_url, kimlik) | None). İçinde gyazo.com geçen metin Lead ID sayılmaz: tek parça ise
+    olduğu gibi doğrulanır; yanında sözcük varsa (ör. "kanıt https://gyazo.com/…") bağlantılar ayıklanır (görsel açıklamasıyla
+    aynı kural) ve tek bir geçerli Gyazo bağlantısı varsa o alınır. Geçerli bağlantı yoksa ya da birden çoksa sonuç None."""
+    metin = str(text or "").strip()
+    if not metin or "gyazo.com" not in metin.lower():
+        return False, None
+    from . import gorsel
+    if _GYAZO_METIN.fullmatch(metin):
+        return True, gorsel.gyazo_link_dogrula(metin)
+    bulunan = {}
+    for parca in _URL_PARCA.findall(metin):
+        sonuc = gorsel.gyazo_link_dogrula(parca.rstrip(".,;)>"))
+        if sonuc:
+            bulunan[sonuc[1]] = sonuc
+    return True, (next(iter(bulunan.values())) if len(bulunan) == 1 else None)
 # 2.5.3: /yanit listesinde en çok bu kadar açık soru gösterilir; düğmedeki soru özeti bu uzunlukta kesilir.
 _YANIT_LISTE_SINIRI = 10
 _YANIT_OZET_SINIRI = 28
@@ -1691,6 +1726,8 @@ class KanitBot:
                 lines.append(f"<b>Tür:</b> {_h(session.get('tip'))}")
         if session.get("source_type") == "yazili":
             lines.append(f"<b>Lead ID:</b> <code>{_h(session.get('lead_id'))}</code>")
+        elif session.get("source_type") == "gyazo":
+            lines.append("<b>Görsel:</b> Gyazo bağlantısı (sunucuya da kopyalanacak)")  # 2.6.0-Q
         else:
             count = "2 görsel" if session.get("pending2_path") else "Görsel"
             if session.get("save_mode") == "gyazo" and session.get("gyazo_url"):
@@ -1882,6 +1919,13 @@ class KanitBot:
             self._save_session(conn, uid, old_session)
             self._resume_ui(conn, uid, old_session, chat_id, "2. görsel de bu kanıta eklendi.")
             return
+        mod = bot_bildirim.kanit_modu()  # 2.6.0-Q
+        aciklama_linki = self._aciklama_gyazo(message) if mod != "serbest" else None
+        if mod == "yalniz_gyazo" and not aciklama_linki:
+            # Çıplak görsel yeni kanıt başlatmaz; yarım kalan akış bozulmaz, geçici kopya silinir.
+            self._remove_pending({"pending_path": pending})
+            self._say(chat_id, YALNIZ_GYAZO_RED)
+            return
         if self._akis_reddi(conn, uid, chat_id, group):
             # 2.5.0: askı / günlük sınır. Yarım kalan eski akış bozulmaz; bu görselin geçici kopyası silinir.
             self._remove_pending({"pending_path": pending})
@@ -1899,6 +1943,23 @@ class KanitBot:
         # Yönetici oturumu akış başlatınca sessizce düşmesin.
         if old_session and old_session.get("admin_until"):
             session["admin_until"] = old_session["admin_until"]
+        if mod != "serbest":
+            # 2.6.0-Q: Gyazo öncelikli akış. Saklama sorusu (BOT_GYAZO_SOR) yalnız serbest modda sorulur.
+            onek = "<b>Görsel alındı.</b>\n\n"
+            if aciklama_linki:
+                # Açıklamasında Gyazo bağlantısı olan görsel: bağlantı + yerel kopya; yükleme yapılmaz.
+                session.update({"save_mode": "gyazo", "gyazo_url": aciklama_linki[0], "giris_tipi": "gyazo"})
+                onek = "<b>Görsel ve Gyazo bağlantısı alındı.</b>\n\n"
+            elif bot_bildirim.gyazo_otomatik():
+                if os.environ.get("GYAZO_TOKEN", "").strip():
+                    self._gyazo_kuyruga(conn, uid, chat_id, session)
+                    onek = GORSEL_ALINDI_GYAZO
+                else:
+                    # Anahtar yok: iş açılmaz, kayıt "Gyazo bekliyor" olur; kişiye Gyazo'dan söz edilmez (2.5.7 ekranı).
+                    session["gyazo_anahtar_yok"] = 1
+            self._save_session(conn, uid, session)
+            self._proje_adimina_gec(conn, uid, session, chat_id, onek)
+            return
         if bot_bildirim.gyazo_sor():
             session["step"] = "storage"
             self._save_session(conn, uid, session)
@@ -1907,6 +1968,169 @@ class KanitBot:
         # 2.5.3: kişisel /gyazo tercihi artık uygulanmaz; görsel sunucuda saklanır (Gyazo yalnız BOT_GYAZO_SOR=1 ile sorulur).
         self._save_session(conn, uid, session)
         self._proje_adimina_gec(conn, uid, session, chat_id, "<b>Görsel alındı.</b>\n\n")
+
+    # ---- 2.6.0-Q: Gyazo öncelikli akış --------------------------------------------------
+    def _karsilama(self, eski: str, onek: str = "", sonek: str = "") -> str:
+        """Karşılama / yönlendirme metni. serbest modda 2.5.7 metni (``eski``) birebir döner."""
+        mod = bot_bildirim.kanit_modu()
+        if mod == "serbest":
+            return eski
+        return onek + (KARSILAMA_YALNIZ_GYAZO if mod == "yalniz_gyazo" else KARSILAMA_GYAZO_ONCE) + sonek
+
+    def _yardim_metni(self) -> str:
+        if bot_bildirim.kanit_modu() == "serbest":
+            return YARDIM_METNI
+        bas, _, kalan = YARDIM_METNI.partition("1) ")
+        return bas + YARDIM_GYAZO_SATIRI + kalan.split("\n", 1)[1]
+
+    @staticmethod
+    def _aciklama_gyazo(message: dict) -> Optional[tuple]:
+        """Görselin açıklamasındaki (caption) geçerli Gyazo bağlantısı: (normal_url, kimlik) ya da None."""
+        from . import gorsel
+        for parca in _URL_PARCA.findall(str(message.get("caption") or "")):
+            sonuc = gorsel.gyazo_link_dogrula(parca.rstrip(".,;)"))
+            if sonuc:
+                return sonuc
+        return None
+
+    def _start_gyazo_link(self, conn, chat_id: str, uid: str, sonuc: tuple, message_id: int, old_session: Optional[dict]) -> None:
+        """Gyazo bağlantısıyla yeni kanıt: proje → kategori → sorular → özet. Ağ çağrısı yok; kopya commit sonrası tetiklenir."""
+        if self._akis_reddi(conn, uid, chat_id):
+            return
+        self._cancel_conversion(conn, old_session)
+        self._remove_pending(old_session)
+        session = {"step": "project", "chat_id": str(chat_id), "source_type": "gyazo", "source_message_id": int(message_id),
+                   "gyazo_link": sonuc[0], "gyazo_kimlik": sonuc[1]}
+        if old_session and old_session.get("admin_until"):
+            session["admin_until"] = old_session["admin_until"]
+        self._save_session(conn, uid, session)
+        self._proje_adimina_gec(conn, uid, session, chat_id, "<b>Gyazo bağlantısı alındı.</b>\n\n")
+
+    def _gyazo_kayit_alanlari(self, session: dict, gorsel: Optional[str]) -> dict:
+        """Yeni Telegram kaydının ilk Gyazo durumu (INSERT ile birlikte yazılır)."""
+        kaynak = session.get("source_type")
+        if kaynak == "gyazo":
+            return {"gyazo_durum": "tamam"}  # bağlantı var, yüklenecek şey yok; sunucu kopyası 'kopyasiz' ile ayrı izlenir
+        if kaynak != "resim" or not gorsel:
+            return {}
+        if session.get("save_mode") == "gyazo" and session.get("gyazo_url"):
+            return {"gyazo_durum": "tamam"}
+        if session.get("conversion_job_key"):
+            return {"gyazo_durum": "bekliyor"}
+        if session.get("gyazo_anahtar_yok"):
+            from .gyazo_oncelik import ANAHTAR_YOK
+            return {"gyazo_durum": "bekliyor", "gyazo_son_hata": ANAHTAR_YOK}
+        return {"gyazo_durum": "yok"}
+
+    def _gyazo_kopya_tetikle(self, kayit_id: int) -> None:
+        """Commit sonrası, transaction dışında: Gyazo bağlantılı kaydın görselini ayrı iş parçacığında sunucuya alır. Kayıt
+        10 dakikadan yeniyse yalnız geçici görüntü üretilir; kalıcı kopyayı web sürecinin dakikalık taraması bağlar."""
+        if not bot_bildirim.kopya_otomatik():
+            return
+
+        def is_() -> None:
+            conn = None
+            try:
+                from . import gorsel
+                onbellek = self.ayar.get("ONBELLEK") or os.path.join(str(self.ayar.get("BOT_KLASOR") or "."), "tmp")
+                cozucu = gorsel.GorselCozucu(self.ayar, onbellek)
+                conn = self._conn()
+                cozucu.kalici_kopyala({"id": int(kayit_id)}, conn=conn)
+            except Exception as exc:  # arka plan işi akışı hiçbir zaman bozmaz
+                self._log(logging.WARNING, f"Gyazo sunucu kopyası başlatılamadı: {type(exc).__name__}")
+            finally:
+                if conn is not None:
+                    conn.close()
+        try:
+            threading.Thread(target=is_, name="kanit-bot-gyazo-kopya", daemon=True).start()
+        except Exception:
+            pass
+
+    def _gorsel_iste_yaniti(self, conn, chat_id: str, user: dict, row: dict, text: str, image: Optional[dict],
+                            message_id: int) -> None:
+        """Panelin "görsel iste" mesajına yanıt: Gyazo bağlantısı ya da görsel kaydı günceller (yeni kanıt başlatmaz).
+        İstek ilk başarılı yanıtta kapanır (bot_giden.durum='yanitlandi'); askıdaki kişinin yanıtı _akis_reddi ile reddedilir."""
+        from . import kayit_islem
+        from .gyazo_oncelik import ANAHTAR_YOK
+        uid = str(user["id"])
+        kid = int(row.get("kayit_id") or 0)
+        r = conn.execute("SELECT * FROM kayitlar WHERE id=?", (kid,)).fetchone()
+        pending = (image or {}).get("_pending_path")
+
+        def birak(metin: Optional[str]) -> None:
+            if pending:
+                self._remove_pending({"pending_path": pending})
+            if metin:
+                self._say(chat_id, metin)
+        if not r or str(r["ekleyen_id"] or "") != uid or r["silindi"]:
+            birak("Bu kayıt artık bu yolla güncellenemiyor.")
+            return
+        if row.get("durum") == "yanitlandi":
+            birak(f"Kayıt {kid} için istenen görsel daha önce alındı. Başka bir değişiklik gerekiyorsa yöneticinize yazın.")
+            return
+        if self._akis_reddi(conn, uid, chat_id):
+            birak(None)  # askı / sınır: neden _akis_reddi'nde yazıldı
+            return
+        kim = "Telegram: " + str(user.get("username") or user.get("first_name") or uid)[:60]
+        try:
+            if pending:
+                kaynak = (self.media_root / str(pending)).resolve()
+                if self.media_root not in kaynak.parents or not kaynak.is_file():
+                    raise TelegramHatasi("İndirilmiş görsel bulunamadı; lütfen görseli yeniden gönderin")
+                kayit_islem._kilit(conn, r, kim)
+                ozet = hashlib.sha256(f"{self.bot_id}:{chat_id}:{message_id}:{kid}".encode()).hexdigest()[:16]
+                ad = f"tg_gorsel_iste_{kid}_{ozet}.{_safe_piece(image.get('_extension') or 'jpg', 8).lower()}"
+                hedef = (self.media_root / ad).resolve()
+                if self.media_root not in hedef.parents:
+                    raise TelegramHatasi("Güvenli olmayan hedef medya yolu")
+                if not hedef.is_file():
+                    gecici = hedef.with_name(hedef.name + f".{uuid.uuid4().hex}.tmp")
+                    try:
+                        shutil.copyfile(kaynak, gecici)
+                        os.replace(gecici, hedef)
+                    finally:
+                        with contextlib.suppress(OSError):
+                            gecici.unlink(missing_ok=True)
+                now = _simdi()
+                conn.execute("UPDATE kayitlar SET gorsel_dosya=?,surum=COALESCE(surum,0)+1,guncelleme=? WHERE id=?", (ad, now, kid))
+                db.denetim_yaz(conn, kim, "duzenle", r["proje"], r["anahtar"], json.dumps({"gorsel_dosya": r["gorsel_dosya"]}),
+                               json.dumps({"gorsel_dosya": ad}), hedef_turu="kayit", hedef_id=kid,
+                               aciklama="Panelden istenen görsel Telegram'dan geldi.")
+                # Kayıttaki ölü Gyazo bağlantısı bu dosyadan yenilenecek: anahtar varsa iş hemen açılır; yoksa kayıt "bekliyor +
+                # anahtar kurulu değil" olur ve anahtar kurulunca dakikalık tarama alır (bağlantı türü gyazo olsa bile).
+                if os.environ.get("GYAZO_TOKEN", "").strip() and bot_bildirim.gyazo_otomatik():
+                    donusum_isleri.enqueue(conn, kid, uid, local_path=str(hedef), job_key=f"gyazo:{kid}:tg{int(message_id)}",
+                                           expected_gorsel=ad, tetikleyen="telegram")
+                    conn.execute("UPDATE kayitlar SET gyazo_durum='bekliyor',gyazo_deneme=0,gyazo_son_hata=NULL,gyazo_kontrol=? WHERE id=?",
+                                 (now, kid))
+                elif not os.environ.get("GYAZO_TOKEN", "").strip():
+                    conn.execute("UPDATE kayitlar SET gyazo_durum='bekliyor',gyazo_deneme=0,gyazo_son_hata=?,gyazo_kontrol=? WHERE id=?",
+                                 (ANAHTAR_YOK, now, kid))
+                else:  # TELEGRAM_GYAZO_OTOMATIK=0: otomatik yükleme istenmiyor; panelden "Gyazo'ya yükle" ile
+                    conn.execute("UPDATE kayitlar SET gyazo_durum='yok',gyazo_deneme=0,gyazo_son_hata=NULL WHERE id=?", (kid,))
+                if self._post_commit is not None:
+                    self._post_commit.append(("commit_media", str(pending)))
+            else:
+                _, sonuc = _metin_gyazo(text)
+                if not sonuc:
+                    self._say(chat_id, GYAZO_GECERSIZ)
+                    return
+                if r["link"] == sonuc[0] and r["link_turu"] == "gyazo" and not r["gorsel_dosya"]:
+                    # Aynı (açılmayan) bağlantı: kayıt değişmez, istek açık kalır.
+                    self._say(chat_id, f"Bu bağlantı kayıt <code>{kid}</code> içinde zaten var ve açılmıyor. Yeni bir Gyazo bağlantısını ya da "
+                                       "görseli bu mesaja <b>yanıt olarak</b> gönderin.")
+                    return
+                # gorsel_link_degistir Gyazo bağlantısında gyazo_durum='tamam' yazar, deneme ve eski hatayı sıfırlar.
+                kayit_islem.gorsel_link_degistir(conn, r, sonuc[0], "gyazo", "link", kim,
+                                                 aciklama="Panelden istenen Gyazo bağlantısı Telegram'dan geldi.")
+                if self._post_commit is not None:
+                    self._post_commit.append(("gyazo_kopya", str(kid)))
+        except kayit_islem.IslemHatasi:
+            birak("Kayıt şu an panelde inceleniyor; birkaç dakika sonra bu mesaja yeniden yanıt verin.")
+            return
+        bot_bildirim.gorsel_iste_kapat(conn, kid)
+        db.degisti(conn)
+        self._say(chat_id, f"Teşekkürler, kayıt {kid} güncellendi.")
 
     def _gyazo_kuyruga(self, conn, uid: str, chat_id: str, session: dict) -> None:
         """Gyazo dönüşümü için yalnız kalıcı iş satırı; yükleme bot döngüsünde, transaction dışında yapılır."""
@@ -2053,10 +2277,17 @@ class KanitBot:
                 uye_id=session.get("uye_id") or None, ana_uye_id=session.get("ana_uye_id") or None,
                 file_unique_id=(session.get("file_unique_id") or None) if session.get("source_type") == "resim" else None,
             )
+            if session.get("source_type") == "gyazo" and session.get("gyazo_kimlik"):
+                # 2.6.0-Q: aynı Gyazo bağlantısı son 30 günde başka kayıtta var mı (bütün projelerde).
+                bag = bot_bildirim.mukerrer_bul(conn, session.get("project"), link_kimlik=str(session["gyazo_kimlik"]))
+                if bag:
+                    found = dict(bag, _gyazo=1)
         except Exception as exc:
             self._log(logging.WARNING, f"Mükerrer denetimi yapılamadı: {exc}")
         if found and int(session.get("dup_ok") or 0) != int(found["id"]):
-            session.update({"step": "dup_warn", "dup_id": int(found["id"]), "dup_metin": bot_bildirim.mukerrer_metni(found)})
+            session.update({"step": "dup_warn", "dup_id": int(found["id"]),
+                            "dup_metin": (f"Bu Gyazo bağlantısı #{int(found['id'])} kaydında zaten var." if found.get("_gyazo")
+                                          else bot_bildirim.mukerrer_metni(found))})
             self._save_session(conn, uid, session)
             self._show(conn, uid, session, chat_id, self._screen(session), self._dup_keyboard())
             return
@@ -2080,7 +2311,8 @@ class KanitBot:
             "WHERE ekleyen_id=? AND anahtar LIKE 'tg:%' ORDER BY id DESC LIMIT 10", (str(uid),)
         ).fetchall()
         if not rows:
-            self._say(chat_id, "Henüz Telegram ile girdiğiniz kayıt yok. Başlamak için görsel gönderin veya Lead ID yazın.")
+            self._say(chat_id, self._karsilama("Henüz Telegram ile girdiğiniz kayıt yok. Başlamak için görsel gönderin veya Lead ID yazın.",
+                                               "Henüz Telegram ile girdiğiniz kayıt yok. "))
             return
         lines = ["<b>SON KAYITLARINIZ</b>"]
         buttons = []
@@ -2561,13 +2793,15 @@ class KanitBot:
         if gorsel and session.get("save_mode") == "gyazo":
             candidate = str(session.get("gyazo_url") or "")[:2000]
             link = candidate or None
+        if session.get("source_type") == "gyazo":
+            link = str(session.get("gyazo_link") or "")[:2000] or None  # 2.6.0-Q: yalnız bağlantı (görsel commit sonrası kopyalanır)
         link_turu = "gyazo" if link else ("yerel" if gorsel else None)
         now = _simdi()
         columns = ["anahtar", "proje", "kategori", "personel", "uye_id", "ana_uye_id", "tip", "link", "link_turu", "gorsel_dosya", "tarih", "tarih_ham",
                    "kt", "excel_durum", "ekleyen_id", "ekleyen_ad", "ekleyen_guven", "kaynak", "giris_tipi", "lead_id", "telegram_bot_id", "file_id", "file_unique_id", "message_id", "chat_id", "kategori_code", "kategori_mode", "guncelleme"]
         values = [key, project, session["category_label"], session.get("personel"), session.get("uye_id"), session.get("ana_uye_id"), session.get("tip"),
                   link, link_turu, gorsel, now, now, 0, "var", uid, str(user.get("username") or user.get("first_name") or uid)[:120], "telegram",
-                  "telegram", session["source_type"], session.get("lead_id"), self.bot_id, session.get("file_id"), session.get("file_unique_id"), int(session["source_message_id"]), chat_id,
+                  "telegram", session.get("giris_tipi") or session["source_type"], session.get("lead_id"), self.bot_id, session.get("file_id"), session.get("file_unique_id"), int(session["source_message_id"]), chat_id,
                   session["category_code"], session.get("category_mode"), now]  # 2.5.0 (E): guncelleme ilk kayıtta da dolu (artımlı aktarım)
         available = {row["name"] for row in conn.execute("PRAGMA table_info(kayitlar)")}
         snapshot = {"questions": questions, "category_code": session.get("category_code"), "project": project}
@@ -2578,6 +2812,7 @@ class KanitBot:
         }
         if gorsel2:
             extras["gorsel2_dosya"] = gorsel2
+        extras.update(self._gyazo_kayit_alanlari(session, gorsel))  # 2.6.0-Q
         for name, value in extras.items():
             if name in available:
                 columns.append(name); values.append(value)
@@ -2602,6 +2837,8 @@ class KanitBot:
             self._post_commit.append(("commit_media", str(session.get("pending_path") or "")))
         if gorsel2 and self._post_commit is not None:
             self._post_commit.append(("commit_media", str(session.get("pending2_path") or "")))
+        if session.get("source_type") == "gyazo" and self._post_commit is not None:
+            self._post_commit.append(("gyazo_kopya", str(kid)))  # 2.6.0-Q: transaction dışında
         return kid, True
 
     def _cleanup_committed_media(self, pending_path: str) -> None:
@@ -2876,6 +3113,11 @@ class KanitBot:
         if data == "yarim:yeni" and step == "yarim":
             text_waiting = str(session.get("bekleyen_metin") or "")
             message_waiting = int(session.get("bekleyen_mesaj_id") or message.get("message_id") or 0)
+            if bot_bildirim.kanit_modu() != "serbest":
+                _, sonuc = _metin_gyazo(text_waiting)
+                if sonuc:  # 2.6.0-Q: bekleyen metin Gyazo bağlantısıysa yeni Gyazo kanıtı başlar
+                    self._start_gyazo_link(conn, chat_id, uid, sonuc, message_waiting, session)
+                    return
             # _start_lead eski oturumun dönüşümünü iptal eder ve pending görsellerini siler.
             self._start_lead(conn, chat_id, uid, text_waiting, message_waiting, session)
             return
@@ -3028,6 +3270,11 @@ class KanitBot:
             if waiting_for_gyazo:
                 message_text = "<b>✅ Kanıtınız alındı, teşekkürler.</b>"
             note = "\nGyazo bağlantısı arka planda ekleniyor; sonucu ayrıca bildirilecek." if waiting_for_gyazo else ""
+            if waiting_for_gyazo and bot_bildirim.kanit_modu() != "serbest" and not bot_bildirim.gyazo_sonuc_bildir():
+                # 2.6.0-Q: başarı varsayılan olarak bildirilmez; kişiye tutulmayacak söz verilmez.
+                note = "\nGörseliniz sunucuda saklandı; Gyazo bağlantısı arka planda eklenecek."
+            if created and session.get("source_type") == "resim" and session.get("gyazo_anahtar_yok"):
+                note = "\nGörseliniz sunucuda saklandı."  # 2.6.0-Q: anahtar yokken kişiye Gyazo'dan söz edilmez
             self._terminal(conn, chat_id, int(message["message_id"]), message_text + f"\nKayıt: <code>{kid}</code>" + note)
         elif data == "cancel" and step == "summary":
             session["step"] = "cancel_menu"
@@ -3180,7 +3427,7 @@ class KanitBot:
                 if session and session.get("step") != "idle":
                     self._resume_ui(conn, uid, session, chat_id, "Giriş başarılı. Mevcut işleminiz korunuyor.", fresh=False)
                 else:
-                    self._say(chat_id, "<b>Hoş geldiniz.</b> Görsel gönderin veya Lead ID yazın.")
+                    self._say(chat_id, self._karsilama("<b>Hoş geldiniz.</b> Görsel gönderin veya Lead ID yazın.", "<b>Hoş geldiniz.</b> "))
                 return
             trial = int(profile.get("deneme") or 0) + 1
             limit = _max_deneme()
@@ -3209,7 +3456,8 @@ class KanitBot:
                 if session and session.get('step')!='idle':
                     self._resume_ui(conn,uid,session,chat_id,'Mevcut işleminiz korundu. Bu ekrandan devam edebilirsiniz.')
                 else:
-                    self._say(chat_id, "Başlamak için görsel gönderin veya Lead ID yazın. /iptal ile mevcut akışı iptal edebilirsiniz.")
+                    self._say(chat_id, self._karsilama("Başlamak için görsel gönderin veya Lead ID yazın. /iptal ile mevcut akışı iptal edebilirsiniz.",
+                                                       "", " /iptal ile mevcut akışı iptal edebilirsiniz."))
                 return
             if command == "/iptal" and session and session.get("step") in _YANIT_ADIMLARI:
                 # 2.5.3: yanıt adımı kapanır; yarım kalan kanıt akışı (varsa) kaldığı adımdan sürer.
@@ -3223,7 +3471,7 @@ class KanitBot:
                 return
             # 2.4.0 komutları: hiçbiri yarım kalan akışı bozmaz.
             if command in {"/yardim", "/help"}:
-                self._say(chat_id, YARDIM_METNI)
+                self._say(chat_id, self._yardim_metni())
                 return
             if command in {"/son", "/kayitlarim"}:
                 self._son_kayitlar(conn, chat_id, uid)
@@ -3250,6 +3498,13 @@ class KanitBot:
                     self._say(chat_id, f"#{int(match.group(1))} için size yöneltilmiş bir soru bulunamadı.")
                     return
                 self._uyumlu_yanit(conn, chat_id, user, session, row, match.group(2))
+                return
+        # 2.6.0-Q: panelin "görsel iste" mesajına yanıt (bağlantı ya da görsel) kaydı günceller; yeni kanıt başlatmaz.
+        gi_yanit = message.get("reply_to_message") if isinstance(message.get("reply_to_message"), dict) else None
+        if gi_yanit and gi_yanit.get("message_id") is not None and (image or (text and not text.startswith("/"))):
+            gi_satir = bot_bildirim.gorsel_iste_bul(conn, chat_id, gi_yanit.get("message_id"))
+            if gi_satir:
+                self._gorsel_iste_yaniti(conn, chat_id, user, dict(gi_satir), text, image, int(message.get("message_id") or 0))
                 return
         reply_to = message.get("reply_to_message") if isinstance(message.get("reply_to_message"), dict) else None
         if text and not text.startswith("/") and reply_to and reply_to.get("message_id") is not None:
@@ -3297,10 +3552,11 @@ class KanitBot:
             self._say(chat_id, "Yalnızca gerçek görsel türündeki fotoğraf veya belge kabul edilir.")
             return
         if not text:
-            self._say(chat_id, "Başlamak için görsel gönderin veya Lead ID yazın.")
+            self._say(chat_id, self._karsilama("Başlamak için görsel gönderin veya Lead ID yazın."))
             return
         if text.startswith("/"):
-            self._say(chat_id, "Başlamak için görsel gönderin veya Lead ID yazın. /iptal ile işlem iptal edilir.")
+            self._say(chat_id, self._karsilama("Başlamak için görsel gönderin veya Lead ID yazın. /iptal ile işlem iptal edilir.",
+                                               "", " /iptal ile işlem iptal edilir."))
             return
         self._serbest_metin(conn, chat_id, uid, session, text, int(message["message_id"]))
 
@@ -3312,6 +3568,22 @@ class KanitBot:
             self._panel_kategorisinden_don(conn, uid, session, chat_id)
             return
         if session and self._text_input(conn, chat_id, uid, session, text, message_id):
+            return
+        gyazo_metni, sonuc = _metin_gyazo(text) if bot_bildirim.kanit_modu() != "serbest" else (False, None)
+        if gyazo_metni:
+            # 2.6.0-Q: Gyazo bağlantısıyla kanıt başlar (ağ çağrısı yok; görsel commit sonrası sunucuya alınır). Yanında sözcük olan
+            # bağlantı da ayıklanır; içinde gyazo.com geçen metin hiçbir zaman Lead ID onayına düşmez.
+            if not sonuc:
+                self._say(chat_id, GYAZO_GECERSIZ)
+                return
+            if session and session.get("step") not in (None, "idle"):
+                if session.get("step") != "yarim":
+                    session["yarim_onceki"] = session.get("step")
+                session.update({"step": "yarim", "bekleyen_metin": text[:500], "bekleyen_mesaj_id": message_id})
+                self._save_session(conn, uid, session)
+                self._show(conn, uid, session, chat_id, self._screen(session), self._yarim_keyboard())
+                return
+            self._start_gyazo_link(conn, chat_id, uid, sonuc, message_id, session)
             return
         # URL'den görsel indirmeyiz: doğrulanmış Telegram dosyası olmadan Gyazo
         # bağlantısını Lead ID olarak kaydetmek güvenli değildir.
@@ -3426,6 +3698,8 @@ class KanitBot:
                 self._remove_pending_now(value)
             elif operation == "commit_media":
                 self._cleanup_committed_media(value)
+            elif operation == "gyazo_kopya":
+                self._gyazo_kopya_tetikle(int(value))  # 2.6.0-Q
 
     def process_conversion_jobs(self, limit: int = 4) -> int:
         """Run bounded Gyazo phases on this bot process, then enqueue one result/outbox."""
@@ -3453,8 +3727,16 @@ class KanitBot:
                         pass
             # ``claim_notices`` also returns prior queued reservations after a
             # crash. Unique action keys make this outbox handoff idempotent.
+            gyazo_once = bot_bildirim.kanit_modu() != "serbest"  # 2.6.0-Q
             for job in donusum_isleri.claim_notices(conn, limit=max(1, limit * 2), bot_id=self.bot_id):
-                if job.get("durum") == "tamam" and bool(job.get("record_applied")) and job.get("uygulama_durumu") == "uygulandi":
+                basari = job.get("durum") == "tamam" and bool(job.get("record_applied")) and job.get("uygulama_durumu") == "uygulandi"
+                if gyazo_once and ((basari and not bot_bildirim.gyazo_sonuc_bildir()) or (job.get("durum") == "tamam" and not basari)):
+                    # 2.6.0-Q: başarı (varsayılan) ve "görsel değişti" sonucu kişiye bildirilmez; görsel panelde.
+                    conn.execute("UPDATE donusum_isleri SET notice_durum='tamam',guncelleme=? WHERE id=?", (_simdi(), job["id"]))
+                    continue
+                if gyazo_once and job.get("durum") in ("hata", "belirsiz"):
+                    text = GYAZO_HENUZ_EKLENEMEDI.format(kid=int(job["record_id"]))
+                elif basari:
                     # Ekleyene bağlantı gönderilmez (kullanıcı kararı): görsel panelde görünür. Kayıt numarası onayda
                     # zaten gönderildi (2.4.0); burada yalnız Gyazo sonucunun kısa bilgisi kalır.
                     text = f"<b>Gyazo bağlantısı kayda eklendi.</b>\nKayıt: <code>{int(job['record_id'])}</code>"

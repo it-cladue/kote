@@ -40,6 +40,7 @@
       <div class="hizli-donem" role="group" aria-label="Hızlı tarih aralığı" data-hizli-donem data-hedef1="filtre-tarih1" data-hedef2="filtre-tarih2" data-gonder="1" data-donem-alani="filtre-donem" data-aktif="{{ f.donem.kod }}"><span class="filtre-etiket">Hızlı</span>{% for kod, ad in hizli_donemler|list + [('hepsi', 'Tüm tarihler')] %}<button type="button" class="btn kucuk{{ ' secili' if f.donem.kod == kod }}" aria-pressed="{{ 'true' if f.donem.kod == kod else 'false' }}"{% if kod == 'bu_ay' %} title="Varsayılan dönem"{% endif %} data-donem="{{ kod }}">{{ ad }}</button>{% endfor %}</div>
       <label class="filtre-onay"><input type="checkbox" name="tarihsiz" value="1" {{ 'checked' if f.tarihsiz }}> Yalnız tarihsiz kayıtlar</label>
       <p id="filtre-tarih-uyari" class="filtre-uyari {{ '' if uyari else 'gizli' }}" role="alert">{{ uyari or '' }}</p>
+      {% if gyazo_suzgec_olur is defined and gyazo_suzgec_olur() %}<label class="filtre-alan gyazo-suzgec"><span>Gyazo</span><select id="filtre-gyazo" name="gyazo" title="Yalnız süperadmin ve sahip: Gyazo bekleyen, bağlantısı açılmayan ya da sunucu kopyası olmayan kayıtlar"><option value="">Hepsi</option>{% for kod, ad in gyazo_suzgecleri() %}<option value="{{ kod }}"{% if request.args.get('gyazo') == kod %} selected{% endif %}>{{ ad }}</option>{% endfor %}</select></label>{% endif %}{# 2.6.0-Q #}
     </div></details>
   </div>
 </form>

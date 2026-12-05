@@ -90,6 +90,25 @@ Proje adminlerinin her şeyine ek olarak:
   içinde gelmeyen kutunun altında **"Sayfayı yenileyin"** yazar.
 - Rapordan gelen "(boş)" personel süzgeci açıkken Personel kodu (tam) alanına bir kod yazarsanız süzgeç o koda geçer.
 
+### 2.6.0-Q: Gyazo (proje admini)
+
+Gyazo eylemleri ve Gyazo durumu sizde görünmez. Kayıtta görseli ve bağlantıyı eskisi gibi görürsünüz; bağlantı açılmıyorsa
+firma yöneticinize (süperadmin) bildirin. Telegram'daki personel için kural: **önce Gyazo bağlantısı** gönderilir; bağlantı
+yoksa görsel gönderilir, sistem onu Gyazo'ya kendisi yükler.
+
+### 2.6.0-Q: Gyazo rozetleri ve eylemleri (süperadmin)
+
+- Kayıt penceresinde **Gyazo rozeti**: "Gyazo: Tamam" (yeşil), "Gyazo: Bekliyor" ya da "Bekliyor (anahtar kurulu değil)" /
+  "Bekliyor (2. deneme)" (sarı), "Gyazo: Link açılmıyor" (kırmızı), "Gyazo: Yok" (gri). Yanında "Sunucu kopyası: Var/Yok".
+- Düğmeler: **Gyazo'ya yükle** (bağlantısı olmayan, sunucuda görseli olan kayıt), **Gyazo linkini yenile**, **Gyazo linki
+  hatalı** (sunucuda görsel varsa yeni bağlantı kendiliğinden oluşturulur; yoksa **Ekleyenden görsel iste (Telegram)**
+  çıkar: ekleyene "Kayıt N için Gyazo bağlantısı açılmıyor" mesajı gider, yanıtı kaydı kendiliğinden günceller),
+  **Yeniden dene** (aynı görsel Gyazo'da iki kez görünebilir; onay ister). Sunucuda Gyazo anahtarı yoksa yükleme düğmeleri
+  soluk görünür; sistem sahibi anahtarı kurup servisleri yeniden başlatınca bekleyenler (ve anahtarsızken "Gyazo linki
+  hatalı" denen kayıtlar) kendiliğinden yüklenir. Görsel isteği ilk yanıtla kapanır.
+- Ana sayfada "Gyazo: N kayıt bekliyor, M kayıtta link açılmıyor" satırı ve Kayıtlar → Gelişmiş filtreler → **Gyazo**
+  süzgeci yalnız sizde (ve sahipte) görünür.
+
 ## Neyi görmezsiniz ve neden
 
 Aşağıdakiler **teknik** bölümlerdir ve yalnız sistem sahibine açıktır. Yanlış bir tıklamanın sistemi durdurmasını önler

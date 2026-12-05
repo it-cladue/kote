@@ -18,6 +18,8 @@ edilmez.
 """
 from __future__ import annotations
 
+import os
+import sqlite3
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
@@ -94,6 +96,9 @@ def ensure_schema(conn) -> None:
         "notice_replace_message_id": "INTEGER", "record_applied": "INTEGER NOT NULL DEFAULT 0",
         "uygulama_durumu": "TEXT NOT NULL DEFAULT 'bekliyor'",
         "olusturma": "TEXT", "guncelleme": "TEXT",
+        # 2.6.0-Q: yerel dosyası olmayan (kalıcı kopyadan / önbellekten yüklenen) kaydın bağlantı anlık görüntüsü ve
+        # işi kimin başlattığı ('telegram' | 'panel' | 'cli' | 'otomatik').
+        "expected_link": "TEXT", "tetikleyen": "TEXT",
     }
     columns = {r["name"] for r in conn.execute("PRAGMA table_info(donusum_isleri)")}
     for name, kind in required.items():
@@ -130,6 +135,56 @@ def _record_image(conn, record_id: Optional[int]) -> Optional[str]:
     return image or None
 
 
+def _record_link(conn, record_id: Optional[int]) -> Optional[str]:
+    """2.6.0-Q: kaydın o anki ana bağlantısı (yerel dosyası olmayan kayıtta karşılaştırma anlık görüntüsü)."""
+    if record_id is None:
+        return None
+    row = conn.execute("SELECT link FROM kayitlar WHERE id=?", (int(record_id),)).fetchone()
+    return None if not row or row["link"] is None else str(row["link"])
+
+
+def _gyazo_esik(conn) -> int:
+    try:
+        from . import ayarlar
+        return max(1, min(20, int(str(ayarlar.deger("GYAZO_HATALI_ESIK", "3", conn=conn)).strip())))
+    except Exception:
+        return 3
+
+
+def kayit_gyazo_basarili(conn, record_id: Optional[int]) -> None:
+    """2.6.0-Q: Gyazo bağlantısı kayda uygulandı: gyazo_durum='tamam', deneme sıfır. surum/guncelleme değişmez."""
+    if record_id is None:
+        return
+    try:
+        conn.execute("UPDATE kayitlar SET gyazo_durum='tamam',gyazo_deneme=0,gyazo_son_hata=NULL,gyazo_kontrol=? WHERE id=?",
+                     (_now(), int(record_id)))
+    except sqlite3.OperationalError:
+        pass  # sütunlar henüz yok (çok eski şema); kuyruk yine çalışır
+
+
+def kayit_gyazo_basarisiz(conn, record_id: Optional[int], hata: Any) -> None:
+    """2.6.0-Q: terminal hata ya da belirsiz sonuç: deneme +1, son hata (süzülmüş, en çok 300 karakter). GYAZO_HATALI_ESIK
+    (varsayılan 3) denemede 'hatali' olur ve otomatik yeniden deneme durur; daha önce 'bekliyor' kalır.
+    surum/guncelleme değişmez."""
+    if record_id is None:
+        return
+    from .guvenli_log import text
+    metin = text(str(hata or "Gyazo yüklemesi tamamlanamadı."))[:300]
+    # Bağlantısı olan ve yenilenmesi beklenmeyen kayıtta ("Gyazo linkini yenile" ya da "linki hatalı" sonrası yükleme) eski
+    # bağlantı yerinde kalır: yalnız son hata yazılır; durum ve deneme sayacı değişmez (sağlam bağlantı "açılmıyor" olmaz).
+    sabit = "(link_turu='gyazo' AND COALESCE(link,'')!='' AND COALESCE(gyazo_durum,'')!='bekliyor')"
+    try:
+        conn.execute(
+            "UPDATE kayitlar SET gyazo_son_hata=?,gyazo_kontrol=?,"
+            "gyazo_deneme=CASE WHEN " + sabit + " THEN gyazo_deneme ELSE COALESCE(gyazo_deneme,0)+1 END,"
+            "gyazo_durum=CASE WHEN " + sabit + " THEN gyazo_durum WHEN COALESCE(gyazo_deneme,0)+1>=? THEN 'hatali' "
+            "ELSE 'bekliyor' END WHERE id=?",
+            (metin, _now(), _gyazo_esik(conn), int(record_id)),
+        )
+    except sqlite3.OperationalError:
+        pass
+
+
 def source_key(*, bot_id: Optional[str] = None, chat_id: Optional[str] = None,
                source_message_id: Optional[int] = None, record_id: Optional[int] = None,
                job_key: Optional[str] = None) -> str:
@@ -147,7 +202,8 @@ def enqueue(conn, record_id: Optional[int], actor: Any, *, local_path: str,
             bot_id: Optional[str] = None, chat_id: Optional[str] = None,
             source_message_id: Optional[int] = None, user_id: Optional[str] = None,
             job_key: Optional[str] = None, provider: str = "gyazo",
-            expected_gorsel: Optional[str] = None) -> dict:
+            expected_gorsel: Optional[str] = None, expected_link: Optional[str] = None,
+            tetikleyen: Optional[str] = None) -> dict:
     """Insert-or-return one durable job without doing I/O.
 
     The key is ``(bot_id, chat_id, source_message_id)`` for Telegram.  Site code
@@ -165,12 +221,17 @@ def enqueue(conn, record_id: Optional[int], actor: Any, *, local_path: str,
     # later compare-and-update means a newer evidence image can never receive an
     # old upload's URL.
     expected = expected_gorsel if expected_gorsel is not None else _record_image(conn, record_id)
+    # 2.6.0-Q: yerel dosyası olmayan kayıt (kalıcı kopya ya da önbellekten yükleme) için bağlantının anlık görüntüsü.
+    if expected is None and expected_link is None and record_id is not None and tetikleyen:
+        expected_link = _record_link(conn, record_id)
     conn.execute(
-        "INSERT OR IGNORE INTO donusum_isleri(job_key,record_id,actor,provider,bot_id,chat_id,source_message_id,user_id,local_path,source_path,expected_gorsel,durum,phase,next_try,olusturma,guncelleme) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,'bekliyor','upload',?,?,?)",
+        "INSERT OR IGNORE INTO donusum_isleri(job_key,record_id,actor,provider,bot_id,chat_id,source_message_id,user_id,local_path,source_path,expected_gorsel,expected_link,tetikleyen,durum,phase,next_try,olusturma,guncelleme) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'bekliyor','upload',?,?,?)",
         (key, record_id, str(actor or "")[:120], str(provider or "gyazo")[:32],
          None if bot_id is None else str(bot_id)[:64], None if chat_id is None else str(chat_id)[:96],
-         source_message_id, None if user_id is None else str(user_id)[:96], path, path, expected, now, now, now),
+         source_message_id, None if user_id is None else str(user_id)[:96], path, path, expected,
+         None if expected_link is None else str(expected_link)[:2000], None if tetikleyen is None else str(tetikleyen)[:20],
+         now, now, now),
     )
     # A record may become available after an earlier Telegram enqueue.  Never
     # revive cancelled work and never replace a known local source with empty data.
@@ -214,6 +275,9 @@ def bind_record(conn, job_key: str, record_id: int, local_path: str,
         # Completion may predate confirmation. Apply the exact same snapshot
         # check as the worker's normal terminal path.
         _apply_remote_link(conn, dict(row))
+    elif row and row["durum"] in ("hata", "belirsiz") and int(row["record_id"] or 0) == int(record_id):
+        # 2.6.0-Q: onaydan önce biten başarısız iş kayda bir deneme olarak yazılır.
+        kayit_gyazo_basarisiz(conn, int(record_id), row["hata"])
     row = conn.execute("SELECT * FROM donusum_isleri WHERE job_key=?", (str(job_key),)).fetchone()
     return dict(row) if row else None
 
@@ -289,6 +353,9 @@ def _apply_remote_link(conn, job: dict) -> bool:
     # notice until ``bind_record`` supplies the confirmed local record.
     if record_id is None:
         return False
+    if not expected and url and job.get("tetikleyen"):
+        # 2.6.0-Q: kalıcı kopyadan / önbellekten açılan iş bağlantı anlık görüntüsüyle uygulanır.
+        return _apply_by_link(conn, job, url)
     if not expected or not url:
         _set_application_status(conn, job, False, reason="eksik_donusum_verisi")
         return False
@@ -306,6 +373,7 @@ def _apply_remote_link(conn, job: dict) -> bool:
     # URL was applied to the original image, even though no UPDATE is needed.
     if record["link"] == url and record["link_turu"] == "gyazo":
         _set_application_status(conn, job, True, reason="zaten_uygulandi", record=record)
+        kayit_gyazo_basarili(conn, int(record_id))
         return True
     now = _now()
     updated = conn.execute(
@@ -320,6 +388,7 @@ def _apply_remote_link(conn, job: dict) -> bool:
         ).fetchone()
         if latest and latest["gorsel_dosya"] == expected and latest["link"] == url and latest["link_turu"] == "gyazo":
             _set_application_status(conn, job, True, reason="zaten_uygulandi", record=latest)
+            kayit_gyazo_basarili(conn, int(record_id))
             return True
         _set_application_status(conn, job, False, reason="baglanti_guncellenemedi", record=latest)
         return False
@@ -331,6 +400,39 @@ def _apply_remote_link(conn, job: dict) -> bool:
         hedef_id=int(record_id), aciklama="Dönüşüm sonucu doğrulanmış görsel sürümüne bağlandı.",
     )
     _set_application_status(conn, job, True, reason="uygulandi", record=record)
+    kayit_gyazo_basarili(conn, int(record_id))
+    db.degisti(conn)
+    return True
+
+
+def _apply_by_link(conn, job: dict, url: str) -> bool:
+    """2.6.0-Q: yerel dosyası olmayan kayıt (kalıcı kopyadan / önbellekten yükleme). Bağlantı yalnız iş açıldığındaki
+    bağlantı hâlâ aynıysa yazılır: UPDATE … WHERE id=? AND COALESCE(link,'')=COALESCE(expected_link,'')."""
+    record_id = int(job["record_id"])
+    expected_link = job.get("expected_link")
+    record = conn.execute("SELECT id,proje,anahtar,link,link_turu,gorsel_dosya FROM kayitlar WHERE id=?", (record_id,)).fetchone()
+    if not record:
+        _set_application_status(conn, job, False, reason="kayit_bulunamadi")
+        return False
+    if record["link"] == url and record["link_turu"] == "gyazo":
+        _set_application_status(conn, job, True, reason="zaten_uygulandi", record=record)
+        kayit_gyazo_basarili(conn, record_id)
+        return True
+    updated = conn.execute(
+        "UPDATE kayitlar SET link=?,link_turu='gyazo',surum=COALESCE(surum,0)+1,guncelleme=? "
+        "WHERE id=? AND gorsel_dosya IS NULL AND COALESCE(link,'')=COALESCE(?,'')",
+        (url, _now(), record_id, expected_link),
+    )
+    if not updated.rowcount:
+        _set_application_status(conn, job, False, reason="gorsel_degisti", record=record)
+        return False
+    db.denetim_yaz(
+        conn, str(job.get("actor") or "sistem"), "gyazo_link_guncelle", record["proje"], record["anahtar"],
+        eski={"link": record["link"], "link_turu": record["link_turu"]}, yeni={"link": url, "link_turu": "gyazo"},
+        hedef_turu="kayit", hedef_id=record_id, aciklama="Sunucu kopyasından yüklenen görselin Gyazo bağlantısı kayda yazıldı.",
+    )
+    _set_application_status(conn, job, True, reason="uygulandi", record=record)
+    kayit_gyazo_basarili(conn, record_id)
     db.degisti(conn)
     return True
 
@@ -345,16 +447,28 @@ def _expired_uploads(conn, now: str) -> int:
     return int(result.rowcount or 0)
 
 
-def claim(conn, worker_id: str, *, lease_seconds: int = LEASE_SECONDS) -> Optional[dict]:
-    """Claim one job atomically. The returned lease is owned by ``worker_id``."""
+def _serbest_mod(conn=None) -> bool:
+    try:
+        from .gyazo_oncelik import kanit_modu
+        return kanit_modu(conn) == "serbest"
+    except Exception:
+        return False
+
+
+def claim(conn, worker_id: str, *, lease_seconds: int = LEASE_SECONDS, upload_izinli: bool = True) -> Optional[dict]:
+    """Claim one job atomically. The returned lease is owned by ``worker_id``.
+
+    2.6.0-Q: ``upload_izinli=False`` (sunucuda GYAZO_TOKEN yok) iken yükleme fazındaki iş ALINMAZ: iş 'bekliyor' kalır,
+    'hata'ya düşmez; anahtar kurulunca kendiliğinden işlenir. Doğrulama (verify) fazı anahtar istemez, alınır."""
     ensure_schema(conn)
     now = _now()
+    faz = "" if upload_izinli else " AND phase='verify'"
     with db.transaction(conn):
         _expired_uploads(conn, now)
         row = conn.execute(
             "SELECT * FROM donusum_isleri WHERE "
-            "(durum IN ('bekliyor','tekrar','verify') AND next_try<=?) OR "
-            "(durum='calisiyor' AND phase='verify' AND lease_until<?) "
+            "((durum IN ('bekliyor','tekrar','verify') AND next_try<=?) OR "
+            "(durum='calisiyor' AND phase='verify' AND lease_until<?))" + faz + " "
             "ORDER BY id LIMIT 1", (now, now),
         ).fetchone()
         if not row:
@@ -373,6 +487,11 @@ def _retry_or_terminal(conn, job: dict, result: dict, *, verify: bool) -> dict:
     error = str(result.get("error") or "Gyazo dönüşümü tamamlanamadı.")[:500]
     if retryable and attempts < MAX_ATTEMPTS:
         delay = BACKOFF_SECONDS[min(attempts - 1, len(BACKOFF_SECONDS) - 1)]
+        # 2.6.0-Q: 429'da Gyazo'nun Retry-After başlığına uyulur (en çok 1 saat).
+        try:
+            delay = max(delay, min(3600, int(result.get("retry_after") or 0)))
+        except (TypeError, ValueError):
+            pass
         # Successful upload enters the verify state.  A failed upload instead
         # remains in the upload phase and must be represented as ``tekrar``;
         # otherwise dashboards/tests can mistake an unsubmitted POST retry for
@@ -388,6 +507,9 @@ def _retry_or_terminal(conn, job: dict, result: dict, *, verify: bool) -> dict:
             f"UPDATE donusum_isleri SET durum=?,{attempts_key}=?,ambiguous=?,lease_owner=NULL,lease_until=NULL,http_status=?,hata=?,guncelleme=? WHERE id=?",
             (final, attempts, 1 if result.get("ambiguous") else 0, status, error, _now(), job["id"]),
         )
+        fresh = _row_dict(conn, int(job["id"]))
+        if fresh.get("record_id") is not None:
+            kayit_gyazo_basarisiz(conn, int(fresh["record_id"]), error)
     return _row_dict(conn, int(job["id"]))
 
 
@@ -414,7 +536,11 @@ def worker_step(conn, worker_id: str, *, upload: Optional[Callable[..., dict]] =
     ``app.gyazo.upload`` and ``app.gyazo.verify``.  The returned row is the
     resulting durable state, or ``None`` when no work is ready.
     """
-    job = claim(conn, worker_id)
+    # 2.6.0-Q: varsayılan yükleyiciyle çalışırken sunucuda anahtar yoksa yükleme işi alınmaz (iş 'bekliyor' kalır; anahtar
+    # kurulunca işlenir). TELEGRAM_KANIT_MODU=serbest bunun dışındadır: 2.5.7 gibi iş alınır, anahtarsız yükleme hemen 'hata'
+    # ile kapanır ve kişiye "Gyazo bağlantısı eklenemedi. Yerel görsel korunuyor." gider.
+    upload_izinli = upload is not None or bool(os.environ.get("GYAZO_TOKEN", "").strip()) or _serbest_mod(conn)
+    job = claim(conn, worker_id, upload_izinli=upload_izinli)
     if not job:
         return None
     if upload is None or verify is None:

@@ -427,6 +427,11 @@ def _kayit_json(row):
     d['kategori_basligi'] = None if b == kb.BOS else b
     if g.api_anahtar['gorsel_izni']:
         d['gorsel_url'] = '/api/v1/gorsel/%d' % row['id'] if _gorsel_var(row) else None
+    # 2.6.0-Q (yalnız ekleme): Gyazo durumu ve kalıcı sunucu kopyası var mı. Kopyanın sunucudaki yolu verilmez.
+    anahtarlar = row.keys()
+    d['gyazo_durum'] = row['gyazo_durum'] if 'gyazo_durum' in anahtarlar else None
+    from .gyazo_oncelik import sunucu_kopyasi_var  # panel ve veri aktarımıyla tek tanım
+    d['sunucu_kopyasi'] = sunucu_kopyasi_var(row)
     return d
 
 

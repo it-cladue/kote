@@ -41,7 +41,7 @@ async function yatayTasma(page) {
     await kart.waitFor();
     dogrula(await kart.isVisible(), 'kart görünmeli');
     const satirlar = await page.locator('#sistem-durumu .sd-satir').count();
-    dogrula(satirlar === 8, '8 satır beklenirdi: ' + satirlar);
+    dogrula(satirlar === 9, '9 satır beklenirdi (2.6.0-Q: Gyazo satırı eklendi): ' + satirlar);
     const yedekRenk = await page.locator('[data-sd-kod="yedek"]').getAttribute('data-sd-renk');
     dogrula(yedekRenk === 'kirmizi', 'yalnız panel yedeği var, gece yedeği yok: son yedek kırmızı kalmalı: ' + yedekRenk);
     const yedekMetin = await page.locator('[data-sd-kod="yedek"]').innerText();

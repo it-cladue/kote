@@ -18,6 +18,8 @@
     <button class="btn birincil" type="submit">Ara</button>
   </form>
   <p class="kucukyazi arama-ipucu" id="ana-arama-ipucu">Yalnız personel kodu yazarsanız o personelin kayıtları gelir; diğer aramalar personel, üye ID, ana üye ID, lead, bağlantı, açıklama, ekleyen ve kategori içinde yapılır. Sonuçlar bekleyen, onaylı ve silinen tüm kayıtları kapsar.</p>
+  {# 2.6.0-Q: Gyazo uyarısı (yalnız süperadmin ve sahip; bekleyen ya da açılmayan yoksa görünmez) #}
+  {% set gyazo_uyari = gyazo_ana_uyari() if gyazo_ana_uyari is defined else None %}{% if gyazo_uyari %}<p class="gyazo-ana-uyari" id="ana-gyazo-uyari" role="status"><a href="{{ gyazo_uyari.url }}">{{ gyazo_uyari.metin }}</a></p>{% endif %}
   </div>
 </section>
 

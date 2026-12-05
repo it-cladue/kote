@@ -196,7 +196,8 @@ def _ready(conn):
                 and ayar_al(conn, 'core_schema_251_kilit') == '1'  # 2.5.1 (G): kayit_kilitleri (inceleme kilidi; app/kilit.py)
                 and ayar_al(conn, 'core_schema_251_iki_adim_herkes') == '1'  # 2.5.1 (I): mevcut hesaplar 2FA zorunlu
                 and ayar_al(conn, 'core_schema_256_kategori') == '1'  # 2.5.6 (M): panel_kullanici_kategori (kategori kapsamı)
-                and ayar_al(conn, 'core_schema_260_sifre') == '1')  # 2.6.0 (R): belirlenen şifrenin şifreli kopyası
+                and ayar_al(conn, 'core_schema_260_sifre') == '1'  # 2.6.0 (R): belirlenen şifrenin şifreli kopyası
+                and ayar_al(conn, 'core_schema_260_gyazo') == '1')  # 2.6.0-Q: kayitlar/donusum_isleri Gyazo sütunları
     except sqlite3.OperationalError:
         return False
 
@@ -278,6 +279,9 @@ def baglan(yol):
             if ayar_al(conn, 'core_schema_251_iki_adim_herkes') != '1':
                 iki_adim.herkese_zorunlu_gecisi(conn)
             _sema_260_sifre(conn)  # 2.6.0 (R): belirlenen şifre sütunları
+            # 2.6.0-Q: Gyazo durumu ve kalıcı sunucu kopyası sütunları (yalnız ekleme); bayrağı (core_schema_260_gyazo) kendisi yazar.
+            from . import gyazo_oncelik
+            gyazo_oncelik.sema_260(conn)
         return conn
     except BaseException:
         conn.close()

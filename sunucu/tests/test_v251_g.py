@@ -280,7 +280,9 @@ def test_gyazo_donusumu_de_kilide_uyar(iki, monkeypatch):
     Image.new('RGB', (8, 8), (1, 2, 3)).save(yol, 'PNG')
     kid, _ = _kilitli_kayit(a, gorsel_dosya=str(yol))
     monkeypatch.setenv('GYAZO_TOKEN', 'test-token')
-    cm = istemci('mehmet')
+    # 2.6.0-Q: Gyazo eylemi yalnız süperadmin ve sahipte; proje admini (mehmet) 403 alır, kilit 409'unu süperadmin görür.
+    assert post(istemci('mehmet'), '/kayit/%d/gyazo' % kid).status_code == 403
+    cm = istemci('testadmin')
     _beklenen_409(post(cm, '/kayit/%d/gyazo' % kid))
     assert sorgu(a, 'SELECT * FROM donusum_isleri') == []
 

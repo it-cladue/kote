@@ -41,7 +41,11 @@ Kapsam değişikliği oturumu kapatmaz; İşlem Geçmişi'nde "Kullanıcı günc
 
 ## Personelin Telegram menüsü (2.5.3)
 
-Saha personelinin telefonundaki bot menüsünde yalnız beş komut vardır: `/start` (Başla), `/son` (Kayıtlarım), `/yanit` (Soruları yanıtla), `/iptal` (İptal), `/yardim` (Yardım). `/yanit` kişiye panelden **Ekleyene sor (Telegram)** ile yöneltilmiş ve henüz yanıtlanmamış soruları düğme olarak listeler; kişi hangisini yanıtlayacağını seçer ve yanıtını yazar. Gelen soru mesajında da **Yanıtla** düğmesi vardır. Yanıttan sonraki 3 dakika içinde yazılan, Lead ID'ye benzemeyen metin için bot "yanıta ekleyeyim mi?" diye sorar; 15 dakikadan eski bir yanıt isteminde yazılan metin de sorulmadan yanıt sayılmaz. `/gyazo` menüden kalktı: görseller sunucuda saklanır, kişiye özel Gyazo tercihi yoktur (Gyazo yalnız kurulum ayarıdır: `GYAZO_TOKEN`, `BOT_GYAZO_SOR=1` ve paneldeki dönüştürme düğmesi). Yönetici komutları (`/admin` ve sonrası) menüde görünmez; eskisi gibi elle yazılır.
+Saha personelinin telefonundaki bot menüsünde yalnız beş komut vardır: `/start` (Başla), `/son` (Kayıtlarım), `/yanit` (Soruları yanıtla), `/iptal` (İptal), `/yardim` (Yardım). `/yanit` kişiye panelden **Ekleyene sor (Telegram)** ile yöneltilmiş ve henüz yanıtlanmamış soruları düğme olarak listeler; kişi hangisini yanıtlayacağını seçer ve yanıtını yazar. Gelen soru mesajında da **Yanıtla** düğmesi vardır. Yanıttan sonraki 3 dakika içinde yazılan, Lead ID'ye benzemeyen metin için bot "yanıta ekleyeyim mi?" diye sorar; 15 dakikadan eski bir yanıt isteminde yazılan metin de sorulmadan yanıt sayılmaz. `/gyazo` menüden kalktı; kişiye özel Gyazo tercihi yoktur. 2.6.0'dan beri bot önce Gyazo bağlantısı ister, bağlantısı olmayanın görselini sunucu Gyazo'ya kendisi yükler (ayrıntı aşağıdaki 2.6.0-Q alt başlığında). Yönetici komutları (`/admin` ve sonrası) menüde görünmez; eskisi gibi elle yazılır.
+
+### 2.6.0-Q: Telegram'da önce Gyazo bağlantısı
+
+2.6.0'dan beri bot karşılamada önce **Gyazo bağlantısı** ister (`https://gyazo.com/…`). Bağlantısı olmayan kişi görseli gönderir; sunucu görseli saklar ve Gyazo'ya kendisi yükler. Lead ID yazmak eskisi gibi çalışır. Bu davranış **Çalışma ayarları → Telegram ve Gyazo → TELEGRAM_KANIT_MODU** ile seçilir: `gyazo_once` (varsayılan), `yalniz_gyazo` (görsel tek başına kabul edilmez; açıklamasında Gyazo bağlantısı olan görsel ve panelden istenen görsel hariç), `serbest` (2.5.7 davranışı aynen). `/gyazo` komutu yoktur; yukarıdaki paragraftaki `BOT_GYAZO_SOR=1` yalnız `serbest` modda anlamlıdır.
 
 ## Excel Check
 
@@ -53,7 +57,7 @@ Tam rapor veya yalnız **yok** olanlar indirilebilir. Bu yükleme kayıt eklemez
 
 ## Kayıt biçimi, Gyazo ve tema
 
-Görsel sonrası bot kayıt biçimini sorar. Doğrudan görsel seçimi Gyazo'ya istek göndermez. Gyazo seçimi görüntüyü dış servise yükler ve bağlantıyı bilenlerin görmesini sağlayabilir; bunu kullanıcıya açıkça anlatır. Dönüşüm başarısızsa yerel dosya her durumda korunur. Sitede de mevcut kayıtta KT/görsel yetkisi olan admin için isteğe bağlı dönüşüm düğmesi bulunur; yeni kanıt eklenmez. Elinde görüntü dosyası yokken yalnız bozuk linkten 'görsel kaydedildi' sonucu çıkarılmaz.
+Bot kayıt biçimini sormaz (TELEGRAM_KANIT_MODU=serbest hariç). Gyazo bağlantısıyla gelen kanıtta bağlantı yazılır ve görsel sunucuya da kalıcı olarak kopyalanır; görselle gelen kanıt sunucuda saklanır ve arka planda Gyazo'ya yüklenir. Gyazo yüklemesi görseli dış servise gönderir; bağlantıyı bilen görebilir. Yerel dosya her durumda korunur. Gyazo eylemleri panelde yalnız süperadmin ve sahipte görünür.
 
 Telegram tema düğmesi veya `/tema` renkli/sade tercihini kullanıcı bazında saklar. Telegram'ın native buton renkleri mavi/yeşil/kırmızıyla sınırlıdır; diğer proje renkleri işaretlerle ayrılır. Site koyu modu varsayılandır, sağ üstteki açık/koyu tema düğmesi tarayıcıda saklanır. Eski global onaylı listesi yeni bot kimliğinde ilk parola girişini atlamaz; her fotoğrafta yeniden değil, bu bota ilk güvenli girişte şifre gerekir.
 
@@ -77,6 +81,15 @@ sudo runuser -u kanit -- .venv/bin/python -m app.cli gyazo-onbellekle --tekrar-t
 - Görsel klasörüne (`gorseller`, kalıcı Gyazo kopyaları `gorseller/gyazo_kopya` dahil) **asla dokunmaz**; oradaki eş
   dosyalar raporda "korunan" olarak görünür.
 - Aynı ekran görüntüsü gerçekten 3 kez yüklendiyse de raporlanır; silmeden önce raporu kontrol edin.
+
+### 2.6.0-Q: Gyazo öncelikli kanıt
+
+- Bot kayıt biçimini **sormaz**. Gyazo bağlantısıyla gelen kanıtta bağlantı yazılır ve görsel sunucuya da kalıcı olarak kopyalanır (`gorseller/gyazo_kopya/`; gece yedeğine girer, hiçbir zaman silinmez). Görselle gelen kanıt sunucuda saklanır ve arka planda Gyazo'ya yüklenir (`TELEGRAM_GYAZO_OTOMATIK=1`). Gyazo yüklemesi görseli dış servise gönderir; bağlantıyı bilen görebilir (`access_policy=anyone`).
+- Sunucuda Gyazo anahtarı yoksa akış değişmez; görselle gelen kayıt "Gyazo bekliyor" olarak işaretlenir ve sahip anahtarı kurup servisleri yeniden başlatınca dakikada en çok 20 kayıt kendiliğinden yüklenir. Gyazo bağlantısıyla gelen kayıt "Gyazo: Tamam" sayılır (yüklenecek bir şey yoktur); sunucu kopyası henüz yoksa bu ayrıca "Sunucu kopyası: Yok" olarak görünür.
+- Personel bağlantıyı bir sözcükle birlikte yazsa da ("kanıt https://gyazo.com/…") bağlantı alınır; içinde gyazo.com geçen metin Lead ID sayılmaz.
+- **Ekleyenden görsel iste (Telegram)** isteği ilk başarılı yanıtla kapanır; aynı mesaja sonradan gelen yanıt kaydı değiştirmez. Askıya alınmış kişinin yanıtı kabul edilmez.
+- Kayıt penceresindeki Gyazo rozeti ("Gyazo: Tamam / Bekliyor / Link açılmıyor / Yok", "Sunucu kopyası: Var/Yok") ve **Gyazo'ya yükle**, **Gyazo linkini yenile**, **Gyazo linki hatalı**, **Yeniden dene**, **Ekleyenden görsel iste (Telegram)** düğmeleri yalnız süperadmin ve sahipte görünür. Proje kullanıcısı yalnız görseli ve bağlantıyı görür.
+- Kayıtlar → Gelişmiş filtreler → **Gyazo** (bekliyor / link açılmıyor / sunucu kopyası yok) yalnız süperadmin ve sahipte.
 
 ## Veri aktarımı (2.5.0, yalnız sahip)
 
