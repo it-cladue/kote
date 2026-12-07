@@ -96,7 +96,7 @@ zamanki gibi ayrıca uygulanır.
   400, mevcut süzgeçlerle birleşim, `/personeller` uyarısı; belgeler; (g) tablo "Lead …" satırı, galeri / kart yer tutucusu;
   (h) yalnız OF yetkili proje kullanıcısı ve kategori kapsamlı hesap.
 - 2.6.1 kaynağında (`git archive 44b4f14`) 12 testin 12'si düşer; dalda 12'si geçer.
-- Tam koşu (dalda, `timeout 1500 python3 -m pytest -q -p no:cacheprovider tests --deselect tests/test_paket_manifesti.py`): **1403 passed**, 0 failed, 2 deselected, 13 dk 09 sn (2.6.1: 1392 + 11 yeni).
+- Tam koşu (dalda, `timeout 1500 python3 -m pytest -q -p no:cacheprovider tests --deselect tests/test_paket_manifesti.py`): **1404 passed**, 0 failed, 2 deselected, 12 dk 53 sn (2.6.1: 1392 + 11 yeni).
 - Ekran görüntüleri (1366 ve 390 px, açık ve koyu tema: açılır liste, giris=lead ile süzülmüş tablo ve dönem notu, kart)
   depoya girmez. Tarayıcı ölçümü: dört durumda `.k-lead` Üye ID hücresinin içinde, sayfada yatay kayma yok, sayfa hatası yok.
 
@@ -114,7 +114,7 @@ zamanki gibi ayrıca uygulanır.
 - **KURULUM §13** maddesi: **2.6.2 — kurulum adımı yok, güncelleme yeterli.** Şema, `.env` ve bağımlılık değişmez; Kayıtlar'a
   "Giriş tipi" süzgeci ve API'ye `giris=` parametresi eklenir.
 - **TEST_SONUCLARI satırı**: 2.6.2 Kayıtlar'da "Giriş tipi" süzgeci (7 Aralık, sürüm 2.6.2 dalında `python3 -m pytest -q tests
-  --deselect tests/test_paket_manifesti.py` → **1403 passed**, 0 failed, 13 dk 09 sn; yeni `tests/test_v262_giris_suzgeci.py` 12 test, 2.6.1
+  --deselect tests/test_paket_manifesti.py` → **1404 passed**, 0 failed, 12 dk 53 sn; yeni `tests/test_v262_giris_suzgeci.py` 12 test, 2.6.1
   kaynağında 12'i düşer; `tests/test_api_kilavuz_235.py` curl örneği yanıt sayısı 5 → 6).
 - `app/panel.py` `SURUM` 2.6.2'ye, `DOSYA_DOGRULAMA.sha256` yeni dosya (`tests/test_v262_giris_suzgeci.py`,
   `DEGISIKLIKLER_v2.6.2.md`) ve değişen dosyalarla yenilenmeli.
