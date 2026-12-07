@@ -95,7 +95,7 @@ zamanki gibi ayrıca uygulanır.
   `donem=hepsi` iken ve süzgeçsizken not yok); (e) Excel (bu görünüm) yalnız süzülenler + Bilgi satırı; (f) API dört değer,
   400, mevcut süzgeçlerle birleşim, `/personeller` uyarısı; belgeler; (g) tablo "Lead …" satırı, galeri / kart yer tutucusu;
   (h) yalnız OF yetkili proje kullanıcısı ve kategori kapsamlı hesap.
-- 2.6.1 kaynağında (`git archive 44b4f14`) 12 testin 12'i düşer; dalda 12'i geçer.
+- 2.6.1 kaynağında (`git archive 44b4f14`) 12 testin 12'si düşer; dalda 12'si geçer.
 - Tam koşu (dalda, `timeout 1500 python3 -m pytest -q -p no:cacheprovider tests --deselect tests/test_paket_manifesti.py`): **1403 passed**, 0 failed, 2 deselected, 13 dk 09 sn (2.6.1: 1392 + 11 yeni).
 - Ekran görüntüleri (1366 ve 390 px, açık ve koyu tema: açılır liste, giris=lead ile süzülmüş tablo ve dönem notu, kart)
   depoya girmez. Tarayıcı ölçümü: dört durumda `.k-lead` Üye ID hücresinin içinde, sayfada yatay kayma yok, sayfa hatası yok.
