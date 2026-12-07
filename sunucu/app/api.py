@@ -344,6 +344,15 @@ def _tam_suzgecler(kosul, par, meta):
         yazimlar = KAYNAK_DEGERLERI[kaynak]
         kosul.append(po.kirp_sql('kaynak') + ' COLLATE UNICODE_NOCASE IN (%s)' % ','.join('?' * len(yazimlar))); par.extend(yazimlar)
         meta['kaynak'] = kaynak
+    # 2.6.2: giriş tipi süzgeci — panelin Kayıtlar "Giriş tipi" seçenekleriyle aynı SQL (panel.giris_sql)
+    giris = po.kirp(request.args.get('giris')).lower()
+    if giris:
+        giris_kosul = _panel().giris_sql(giris)
+        if not giris_kosul:
+            raise _Red(400, 'giris yalnız lead, gorselsiz, panel ya da gorsel olabilir (lead = Telegram\'da Lead ID ile görselsiz '
+                            'eklenenler; gorselsiz = hiç görseli olmayanlar; panel = panelden eklenenler; gorsel = görselli kayıtlar).')
+        kosul.append(giris_kosul)
+        meta['giris'] = giris
 
 
 def _suzgec(durum_kullan=True, liste=True):
@@ -525,7 +534,7 @@ def kayitlar():
 
 
 # 2.5.5 (L): /kayitlar'a özgü süzgeçler; /personeller bunları uygulamaz ve verilirse uyari ile söyler (sessizce yok saymaz).
-PERSONELLER_UYGULANMAYAN = ('kategori', 'kategori_basligi', 'q', 'ekleyen', 'uye_id', 'ana_uye_id', 'lead_id', 'tip', 'kaynak')
+PERSONELLER_UYGULANMAYAN = ('kategori', 'kategori_basligi', 'q', 'ekleyen', 'uye_id', 'ana_uye_id', 'lead_id', 'tip', 'kaynak', 'giris')
 
 
 def _personel_sorgusu(x):

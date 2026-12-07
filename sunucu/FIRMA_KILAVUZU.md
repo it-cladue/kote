@@ -90,6 +90,26 @@ Proje adminlerinin her şeyine ek olarak:
   içinde gelmeyen kutunun altında **"Sayfayı yenileyin"** yazar.
 - Rapordan gelen "(boş)" personel süzgeci açıkken Personel kodu (tam) alanına bir kod yazarsanız süzgeç o koda geçer.
 
+### 2.6.2: Kayıtlarda "Giriş tipi" (Lead ID ile eklenenler)
+
+Lead ID bir kategori değil, kaydın **nasıl eklendiğidir** (Telegram'da fotoğraf yerine Lead ID yazılarak). Bu yüzden
+Lead ID kayıtları kendi kategorileriyle listelenir; hepsini birden görmek için Kayıtlar → **Kategori** listesinin en
+altındaki **Giriş tipi** grubunu kullanın:
+
+- **Lead ID ile eklenenler (görselsiz)**: Telegram'da Lead ID ile eklenen kayıtlar.
+- **Görselsiz kayıtlar (Lead ID + panel)**: hiç görseli olmayan bütün kayıtlar (Lead ID kayıtları, görselsiz panel
+  kayıtları ve eski Excel'in bağlantısız satırları).
+- **Panelden eklenenler**: panelden **Kanıt ekle** ile eklenen kayıtlar.
+- **Görselli kayıtlar (fotoğraf / bağlantı)**: fotoğrafı ya da Gyazo / başka bağlantısı olan kayıtlar.
+
+Seçim hemen uygulanır; sonuç satırının üstünde "Süzgeç: Giriş tipi: Lead ID ile eklenenler" yazar, yanındaki **kaldır**
+yalnız bu süzgeci kaldırır. Sekme sayıları, sayfalar, Kart / Galeri görünümleri ve **Excel (bu görünüm)** aynı süzgeci
+izler. Liste varsayılan olarak **bu ayı** gösterir; Lead ID kayıtları bu ay dışındaysa yeşil bir not "Bu ay dışında N Lead
+ID ile eklenen kayıt var — **Tümünü göster**" der. Tablo görünümünde Lead ID'li kaydın Üye ID hücresinin altında
+"Lead 3983764" gibi küçük bir satır görünür. Listeden bir kategori seçmek giriş tipi seçimini bırakır (liste tek seçimlidir);
+ikisini birlikte uygulamak için adres kullanılır, ör. `/kayitlar?kategori=DDS&giris=lead` (liste kategoriyi gösterir, notta
+"Giriş tipi" yazar). Proje kullanıcıları yalnız kendi projelerinin ve kategorilerinin kayıtlarını görür.
+
 ### 2.6.0-Q: Gyazo (proje admini)
 
 Gyazo eylemleri ve Gyazo durumu sizde görünmez. Kayıtta görseli ve bağlantıyı eskisi gibi görürsünüz; bağlantı açılmıyorsa

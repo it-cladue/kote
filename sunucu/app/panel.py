@@ -1143,7 +1143,7 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     yalnız kullanıcının onay yetkisi olan projeleri kapsar (en az bir onay projesi varsa); diğerleri f['bekleyen_disi']'na yazılır."""
     explicit=_explicit_projects(args,izinli)
     selected=explicit or list(izinli)
-    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',kategori_yazim='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,bant='',kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[],arama_modu='',arama_genis=False)
+    if not selected: return '1=0',[],dict(proje=[],proje_etkin=[],durum=args.get('durum','bekleyen'),kategori='',kategori_yazim='',q='',ekleyen='',tarih1='',tarih2='',tarihsiz=False,bekleme=0,bant='',kt_yok=[],gizli_onaysiz=False,yalniz_onayli=False,personel='',ekleyen_ad='',tip='',silinmemis=False,tarih_alani=_tarih_alani(args),bekleyen_disi=[],arama_modu='',arama_genis=False,giris='')
     where=['proje IN (%s)' % ','.join('?'*len(selected))]; par=list(selected)
     gizle=_onaysiz_modu()=='gizle'; kt_yok=_kt_yok(selected); yalniz_onayli=gizle and len(kt_yok)==len(selected)
     state=args.get('durum','bekleyen')
@@ -1178,7 +1178,15 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     # değer (eski bağlantı) eskisi gibi o metne harf duyarsız eşit kayıtları verir. Veritabanındaki metin değişmez.
     from . import kategori_baslik as _kb
     harita=_kb.baslik_haritasi(baglanti())
-    cat=_kb.kanonik(personel_ozeti.kirp(args.get('kategori',''))[:120],harita)
+    # 2.6.2: Kategori listesindeki "Giriş tipi" seçeneği (kategori=giris:<kod>) giriş süzgecine çevrilir, kategori boş sayılır;
+    # adreste doğrudan giris=<kod> da çalışır (liste seçimi önceliklidir). Bilinmeyen kod sessizce yok sayılır.
+    kat_ham=personel_ozeti.kirp(args.get('kategori',''))[:120]
+    giris=str(args.get('giris','') or '').strip().lower()
+    if kat_ham.lower().startswith(GIRIS_ON_EK): giris=kat_ham[len(GIRIS_ON_EK):].strip().lower(); kat_ham=''
+    giris_kosul=giris_sql(giris)
+    if giris_kosul: where.append(giris_kosul)
+    else: giris=''
+    cat=_kb.kanonik(kat_ham,harita)
     if cat and cat not in (_kb.BOS_DEGER,_kb.MANUEL_DEGER) and not harita.katalog_adi(cat): cat=_kategori_kanonik(cat,selected)
     kat_kosul=_kb.filtre_sql(cat,harita)
     if kat_kosul: where.append(kat_kosul[0]); par.extend(kat_kosul[1])
@@ -1228,6 +1236,7 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     return ' AND '.join(where),par,dict(proje=explicit,proje_etkin=selected,durum=state,kategori=cat,kategori_yazim=yazim,q=q,ekleyen=by,tarihsiz=undated,bekleme=bekleme,bant=bant,
                                       kt_yok=kt_yok,gizli_onaysiz=gizle and bool(kt_yok),yalniz_onayli=yalniz_onayli,silinmemis=silinmemis,
                                       arama_modu=arama_modu,arama_genis=arama_modu=='genis',  # 2.6.0-P
+                                      giris=giris,  # 2.6.2
                                       tarih_alani=tarih_alani,bekleyen_disi=bekleyen_disi,**tam,**dates)
 
 def _su_an():
@@ -1370,7 +1379,40 @@ def giris_tipi_metni(r):
 def gorselsiz_mi(r):
     """2.5.4 (K1): kayıtta hiçbir görsel izi yok mu? (link, gorsel_dosya, file_id, gorsel2, gorsel2_dosya hepsi boş)"""
     r=dict(r)
-    return not any(str(r.get(ad) or '').strip() for ad in ('link','gorsel_dosya','file_id','gorsel2','gorsel2_dosya'))
+    return not any(personel_ozeti.kirp(r.get(ad)) for ad in GORSEL_IZI_ALANLARI)  # 2.6.2: SQL (kirp_sql) ile aynı karakter kümesi
+
+# 2.6.2: Kayıtlar "Giriş tipi" süzgeci (giris=…; Kategori listesinde 'giris:<kod>'). Lead ID bir kategori değil giriş tipidir:
+# Telegram botunda Lead ID ile (fotoğrafsız) gelen kayıt giris_tipi='yazili' ve lead_id doludur. Eski Excel aktarımı bağlantısız
+# satırı da 'yazili' yazar (kaynak legacy_excel/excel, lead_id boş); o satırlar Lead ID kaydı sayılmaz (görselsiz süzgecine girer).
+# gorselsiz = gorselsiz_mi ile aynı kural (NULL giris_tipi dahil), gorsel = tersi. API (/api/v1/kayitlar?giris=) aynı SQL'i kullanır.
+# Kırpma iki tarafta da personel_ozeti.kirp / kirp_sql (boşluk, \t, \n, \r, NBSP); giris_tipi ve kaynak API'nin kaynak= süzgeci
+# gibi kırpılıp harf duyarsız (UNICODE_NOCASE) karşılaştırılır.
+GORSEL_IZI_ALANLARI=('link','gorsel_dosya','file_id','gorsel2','gorsel2_dosya')
+_GORSELSIZ_SQL='('+' AND '.join(personel_ozeti.kirp_sql(ad)+"=''" for ad in GORSEL_IZI_ALANLARI)+')'
+_KAYNAK_SQL=personel_ozeti.kirp_sql('kaynak')+' COLLATE UNICODE_NOCASE'
+GIRIS_SUZGEC_SQL={
+    'lead':"("+personel_ozeti.kirp_sql('giris_tipi')+" COLLATE UNICODE_NOCASE='yazili' AND "+_KAYNAK_SQL+" NOT IN ('legacy_excel','excel'))",
+    'gorselsiz':_GORSELSIZ_SQL,
+    'panel':_KAYNAK_SQL+"='panel'",
+    'gorsel':'NOT '+_GORSELSIZ_SQL,
+}
+# (kod, liste adı, süzgeç notu adı, dönem notundaki ad)
+GIRIS_SUZGECLERI=(('lead','Lead ID ile eklenenler (görselsiz)','Lead ID ile eklenenler','Lead ID ile eklenen'),
+                  ('gorselsiz','Görselsiz kayıtlar (Lead ID + panel)','Görselsiz kayıtlar','görselsiz'),
+                  ('panel','Panelden eklenenler','Panelden eklenenler','panelden eklenen'),
+                  ('gorsel','Görselli kayıtlar (fotoğraf / bağlantı)','Görselli kayıtlar','görselli'))
+GIRIS_ON_EK='giris:'
+app.jinja_env.globals['giris_suzgecleri']=GIRIS_SUZGECLERI
+
+def giris_sql(kod):
+    """2.6.2: giriş tipi süzgecinin WHERE parçası (parametresiz); bilinmeyen ya da boş kod → None."""
+    return GIRIS_SUZGEC_SQL.get(str(kod or '').strip().lower())
+
+def giris_adi(kod,sutun=1):
+    """2.6.2: giriş tipi süzgecinin adı (1 liste, 2 süzgeç notu, 3 dönem notu)."""
+    for x in GIRIS_SUZGECLERI:
+        if x[0]==kod: return x[sutun]
+    return ''
 
 def _sayfa_boyu(args):
     try: size=int(args.get('boy',AYAR.get('SAYFA_BOYU',48)))
@@ -1505,7 +1547,7 @@ def _etkin_suzgec_sayisi(f):
     2.5.4 (K2): varsayılan dönem (bu ay) ve aramanın getirdiği "tüm tarihler" sayılmaz; başka dönem ya da tarih aralığı sayılır.
     Kullanıcının girdiği tarihler (Hızlı düğmeyle doldurulanlar dahil) varsayılan aya eşit olsa da sayılır; varsayılan ayda
     "Onay zamanı" ölçütü sonucu değiştiriyorsa (Onaylı sekmesi) o da sayılır."""
-    adlar=('proje','kategori','kategori_yazim','q','ekleyen','tarihsiz','bekleme','bant','personel','ekleyen_ad','tip','silinmemis')
+    adlar=('proje','kategori','kategori_yazim','q','ekleyen','tarihsiz','bekleme','bant','personel','ekleyen_ad','tip','silinmemis','giris')
     n=sum(1 for ad in adlar if f.get(ad))
     d=f.get('donem') if isinstance(f.get('donem'),dict) else None
     if d is not None:
@@ -1553,6 +1595,16 @@ def kayitlar():
         n=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]-counts['bekleyen']
         if n>0: donem_disi=dict(adet=n,ad='Bu ay' if donem['kod']=='bu_ay' else 'Seçili dönem',
                                 url=url_degistir(donem='hepsi',tarih1='',tarih2='',tarihsiz='',durum='bekleyen',s='',ac=''))
+    # 2.6.2: giriş tipi süzgeci açıkken dönem dışında kalan aynı türden kayıtlar (aynı sekme ve süzgeçler, tarih hariç).
+    donem_disi_giris=None
+    if f.get('giris') and donem['kod']!='hepsi':
+        a=_donem_sekme_args(args,donem,f['durum']).to_dict(flat=False)
+        for ad in ('tarih1','tarih2','tarihsiz'): a.pop(ad,None)
+        w,p,_=_filtre_sql(MultiDict(a),allowed,bekleyen_kapsam=True)
+        n=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]-total
+        if n>0: donem_disi_giris=dict(adet=n,ad='Bu ay' if donem['kod']=='bu_ay' else 'Seçili dönem',tur=giris_adi(f['giris'],3),
+                                      url=url_degistir(donem='hepsi',tarih1='',tarih2='',tarihsiz='',durum=f['durum'],s='',ac=''))
+    if donem_disi_giris and donem_disi: donem_disi=None  # Onay bekleyen sekmesinde iki not aynı sayıyı verir; yalnız giriş tipi notu kalır
     records=[kayit_sozluk(r) for r in rows]
     _kilit_rozetleri(c,records)  # 2.5.1 (G): "🔒 <ad> inceliyor" rozeti
     toplu_kt=any(yetki.izin(g.yk,p,'kt') for p in (f.get('proje_etkin') or allowed))
@@ -1576,7 +1628,7 @@ def kayitlar():
         elif onayli_tum and f['durum'] in ('bekleyen','silinen'): onayli_notu=onayli_tum
     ekle=_ekleme_baglami() if _ekleme_projeleri() else None  # 2.3.6: 'Kanıt ekle' düğmesi ve penceresi (jeton pencere açılınca alınır)
     etkin=_etkin_suzgec_sayisi(f)
-    return render_template('kayitlar.html',donem_disi=donem_disi,bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
+    return render_template('kayitlar.html',donem_disi=donem_disi,donem_disi_giris=donem_disi_giris,bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
                            kategori_secili=_kategori_secili(cats,f.get('kategori'),f.get('proje_etkin') or allowed),
                            kapsam_notu=_kapsam_notu(f.get('proje_etkin') or allowed),
                            gyazo_hazir=_gyazo_hazir(),bekleme_uyari_saat=_bekleme_esikleri()[0],ekle=ekle,kayitlar=records,toplam=total,sayfa=page,sayfa_sayisi=pages,f=f,izinli=allowed,kategoriler=cats,gorunum=view,sayac=counts,sayfa_boyu=size,sayfa_boylari=SAYFA_BOYLARI,toplu_kt=toplu_kt,uyari=uyari,acik_kayit=acik or None,acik_yorum=(yorum if acik and yorum else None),onaysiz_uyari=onaysiz_uyari,onayli_notu=onayli_notu,hatirlatma_gun=_hatirlatma_gun(),damga=_degisiklik_damgasi() or '',filtre_aktif=bool(etkin),bos_deger=personel_ozeti.BOS_DEGER)
@@ -3225,6 +3277,7 @@ def _cikti_bilgi_satirlari(f,adet,olusturma):
               ('Durum',CIKTI_DURUM_ADLARI.get(f.get('durum'),f.get('durum') or '')),
               ('Tarih ölçütü',tarih_adi),('Tarih aralığı',aralik),
               ('Kategori',personel_ozeti.kategori_adi(f.get('kategori')) or 'Tüm kategoriler')]
+    if f.get('giris'): satirlar.append(('Giriş tipi',giris_adi(f['giris'])))  # 2.6.2
     for ad,etiket in (('kategori_yazim','Kategori (kayıttaki yazım)'),('q','Arama'),('ekleyen','Ekleyen'),('personel','Personel'),('ekleyen_ad','Ekleyen (rapordan)'),('tip','Tip')):
         if f.get(ad): satirlar.append((etiket,'(boş)' if f[ad]==personel_ozeti.BOS_DEGER else f[ad]))
     _arama_bilgi_satiri(f,satirlar)  # 2.6.0-P

@@ -99,6 +99,7 @@ boşluğu (istekte de kayıtta da) yok sayılır. Verilen süzgeçler yanıttaki
 | `uye_id`, `ana_uye_id`, `lead_id` | Tek değer, tam eşleşme, büyük/küçük harf duyarsız; `__bos__` = alanı boş kayıtlar. |
 | `tip` | `sessiz` ya da `telesekreter` (harf duyarsız; kayıttaki `Sessiz` / `SESSIZ` yazımları da). Başka değer → 400. |
 | `kaynak` | `telegram`, `panel` ya da `excel` (`excel` eski Excel aktarımının iki yazımını, `legacy_excel` ve `excel`, kapsar). Başka değer → 400. |
+| `giris` | (2.6.2) Giriş tipi: `lead`, `gorselsiz`, `panel` ya da `gorsel` (harf duyarsız; anlamları aşağıdaki tabloda). Başka değer → 400. |
 
 ```bash
 curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?personel=210&adet=500"
@@ -118,6 +119,32 @@ curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?p
 ```
 
 Yanıt: `{toplam, sayfa, adet, sayfa_sayisi, suzgec, kayitlar:[…]}`; her kayıt alanları için bkz. §4.
+
+(2.6.2) **Giriş tipi süzgeci `giris`** — panelde Kayıtlar → Kategori listesinin sonundaki "Giriş tipi" grubunun karşılığıdır
+(aynı SQL). Lead ID bir kategori değil giriş tipidir: Telegram botunda fotoğraf yerine Lead ID yazılarak eklenen kayıtlar
+`kategori` ile değil `giris=lead` ile çekilir. Diğer bütün süzgeçlerle **VE** ile birleşir; verilen değer `suzgec.giris` içinde
+geri yazılır. `/api/v1/personeller` bu parametreyi uygulamaz (§3.8).
+
+| `giris=` | Kayıtlar | Veritabanı karşılığı |
+|---|---|---|
+| `lead` | Telegram'da Lead ID ile (görselsiz) eklenenler | `giris_tipi='yazili'` ve `kaynak` eski Excel değil (`legacy_excel` / `excel` hariç; eski Excel'in bağlantısız satırları da `yazili` yazılmıştır, onlar Lead ID kaydı değildir) |
+| `gorselsiz` | Hiç görseli olmayanlar (Lead ID kayıtları, görselsiz panel kayıtları, bağlantısız eski Excel satırları) | `link`, `gorsel_dosya`, `file_id`, `gorsel2`, `gorsel2_dosya` hepsi boş ya da NULL |
+| `panel` | Panelden **Kanıt ekle** ile eklenenler | `kaynak='panel'` |
+| `gorsel` | Görselli kayıtlar (fotoğraf, Gyazo ya da başka bağlantı) | `gorselsiz`'in tersi: beş alandan en az biri dolu |
+
+Karşılaştırmalarda baştaki ve sondaki boşluk, sekme, satır sonu ve NBSP kırpılır; `giris_tipi` ve `kaynak` harf duyarsız
+karşılaştırılır (`kaynak=` süzgeciyle aynı). Yalnız boşluk ya da satır sonu içeren bir alan "boş" sayılır.
+
+```bash
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?giris=lead&adet=500"
+curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/kayitlar?giris=gorselsiz&kaynak=panel&proje=OF&durum=bekleyen"
+```
+
+```powershell
+$basliklar = @{ Authorization = "Bearer kp_…" }
+$lead = Invoke-RestMethod -Uri "https://panel.ornek/api/v1/kayitlar?giris=lead&adet=500" -Headers $basliklar
+$lead.kayitlar | Select-Object id, proje, personel, lead_id, tarih | Format-Table
+```
 
 ### 2.6.0-P: Panelin personel kodu araması ve API `q`
 
@@ -491,7 +518,7 @@ Kapsamdaki **personel kodlarının listesi** ve sayıları. Başka bir panel ki�
 | `sayfa`, `adet` | Sayfa (1'den) ve sayfa başına kişi (1–1000, varsayılan **500**). |
 
 Bu uç yalnız yukarıdaki parametreleri uygular. `/kayitlar`'a özgü süzgeçler (`kategori`, `kategori_basligi`, `q`, `ekleyen`,
-`uye_id`, `ana_uye_id`, `lead_id`, `tip`, `kaynak`) burada **uygulanmaz**; verilirse liste süzülmeden döner ve `uyari` hangi
+`uye_id`, `ana_uye_id`, `lead_id`, `tip`, `kaynak`, 2.6.2'den beri `giris`) burada **uygulanmaz**; verilirse liste süzülmeden döner ve `uyari` hangi
 parametrelerin yok sayıldığını söyler. O süzgeçlerle sayı için `/api/v1/kayitlar` kullanın.
 
 ```bash
@@ -584,7 +611,7 @@ Tüm hatalar `{"ok": false, "hata": "<Türkçe açıklama>", "kod": <HTTP kodu>}
 
 | Kod | Ne zaman |
 |---|---|
-| 400 | Geçersiz parametre (tarih, `durum`, `adet`, `tip`, `kaynak`, 50'den fazla `personel`), hatalı JSON gövde, SQL söz dizimi/süre/parametre hatası. |
+| 400 | Geçersiz parametre (tarih, `durum`, `adet`, `tip`, `kaynak`, `giris`, 50'den fazla `personel`), hatalı JSON gövde, SQL söz dizimi/süre/parametre hatası. |
 | 401 | Anahtar yok, biçimi yanlış, geçersiz, iptal edilmiş ya da süresi dolmuş. |
 | 403 | Kapsam dışı proje istendi; SQL ya da görsel izni yok; SQL sorgusu izin verilmeyen bir tabloya/işleme erişiyor. |
 | 404 | Kayıt yok ya da kapsam dışı; görsel yok; bilinmeyen uç; API kapalı (`API_ACIK=0`). |

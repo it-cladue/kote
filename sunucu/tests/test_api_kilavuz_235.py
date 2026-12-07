@@ -213,7 +213,8 @@ def test_curl_ve_python_ornekleri_canli_sunucuda_calisir(canli):
     r = subprocess.run(['bash', '-c', o['curl']], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     yanitlar = [json.loads(s) for s in r.stdout.splitlines() if s.strip()]
-    assert len(yanitlar) == 5 and all(y['ok'] for y in yanitlar)
+    assert len(yanitlar) == 6 and all(y['ok'] for y in yanitlar)
+    assert yanitlar[5]['suzgec']['giris'] == 'lead'  # 2.6.2: Lead ID kayıtları örneği
     # 2.5.5 (L): kişi listesi ve tek kişinin (210; örnek veride yok) kayıtları
     assert [x['personel'] for x in yanitlar[3]['personeller']] == ['P123', 'P124'] and yanitlar[4]['suzgec']['personel'] == ['210']
     assert yanitlar[0] == api_kilavuz.ORNEK_OZET

@@ -18,7 +18,8 @@ UCLAR = (
      'proje, durum (onayli | bekleyen | hepsi), kategori (harf duyarsız tam eşleşme), kategori_basligi (panel başlığı; '
      '__manuel__ = Manuel kayıt, __bos__ = kategorisiz; personel-ozet sütunlarıyla aynı), ekleyen, q (parça araması), tarih1, tarih2, '
      'tarihsiz=1, sayfa (1…), adet (1–500, varsayılan 100). Tam eşleşme (2.5.5): personel (tekrarlanabilir ya da virgüllü, en çok 50; '
-     '__bos__ = personelsiz), uye_id, ana_uye_id, lead_id, tip (sessiz | telesekreter), kaynak (telegram | panel | excel)', ''),
+     '__bos__ = personelsiz), uye_id, ana_uye_id, lead_id, tip (sessiz | telesekreter), kaynak (telegram | panel | excel). Giriş tipi '
+     '(2.6.2): giris (lead = Lead ID ile görselsiz eklenenler | gorselsiz | panel | gorsel)', ''),
     ('GET', '/api/v1/kayit/<id>', 'Tek kayıt ve yorumları', '—', ''),
     ('GET', '/api/v1/personel-ozet', 'Personel (ya da ekleyen) × kategori (ya da tip) sayım tablosu',
      'proje (tek), donem (bugun | hafta | gecen_hafta | ay | gecen_ay | son30 | hepsi | ozel), tarih1, tarih2, durum, grup (personel | ekleyen), '
@@ -40,7 +41,7 @@ UCLAR = (
 )
 
 HATALAR = (
-    (400, 'İstek geçersiz', 'Yanlış tarih biçimi (YYYY-AA-GG olmalı), adet sınır dışında, tanınmayan donem / grup / sutun / tip / kaynak '
+    (400, 'İstek geçersiz', 'Yanlış tarih biçimi (YYYY-AA-GG olmalı), adet sınır dışında, tanınmayan donem / grup / sutun / tip / kaynak / giris '
           'değeri, 50\'den fazla personel, '
           'tanınmayan durum (yalnız onaylı olmayan anahtarda; yalnız onaylı anahtarda durum yok sayılır ve uyari döner), '
           'personel-ozet\'te birden çok proje, SQL kuralına uymayan sorgu.'),
@@ -96,6 +97,8 @@ def ornekler(taban, bugun=None):
     # 2.5.5 (L): başka panel için kişi listesi ve tek kişinin kayıtları
     kisiler_url = taban + '/api/v1/personeller'
     kisi_url = taban + '/api/v1/kayitlar?personel=210&adet=500'
+    # 2.6.2: Lead ID ile (görselsiz) eklenen kayıtlar — panelde Kategori listesindeki "Giriş tipi" seçeneğinin karşılığı
+    lead_url = taban + '/api/v1/kayitlar?giris=lead&adet=500'
     curl = '\n'.join([
         '# Windows PowerShell\'de bu blok çalışmaz (orada curl başka komuttur): yukarıdaki "Windows PowerShell" örneğini kullanın',
         '# ya da her satırda curl yerine curl.exe yazın. Linux / Mac / cmd için olduğu gibi kopyalayın.',
@@ -111,6 +114,9 @@ def ornekler(taban, bugun=None):
         '# Personel kodları ve sayıları; ardından tek personelin (210) kayıtları',
         'curl -s -H "Authorization: Bearer %s" "%s"' % (k, kisiler_url),
         'curl -s -H "Authorization: Bearer %s" "%s"' % (k, kisi_url),
+        '',
+        '# Lead ID ile (görselsiz) eklenen kayıtlar',
+        'curl -s -H "Authorization: Bearer %s" "%s"' % (k, lead_url),
     ])
     powershell = '\n'.join([
         '$basliklar = @{ Authorization = "Bearer %s" }' % k,
@@ -129,6 +135,10 @@ def ornekler(taban, bugun=None):
         '# Tek personelin (210) kayıtları',
         '$kisi = Invoke-RestMethod -Uri "%s" -Headers $basliklar' % kisi_url,
         '$kisi.toplam',
+        '',
+        '# Lead ID ile (görselsiz) eklenen kayıtlar',
+        '$lead = Invoke-RestMethod -Uri "%s" -Headers $basliklar' % lead_url,
+        '$lead.kayitlar | Select-Object id, proje, personel, lead_id, tarih | Format-Table',
     ])
     python = '\n'.join([
         'import requests',
