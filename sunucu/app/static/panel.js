@@ -41,7 +41,7 @@ window.Panel = (function () {
     cubuk.classList.toggle('satir-ici',!!yer);
     var evet=cubuk.querySelector('#kp-onay-evet'),vazgec=cubuk.querySelector('#kp-onay-vazgec'),sebepAlan=cubuk.querySelector('.kp-onay-sebep'),sebep=cubuk.querySelector('#kp-onay-sebep');
     cubuk.querySelector('#kp-onay-metin').textContent=o.metin||'Devam edilsin mi?';
-    evet.textContent=o.evet||'Evet';evet.className='btn '+(o.tehlike?'tehlike':'basari');
+    evet.textContent=o.evet||'Evet';evet.className='btn '+(o.tehlike?'tehlike':o.uyari?'uyari':'basari');sebep.maxLength=o.sebepUzunluk||500;  /* 2.6.3: red nedeni 300 */
     sebepAlan.classList.toggle('gizli',!o.sebep);sebepAlan.querySelector('span').textContent=o.sebep||'';sebep.value='';
     cubuk.classList.toggle('pencerede',!!modalIc);cubuk.classList.remove('gizli');
     var onceki=document.activeElement;
@@ -58,7 +58,7 @@ window.Panel = (function () {
     });
   }
   function kisayolIzinleri(k){
-    var izin={kt:!!k.izin_kt&&!k.silindi,yorum:!!k.izin_yorum,duzenle:!!k.izin_duzenle&&!k.silindi,sil:!!k.izin_sil&&!k.silindi};
+    var izin={kt:!!k.izin_kt&&!k.silindi,red:!!k.izin_kt&&!k.silindi&&!k.kt&&!k.red,yorum:!!k.izin_yorum,duzenle:!!k.izin_duzenle&&!k.silindi,sil:!!k.izin_sil&&!k.silindi};
     Array.prototype.forEach.call(document.querySelectorAll('#m-kisayol-ipucu [data-kisayol], #m-kisayollar [data-kisayol]'),function(e){e.classList.toggle('gizli',!izin[e.getAttribute('data-kisayol')]);});
     var t=document.getElementById('m-taslak-notu');if(t)t.classList.toggle('gizli',!k.izin_yorum);
   }
@@ -94,7 +94,7 @@ window.Panel = (function () {
     t.className='toast';clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.className='toast gizli';t.textContent='';},ms||5000);
     t.querySelector('button').addEventListener('click',function(){clearTimeout(toastTimer);t.className='toast gizli';t.textContent='';fn();});
   }
-  var ISLEM_ADLARI={onayla:'Onaylandı',onay_kaldir:'Onay kaldırıldı',duzenle:'Düzenlendi',sil:'Silindi',geri_al:'Geri alındı',yorum_ekle:'Yorum eklendi',soru_yonelt:'Soru yöneltildi',yanit_ekle:'Yanıt eklendi',gyazo_istek:'Gyazo dönüşümü istendi',arsiv_esle:'Arşiv görseli eşlendi',ice_aktar:'İçe aktarıldı',telegram_kayit:'Telegram ile eklendi',bot_kayit:'Telegram ile eklendi',panel_kanit_ekle:'Panelden eklendi',
+  var ISLEM_ADLARI={onayla:'Onaylandı',onay_kaldir:'Onay kaldırıldı',reddet:'Reddedildi',red_kaldir:'Red geri alındı',duzenle:'Düzenlendi',sil:'Silindi',geri_al:'Geri alındı',yorum_ekle:'Yorum eklendi',soru_yonelt:'Soru yöneltildi',yanit_ekle:'Yanıt eklendi',gyazo_istek:'Gyazo dönüşümü istendi',arsiv_esle:'Arşiv görseli eşlendi',ice_aktar:'İçe aktarıldı',telegram_kayit:'Telegram ile eklendi',bot_kayit:'Telegram ile eklendi',panel_kanit_ekle:'Panelden eklendi',
     /* 2.5.0 (B): düzeltme talepleri ve projeye taşıma */
     talep_ac:'Düzeltme talebi açıldı',talep_geri_cek:'Düzeltme talebi geri çekildi',talep_yapildi:'Düzeltme talebi uygulandı',talep_reddet:'Düzeltme talebi reddedildi',proje_tasi:'Başka projeye taşındı',kategori_duzelt:'Kategori düzeltildi',
     kilit_kaldir:'İnceleme kilidi kaldırıldı'};  /* 2.5.1 (G) */
@@ -360,9 +360,11 @@ window.Panel = (function () {
       if(tus==='u'||tus==='U'){var gb=document.querySelector('#toast:not(.gizli) button[data-toast-geri]');if(gb){e.preventDefault();gb.click();return;}}  /* "Geri al" tostu açıkken U: modalın odak kapanı tosttaki düğmeye Tab ile ulaşılmasına izin vermez */
       if(!acikKayit)return;
       /* Sıradaki kayıt yüklenirken eski kaydın düğmeleri ekranda durur: kısayollar sessizce yok sayılır (yanlış kayıt onaylanmaz, "Geri al" tostu silinmez). */
-      if(kayitYukleniyor||onaySuruyor||String(acikKayit.id)!==String(acikId)){if(/^[oOsSdD]$/.test(tus)||tus==='Delete')e.preventDefault();return;}
-      if(kilitliMi()&&(/^[oOdD]$/.test(tus)||tus==='Delete')){e.preventDefault();kilitIpucu();return;}  /* 2.5.1 (G): başkası inceliyor */
-      if(tus==='o'||tus==='O'){e.preventDefault();if(e.repeat||formOpen())return;var b=islemDugmesi('kt-sonraki');if(b)b.click();else bilgiToast(acikKayit.kt?'Bu kayıt zaten onaylı.':acikKayit.silindi?'Silinmiş kayıt onaylanamaz.':'Bu projede onay yetkiniz yok.');return;}
+      if(kayitYukleniyor||onaySuruyor||String(acikKayit.id)!==String(acikId)){if(/^[oOsSdDrR]$/.test(tus)||tus==='Delete')e.preventDefault();return;}
+      if(kilitliMi()&&(/^[oOdDrR]$/.test(tus)||tus==='Delete')){e.preventDefault();kilitIpucu();return;}  /* 2.5.1 (G): başkası inceliyor */
+      if(tus==='o'||tus==='O'){e.preventDefault();if(e.repeat||formOpen())return;var b=islemDugmesi('kt-sonraki');if(b)b.click();else bilgiToast(acikKayit.kt?'Bu kayıt zaten onaylı.':acikKayit.silindi?'Silinmiş kayıt onaylanamaz.':acikKayit.red&&acikKayit.izin_kt?'Reddedilmiş kayıt: "Onayla" ya da "Reddi geri al" düğmesini kullanın.':'Bu projede onay yetkiniz yok.');return;}
+      /* 2.6.3: R reddet (neden sorulur) */
+      if(tus==='r'||tus==='R'){e.preventDefault();if(e.repeat||formOpen())return;var rd=islemDugmesi('reddet');if(rd)rd.click();else bilgiToast(acikKayit.silindi?'Silinen kayıt reddedilemez; önce geri alın.':acikKayit.kt&&acikKayit.izin_kt?'Onaylı kayıt reddedilemez; önce onayı kaldırın.':acikKayit.red?'Bu kayıt zaten reddedildi.':'Bu projede onay yetkiniz yok.');return;}
       if(tus==='s'||tus==='S'){e.preventDefault();if(yf.classList.contains('gizli')){bilgiToast('Bu kayıtta soru sorma yetkiniz yok.');return;}var kutu=document.getElementById('m-konusma-kutu');if(kutu)kutu.open=true;var alan=yf.elements.yorum;try{alan.scrollIntoView({block:'center'});}catch(_){}alan.focus();return;}
       if(tus==='d'||tus==='D'){e.preventDefault();if(formOpen())return;var d=islemDugmesi('duzenle');if(d)d.click();else bilgiToast('Bu kayıtta düzenleme yetkiniz yok.');return;}
       if(tus==='Delete'){e.preventDefault();var sl=islemDugmesi('sil');if(sl)sl.click();else bilgiToast('Bu kayıtta silme yetkiniz yok.');return;}
@@ -513,7 +515,7 @@ window.Panel = (function () {
       var proje=e&&e.veri&&e.veri.proje?String(e.veri.proje):'';
       document.getElementById('modal-baslik').textContent='Kayıt açılamadı';
       var p=document.getElementById('m-proje');p.textContent='';p.style.background='';p.style.color='';p.classList.add('gizli');
-      document.getElementById('m-kategori').textContent='';document.getElementById('m-kt').classList.add('gizli');document.getElementById('m-bekliyor').classList.add('gizli');beklemeYaz(null);document.getElementById('m-durum').innerHTML='';
+      document.getElementById('m-kategori').textContent='';document.getElementById('m-kt').classList.add('gizli');document.getElementById('m-bekliyor').classList.add('gizli');document.getElementById('m-red').classList.add('gizli');beklemeYaz(null);document.getElementById('m-durum').innerHTML='';
       var n=neighbours();document.getElementById('m-konum').textContent=n.i>=0?(n.i+1)+' / '+n.ids.length:'';modal.querySelector('.modal-onceki').disabled=!n.prev;modal.querySelector('.modal-sonraki').disabled=!n.next;
       var onay=document.getElementById('m-onay-ozet');onay.textContent='';onay.classList.remove('onayli');
       document.getElementById('m-butonlar').innerHTML='';var notu=document.getElementById('m-eylem-notu');notu.textContent='';notu.classList.add('gizli');
@@ -574,10 +576,10 @@ window.Panel = (function () {
       document.getElementById('m-yorumlar').innerHTML=comments.map(function(x){var type={soru:'Soru',yanit:'Yanıt',yorum:'Yorum'}[x.tur]||'Yorum';return '<li id="yorum-'+x.id+'"><div class="yorum-baslik"><b>'+esc(x.kullanici)+'</b><span class="etiket-kucuk">'+type+'</span><small>'+esc(x.zaman)+(x.alici?' · Alıcı: '+(String(x.alici).indexOf('tg:')===0?'Ekleyen (Telegram)':esc(x.alici)):'')+'</small></div>'+(x.yanit_id?'<small>Yanıt: <a href="#yorum-'+x.yanit_id+'">#'+x.yanit_id+'</a></small>':'')+'<p>'+esc(x.metin)+'</p>'+(k.izin_yorum?'<button class="btn kucuk" type="button" data-yanit="'+x.id+'">Yanıtla</button>':'')+'</li>';}).join('')||'<li class="bos">Henüz yorum yok.'+(k.izin_yorum?' İlk notu aşağıdan ekleyebilirsiniz.':'')+'</li>';
       var p=document.getElementById('m-proje');p.textContent=k.proje||'—';p.style.background=k.renk||'#64748b';p.style.color=yaziRengi(k.renk);
       var mk=document.getElementById('m-kategori');mk.textContent=k.kategori_basligi||k.kategori||'';mk.title=k.kategori_gosterim||'';mk.classList.toggle('kategori-rozet',!!k.kategori_basligi&&!k.kategori_manuel);mk.classList.toggle('kategori-manuel',!!k.kategori_manuel);  /* 2.6.0-S1 (S1-07): kaynağı ne olursa olsun katalog kategorisi aynı çip */kategoriHucre(k);
-      document.getElementById('m-kt').classList.toggle('gizli',!k.kt);document.getElementById('m-bekliyor').classList.toggle('gizli',!!k.kt||!!k.silindi);
+      document.getElementById('m-kt').classList.toggle('gizli',!k.kt);document.getElementById('m-bekliyor').classList.toggle('gizli',!!k.kt||!!k.silindi||!!k.red);document.getElementById('m-red').classList.toggle('gizli',!k.red||!!k.silindi);  /* 2.6.3 */
       beklemeYaz(k.bekleme);
       var onayYok=document.getElementById('m-onay-yok');if(onayYok)onayYok.classList.toggle('gizli',!k.onay_uyari);
-      var onay=document.getElementById('m-onay-ozet');onay.textContent=k.kt?(k.kt_kim?'Onaylayan: '+k.kt_kim+(k.kt_zaman?' · '+k.kt_zaman:''):'Eski kaynaktan onaylı aktarıldı; onaylayan kişi bilgisi yok.'):(k.silindi?'Silinmiş kayıt'+(k.silen?' · silen: '+k.silen:'')+(k.silme_zamani?' · '+k.silme_zamani:''):'Onay bekliyor');onay.classList.toggle('onayli',!!k.kt);
+      var onay=document.getElementById('m-onay-ozet');onay.textContent=(k.red&&!k.silindi)?('Reddeden: '+(k.red_kim||'—')+(k.red_zaman?' · '+k.red_zaman:'')+(k.red_neden?'\nNeden: '+k.red_neden:'')):k.kt?(k.kt_kim?'Onaylayan: '+k.kt_kim+(k.kt_zaman?' · '+k.kt_zaman:''):'Eski kaynaktan onaylı aktarıldı; onaylayan kişi bilgisi yok.'):(k.silindi?'Silinmiş kayıt'+(k.silen?' · silen: '+k.silen:'')+(k.silme_zamani?' · '+k.silme_zamani:''):'Onay bekliyor');onay.classList.toggle('onayli',!!k.kt);onay.classList.toggle('reddedildi',!!k.red&&!k.silindi);
       var state=[];if(k.silindi)state.push('<span class="etiket-kucuk kirmizi-arka">Silindi'+(k.silen?' ('+esc(k.silen)+')':'')+'</span>');else if(k.excel_durum==='silinmis')state.push('<span class="etiket-kucuk gri-arka">Eski kaynakta yok</span>');if(k.bekleyen_hata)state.push('<span class="etiket-kucuk kirmizi-arka">İşlem hatası</span>');else if(k.bekleyen_islem)state.push('<span class="etiket-kucuk turuncu-arka">İşleniyor</span>');document.getElementById('m-durum').innerHTML=state.join(' ');
       /* Görseller */
       gorseller=[];var v='?v='+encodeURIComponent(k.guncelleme||k.surum||'');
@@ -602,7 +604,8 @@ window.Panel = (function () {
       var buttons=[],notlar=[],gy=k.gyazo_is||null,gyPending=!!(gy&&gy.pending)||!!k.gyazo_bekliyor;
       if(!k.silindi){
         /* 2.4.0: birincil "Onayla ve sonraki" (O); ikincil "Onayla" pencerede kalır. */
-        if(k.izin_kt)buttons.push(k.kt?'<button class="btn" type="button" data-islem="kt" data-deger="0">Onayı kaldır</button>':'<button class="btn basari" type="button" data-islem="kt-sonraki" data-deger="1" title="Onaylar ve bu sayfadaki sıradaki bekleyen kaydı açar (kısayol: O)">Onayla ve sonraki</button><button class="btn" type="button" data-islem="kt" data-deger="1" title="Onaylar, bu kayıtta kalır">Onayla</button>');
+        /* 2.6.3: Reddet yalnız onay bekleyen kayıtta (onaylıda önce "Onayı kaldır"); reddedilmiş kayıtta "Reddi geri al" ve "Onayla". */
+        if(k.izin_kt)buttons.push(k.kt?'<button class="btn" type="button" data-islem="kt" data-deger="0">Onayı kaldır</button>':k.red?'<button class="btn birincil" type="button" data-islem="red-geri" title="Kayıt yeniden onay bekler">Reddi geri al</button><button class="btn basari" type="button" data-islem="kt" data-deger="1" title="Reddi kaldırır ve onaylar">Onayla</button>':'<button class="btn basari" type="button" data-islem="kt-sonraki" data-deger="1" title="Onaylar ve bu sayfadaki sıradaki bekleyen kaydı açar (kısayol: O)">Onayla ve sonraki</button><button class="btn" type="button" data-islem="kt" data-deger="1" title="Onaylar, bu kayıtta kalır">Onayla</button><button class="btn uyari" type="button" data-islem="reddet" title="Kaydı geçersiz sayar; neden isteğe bağlı (kısayol: R)">Reddet</button>');
         if(k.izin_duzenle)buttons.push('<button class="btn" type="button" data-islem="duzenle">Düzenle</button>');
         /* 2.6.0-Q: Gyazo eylemleri yalnız süperadmin ve sahipte (izin_gyazo); anahtar yokken devre dışı görünür (anahtarın kendisi gelmez). */
         if(k.izin_gyazo)gyazoDugmeleri(k,gy,gyPending).forEach(function(b){buttons.push(b);});
@@ -629,7 +632,7 @@ window.Panel = (function () {
       /* 2.6.0 (R): "İşlem geçmişi" bölümü yalnız süperadmin/sahipte (gecmis_olur). */
       document.getElementById('m-gecmis-kutu').classList.toggle('gizli',!k.gecmis_olur);
       var history=k.gecmis||[];document.getElementById('m-gecmis-sayi').textContent=history.length;
-      document.getElementById('m-gecmis').innerHTML=history.map(function(h){var basit=h.islem==='onayla'||h.islem==='onay_kaldir'||h.islem==='sil'||h.islem==='geri_al';var detail=h.yeni&&!basit?'<small>'+esc(h.yeni)+'</small>':'';var sebep=h.aciklama?' · '+(h.islem==='sil'?'Sebep: ':'Not: ')+esc(h.aciklama):'';return '<li><time>'+esc(h.zaman)+'</time><div><span class="islem">'+esc(islemAdi(h.islem))+'</span> · '+esc(h.kullanici)+sebep+detail+'</div></li>';}).join('')||'<li><time>—</time><div>Henüz işlem yok.</div></li>';
+      document.getElementById('m-gecmis').innerHTML=history.map(function(h){var basit=h.islem==='onayla'||h.islem==='onay_kaldir'||h.islem==='sil'||h.islem==='geri_al'||h.islem==='reddet'||h.islem==='red_kaldir';var detail=h.yeni&&!basit?'<small>'+esc(h.yeni)+'</small>':'';var sebep=h.aciklama?' · '+(h.islem==='reddet'?'Neden: ':h.islem==='sil'?'Sebep: ':'Not: ')+esc(h.aciklama):'';if(h.islem==='red_kaldir'){try{var eskiRed=JSON.parse(h.eski||'{}');if(eskiRed&&eskiRed.red_neden)sebep=' · Kaldırılan red nedeni: '+esc(eskiRed.red_neden);}catch(_){}}return '<li><time>'+esc(h.zaman)+'</time><div><span class="islem">'+esc(islemAdi(h.islem))+'</span> · '+esc(h.kullanici)+sebep+detail+'</div></li>';}).join('')||'<li><time>—</time><div>Henüz işlem yok.</div></li>';
       if(lightboxBekliyor){lightboxBekliyor=false;if(gorseller.length)openLightbox();else toast('Bu kayıtta büyütülecek görsel yok.');}
       else if(lb&&lb.isOpen())openLightbox();
       if(bekleyenYorum&&String(k.id)===String(ilkAc))yorumVurgula();
@@ -660,7 +663,7 @@ window.Panel = (function () {
       return errors.filter(function(x,i,a){return a.indexOf(x)===i;});}
     /* 2.4.0: Onayla ve sonraki → onay, 5 sn "Geri al" tostu, sayfadaki sıradaki bekleyen kayıt açılır; yoksa "bitti" notu. */
     var bittiNotu=null,onaySuruyor=false;
-    function sonrakiBekleyen(id){var ids=recordIds(),i=ids.indexOf(id);for(var j=i+1;j<ids.length;j++){var c=cardOf(ids[j]);if(c&&c.getAttribute('data-kt')!=='1'&&c.getAttribute('data-silindi')!=='1'&&c.getAttribute('data-izin-kt')!=='0'&&!c.classList.contains('cikarildi'))return ids[j];}return null;}  /* yalnız okunan projelerin kayıtları atlanır (data-izin-kt="0") */
+    function sonrakiBekleyen(id){var ids=recordIds(),i=ids.indexOf(id);for(var j=i+1;j<ids.length;j++){var c=cardOf(ids[j]);if(c&&c.getAttribute('data-kt')!=='1'&&c.getAttribute('data-silindi')!=='1'&&c.getAttribute('data-red')!=='1'&&c.getAttribute('data-izin-kt')!=='0'&&!c.classList.contains('cikarildi'))return ids[j];}return null;}  /* yalnız okunan projelerin kayıtları atlanır (data-izin-kt="0") */
     function onayGeriAl(id,surum){kayitPost('/kayit/'+id+'/kt',{deger:'0',surum:surum}).then(function(r){if(!r.ok)throw new Error(r.hata||'Onay geri alınamadı');kendiIslem(r);updateCard(id,'kt',{kt:0});bittiNotu=null;toast('Onay geri alındı; kayıt #'+id+' yeniden onay bekliyor.');openRecord(id,acan);}).catch(function(e){if(oturumKontrol(e))return;toast(e.message,true);});}
     function onaylaVeSonraki(k){if(onaySuruyor)return;onaySuruyor=true;var dugmeler=Array.prototype.slice.call(document.querySelectorAll('#m-butonlar button'));dugmeler.forEach(function(b){b.disabled=true;});
       kayitPost('/kayit/'+k.id+'/kt',{deger:'1',surum:k.surum}).then(function(r){if(!r.ok)throw new Error(r.hata||'İşlem yapılamadı');kendiIslem(r);updateCard(k.id,'kt',r);var sonraki=sonrakiBekleyen(k.id),surum=(+k.surum||0)+1;
@@ -680,6 +683,14 @@ window.Panel = (function () {
       var data=action==='kt'?{deger:button.getAttribute('data-deger')}:{};
       if(action==='gyazo'&&button.getAttribute('data-tekrar'))data.tekrar='1';
       /* 2.6.0-S1 (S1-11): Sil ve Geri al tarayıcının prompt()/confirm() kutusu yerine sayfa içi onay çubuğu */
+      /* 2.6.3: Reddet → sayfa içi onay çubuğu, isteğe bağlı neden (300 karakter); Reddi geri al doğrudan. */
+      if(action==='reddet'&&!button.hasAttribute('data-onaylandi')){
+        sayfaIciOnay({metin:'Kayıt reddedilecek: onay bekleyenlerden çıkar, "Reddedildi" olarak kalır (geri alınabilir).',sebep:'Red nedeni (isteğe bağlı)',sebepUzunluk:300,evet:'Evet, reddet',uyari:true}).then(function(r){
+          if(!r||acikKayit!==k)return;button.setAttribute('data-onaylandi',r.sebep||'');try{recordAction(action,button);}finally{button.removeAttribute('data-onaylandi');}});
+        return;}
+      if(action==='reddet'||action==='red-geri'){var redVeri={deger:action==='reddet'?'1':'0',surum:k.surum};if(action==='reddet')redVeri.sebep=button.getAttribute('data-onaylandi')||'';button.disabled=true;
+        kayitPost('/kayit/'+k.id+'/red',redVeri).then(function(r){if(!r.ok)throw new Error(r.hata||'İşlem yapılamadı');toast(r.red?'Kayıt reddedildi.':'Red geri alındı; kayıt yeniden onay bekliyor.');if(r.degisiklik!==false)kendiIslem(r);updateCard(k.id,'red',r);openRecord(k.id,acan);}).catch(function(e){button.disabled=false;if(oturumKontrol(e))return;toast(e.message,true);if(e.status===409)openRecord(k.id,acan);});
+        return;}
       if((action==='sil'||action==='geri_al')&&!button.hasAttribute('data-onaylandi')){
         sayfaIciOnay(action==='sil'?{metin:'Kayıt silinenlere taşınacak.',sebep:'Silme nedeni (isteğe bağlı)',evet:'Evet, sil',tehlike:true}:{metin:'Kayıt geri alınacak. Emin misiniz?',evet:'Evet, geri al'}).then(function(r){
           if(!r||acikKayit!==k)return;button.setAttribute('data-onaylandi',r.sebep||'');try{recordAction(action,button);}finally{button.removeAttribute('data-onaylandi');}});
@@ -714,18 +725,24 @@ window.Panel = (function () {
       kayitPost('/kayit/'+k.id+'/duzenle',d).then(function(r){if(!r.ok)throw new Error(r.hata||'Kaydedilemedi');if(r.degisiklik!==false)kendiIslem(r);toast(r.degisiklik===false?'Değişiklik yok.':'Kaydedildi.');form.classList.add('gizli');var c=cardOf(k.id);if(c){var b=c.querySelector('.satir1 b, .galeri-bilgi b, td.k-personel b');if(b)b.textContent=d.personel||'—';}openRecord(k.id,acan);  /* 2.5.1 (H): kategori hücresi openRecord'da sunucunun başlığıyla yenilenir (kategoriHucre) */}).catch(function(e){if(oturumKontrol(e))return;if(e.status===409){formHata.textContent=e.message;formHata.classList.remove('gizli');toastEylem(e.message,'Yenile',function(){openRecord(k.id,acan);});}else{formHata.textContent=e.message;formHata.classList.remove('gizli');toast(e.message,true);}}).then(function(){btn.disabled=false;});}
     function sayacGuncelle(card,action,r){
       function bump(name,delta){var el=document.getElementById('sayac-'+name);if(!el)return;el.textContent=Math.max(0,(parseInt(el.textContent,10)||0)+delta);}
-      var kt=card.getAttribute('data-kt')==='1',silindi=card.getAttribute('data-silindi')==='1';
-      if(action==='kt'&&!silindi&&!!r.kt!==kt){bump('bekleyen',r.kt?-1:1);bump('onayli',r.kt?1:-1);}
-      if(action==='sil'&&!silindi){bump(kt?'onayli':'bekleyen',-1);bump('silinen',1);}
-      if(action==='geri_al'&&silindi){bump(kt?'onayli':'bekleyen',1);bump('silinen',-1);}
+      var kt=card.getAttribute('data-kt')==='1',silindi=card.getAttribute('data-silindi')==='1',red=card.getAttribute('data-red')==='1';
+      var bekleyenAdi=red?'reddedilen':'bekleyen';  /* 2.6.3: reddedilen kayıt "Reddedilen" sekmesinde sayılır */
+      if(action==='kt'&&!silindi&&!!r.kt!==kt){if(red){bump('reddedilen',r.kt?-1:1);bump('onayli',r.kt?1:-1);}else{bump('bekleyen',r.kt?-1:1);bump('onayli',r.kt?1:-1);}}
+      if(action==='red'&&!silindi&&!!r.red!==red){bump('bekleyen',r.red?-1:1);bump('reddedilen',r.red?1:-1);}
+      if(action==='sil'&&!silindi){bump(kt?'onayli':bekleyenAdi,-1);bump('silinen',1);}
+      if(action==='geri_al'&&silindi){bump(kt?'onayli':bekleyenAdi,1);bump('silinen',-1);}
     }
     function applyCard(card,action,r){
-      if(action==='kt'){card.setAttribute('data-kt',r.kt?'1':'0');card.classList.toggle('onayli',!!r.kt);var rz=card.querySelector('.durum-rozet');if(rz){rz.className='durum-rozet '+(r.kt?'onayli':'bekliyor');rz.textContent=r.kt?'Onaylı':'Bekliyor';}var br=card.querySelector('.bekleme-rozet');if(br)br.classList.toggle('gizli',!!r.kt);}
+      var eskiRed=card.getAttribute('data-red')==='1';
+      if(action==='kt'){card.setAttribute('data-kt',r.kt?'1':'0');if(r.kt)card.setAttribute('data-red','0');card.classList.toggle('onayli',!!r.kt);var rz=card.querySelector('.durum-rozet');if(rz){rz.className='durum-rozet '+(r.kt?'onayli':'bekliyor');rz.textContent=r.kt?'Onaylı':'Bekliyor';}var br=card.querySelector('.bekleme-rozet');if(br)br.classList.toggle('gizli',!!r.kt);}
+      /* 2.6.3: Reddet / Reddi geri al: rozet "Reddedildi" ↔ "Bekliyor" (liste, kart ve galeri) */
+      if(action==='red'){card.setAttribute('data-red',r.red?'1':'0');var rr=card.querySelector('.durum-rozet');if(rr&&!rr.classList.contains('onay-yok')){rr.className='durum-rozet '+(r.red?'reddedildi':'bekliyor');rr.textContent=r.red?'Reddedildi':'Bekliyor';}var bk=card.querySelector('.bekleme-rozet');if(bk)bk.classList.toggle('gizli',!!r.red);}
       if(action==='sil'){card.setAttribute('data-silindi','1');card.classList.add('silik');}
       if(action==='geri_al'){card.setAttribute('data-silindi','0');card.classList.remove('silik');}
-      var remove=(action==='kt'&&durumFiltresi==='bekleyen'&&r.kt)||(action==='kt'&&durumFiltresi==='onayli'&&!r.kt)||(action==='sil'&&durumFiltresi!=='hepsi'&&durumFiltresi!=='silinen')||(action==='geri_al'&&durumFiltresi==='silinen');
+      var remove=(action==='kt'&&durumFiltresi==='bekleyen'&&r.kt)||(action==='kt'&&durumFiltresi==='onayli'&&!r.kt)||(action==='kt'&&durumFiltresi==='reddedilen'&&r.kt&&eskiRed)||(action==='red'&&durumFiltresi==='bekleyen'&&r.red)||(action==='red'&&durumFiltresi==='reddedilen'&&!r.red)||(action==='sil'&&durumFiltresi!=='hepsi'&&durumFiltresi!=='silinen')||(action==='geri_al'&&durumFiltresi==='silinen');
       if(remove)card.classList.add('cikarildi');
       else if(action==='kt'&&((durumFiltresi==='bekleyen'&&!r.kt)||(durumFiltresi==='onayli'&&r.kt)))card.classList.remove('cikarildi');  /* 2.4.0: "Geri al" */
+      else if(action==='red'&&((durumFiltresi==='bekleyen'&&!r.red)||(durumFiltresi==='reddedilen'&&r.red)))card.classList.remove('cikarildi');
     }
     function updateCard(id,action,r){var card=cardOf(id);if(!card)return;sayacGuncelle(card,action,r);applyCard(card,action,r);}
     /* 2.4.0: tablo görünümünde küçük resmin üzerine gelince ya da odaklanınca büyük önizleme (telefonda yok; Esc kapatır). */
@@ -973,7 +990,7 @@ window.Panel = (function () {
     document.addEventListener('click',function(e){if(box.classList.contains('gizli'))return;if(box.contains(e.target)||zil.contains(e.target))return;/* 2.3.3: özet karttaki "Bildirimleri aç" listeyi hemen geri kapatmasın. */if(e.target.closest&&e.target.closest('#bildirim-popuplar'))return;openBox(false);});
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!box.classList.contains('gizli')){openBox(false);zil.focus();}});
     if(clean)clean.addEventListener('click',function(){clean.disabled=true;postBildirim({hepsi:true},{hepsi:'1'}).then(function(){last=null;render({bildirimler:[],okunmamis:0,sayac:null,degisiklik:stamp});/* 2.6.0-S2 */bildirimSayfasinaYansit(null);toast('Bildirimler okundu işaretlendi.');openBox(false);}).catch(function(e){toast(e.message,true);}).then(function(){clean.disabled=false;});});
-    var TUR_ADLARI={soru:'Soru',yanit:'Yanıt',yorum:'Yorum',onay:'Onay',onay_kaldir:'Onay kaldırıldı',kanit:'Yeni kanıt',hatirlatma:'Hatırlatma',talep:'Düzeltme talebi'};
+    var TUR_ADLARI={soru:'Soru',yanit:'Yanıt',yorum:'Yorum',onay:'Onay',red:'Red',onay_kaldir:'Onay kaldırıldı',kanit:'Yeni kanıt',hatirlatma:'Hatırlatma',talep:'Düzeltme talebi'};
     function recordURL(k){var id=k.kayit_id||k.id;return '/kayitlar?proje='+encodeURIComponent(k.proje||'')+'&durum=hepsi&ac='+encodeURIComponent(id||'');}
     function markRead(id,target){postBildirim({ids:[id]},{id:id}).then(function(){if(target)window.location.href=target;else{/* 2.6.0-S2 */bildirimSayfasinaYansit(id);poll(true);}}).catch(function(e){if(target)window.location.href=target;else toast(e.message,true);});}
     /* 2.5.0 (D): zilde en fazla TEK sabit satır ("Onayınızı bekleyen N kayıt var…"); hatırlatma satırları listede ayrıca görünmez,

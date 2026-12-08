@@ -14,7 +14,7 @@
   <div class="filtre-temel">
     <div class="ara-alani"><label for="denetim-ara">Ara</label><input id="denetim-ara" name="q" value="{{ flt.get('q', q|default('')) }}" placeholder="Kayıt no, personel, kullanıcı, açıklama{{ ', IP' if ip_goster }}" title="Kayıt numarası (ör. 1234 ya da #1234), kayıt anahtarı, personel, kullanıcı, işlem, açıklama{{ ' ve IP adresi' if ip_goster }} içinde arar"></div>
     <div><label for="denetim-aktor">Kullanıcı</label><input id="denetim-aktor" name="kullanici" value="{{ flt.get('kullanici','') }}" placeholder="Kullanıcı adı"></div>
-    <div><label for="denetim-islem">İşlem</label><input id="denetim-islem" name="islem" value="{{ flt.get('islem','') }}" placeholder="Örn. onayla, sil" list="islem-listesi"></div>
+    <div><label for="denetim-islem">İşlem</label><input id="denetim-islem" name="islem" value="{{ flt.get('islem','') }}" placeholder="Örn. onayla, reddet, sil" list="islem-listesi"></div>
     <div><label for="denetim-proje">Proje</label><select id="denetim-proje" name="proje"><option value="">Tüm yetkili projeler</option>{% for p in projeler() %}<option value="{{ p }}" {{ 'selected' if flt.get('proje','') == p }}>{{ p }}</option>{% endfor %}</select></div>
     <button class="btn birincil" type="submit">Uygula</button>
     {% if flt.get('q') or flt.get('kullanici') or flt.get('islem') or flt.get('proje') or flt.get('tarih1') or flt.get('tarih2') %}<a class="btn" href="{{ url_for('denetim') }}">Temizle</a>{% endif %}

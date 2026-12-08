@@ -4,6 +4,8 @@
    - Toplu onay (proje ya da bant; yalnız sayfadaki satırlar): sayfa içi onay çubuğu → POST /kayitlar/toplu-kt (300'lük parçalar, sürüm denetimi), "Geri al".
    - 2.5.1 (G): kaydı başkası inceliyorsa (inceleme kilidi) satır onayı 409 alır ve sunucunun iletisi gösterilir; toplu onay o satırları
      atlar ve "N kayıt başkası incelediği için atlandı (adlar)" yazar.
+   - 2.6.3: satırda Reddet: aynı onay çubuğu neden alanıyla açılır → POST /kayit/<id>/red; satır kalkar, "Geri al" reddi geri alır.
+     Toplu red yoktur.
    - Süzgeçler (bant, proje, kategori) bu tarayıcıda kullanıcı başına hatırlanır: localStorage 'kp.bekleyen.<kullanıcı>'.
      Adresteki ?bant= / ?proje= / ?kategori= kayıtlı seçimin önüne geçer; bant=en_eski en eski dolu bandı seçer. */
 (function () {
@@ -19,6 +21,7 @@
   var temizleDugme = document.getElementById('bo-temizle');
   var cubuk = document.getElementById('bo-onay-cubugu'), cubukMetin = document.getElementById('bo-onay-metin');
   var evet = document.getElementById('bo-onay-evet'), vazgec = document.getElementById('bo-onay-vazgec');
+  var sebepAlan = cubuk ? cubuk.querySelector('.bo-onay-sebep') : null, sebepGirdi = document.getElementById('bo-onay-sebep');  /* 2.6.3 */
   var suzgec = {bant: '', proje: '', kategori: ''}, bekleyenIslem = null, mesgul = false;
 
   /* Sayfaya sığmayan bekleyenler (proje × bant başına en eski GRUP_SINIRI kayıt gösterilir): [{p, b, k, n}].
@@ -122,6 +125,7 @@
     if (b) { var kod = b.getAttribute('data-bo-bant-sec'); suzgec.bant = (suzgec.bant === kod) ? '' : kod; suzgecDegisti(); return; }
     if (t.closest('#bo-temizle,[data-bo-temizle]')) { suzgec = {bant: '', proje: '', kategori: ''}; suzgecDegisti(); return; }
     var o = t.closest('[data-bo-onayla]'); if (o) { e.preventDefault(); e.stopPropagation(); tekOnay(o.closest('.bo-satir'), o); return; }
+    var rd = t.closest('[data-bo-reddet]'); if (rd) { e.preventDefault(); e.stopPropagation(); redSor(rd.closest('.bo-satir'), rd); return; }
     var tp = t.closest('[data-bo-toplu]'); if (tp) { e.preventDefault(); e.stopPropagation(); topluSor(tp); return; }
   }, true);
   if (secProje) secProje.addEventListener('change', function () { suzgec.proje = secProje.value; suzgecDegisti(); });
@@ -164,6 +168,44 @@
     }).catch(hata);
   }
 
+  /* ---- 2.6.3: tek kayıt Reddet (neden alanlı onay çubuğu; toplu red yok) ---- */
+  function cubukBicim(red) {
+    cubuk.classList.toggle('red', !!red);
+    if (sebepAlan) sebepAlan.classList.toggle('gizli', !red);
+    if (sebepGirdi) sebepGirdi.value = '';
+    evet.textContent = red ? 'Evet, reddet' : 'Evet, onayla'; evet.className = 'btn ' + (red ? 'uyari' : 'basari');
+  }
+  function redSor(li, dugme) {
+    if (!li || mesgul || onaylandi(li)) return;
+    bekleyenIslem = {red: true, li: li, dugme: dugme};
+    cubukBicim(true);
+    cubukMetin.textContent = 'Kayıt #' + li.getAttribute('data-id') + ' reddedilecek: onay bekleyenlerden çıkar, "Reddedildi" olarak kalır (geri alınabilir).';
+    cubuk.classList.remove('gizli'); evet.disabled = false; (sebepGirdi || evet).focus();
+  }
+  function tekRed() {
+    var is = bekleyenIslem; if (!is || mesgul) return;
+    var li = is.li, id = li.getAttribute('data-id'), s = surum(li), neden = sebepGirdi ? sebepGirdi.value.trim().slice(0, 300) : '';
+    mesgul = true; evet.disabled = true;
+    P.kayitPost('/kayit/' + id + '/red', {deger: '1', sebep: neden, surum: s}).then(function (r) {
+      if (!r.ok) throw new Error(r.hata || 'Reddedilemedi.');
+      kendi(r); li.setAttribute('data-surum', s + 1); li.setAttribute('data-red', '1'); li.classList.add('cikarildi');
+      kapatCubuk(); guncelle(); P.zilYenile();
+      P.toastGeriAl('Kayıt #' + id + ' reddedildi.', 'Geri al', function () { redGeriAl(li); }, 8000);
+    }).catch(function (e) {
+      kapatCubuk();
+      if (e.status === 409 && e.veri && e.veri.kilit) { kilitRozeti(li, e.veri.kilit); P.toast(e.message, true); return; }
+      if (e.status === 409) { P.toast('Kayıt #' + id + ' bu arada değişmiş; sayfayı yenileyin.', true); return; } hata(e);
+    }).then(function () { mesgul = false; evet.disabled = false; });
+  }
+  function redGeriAl(li) {
+    var id = li.getAttribute('data-id'), s = surum(li);
+    P.kayitPost('/kayit/' + id + '/red', {deger: '0', surum: s}).then(function (r) {
+      if (!r.ok) throw new Error(r.hata || 'Red geri alınamadı.');
+      kendi(r); li.setAttribute('data-surum', s + 1); li.setAttribute('data-red', '0'); li.classList.remove('cikarildi'); guncelle(); P.zilYenile();
+      P.toast('Red geri alındı; kayıt #' + id + ' yeniden bekliyor.');
+    }).catch(hata);
+  }
+
   /* ---- toplu onay: sayfa içi onay çubuğu ---- */
   function hedefSatirlar(dugme) {
     var tur = dugme.getAttribute('data-bo-toplu'), h = (dugme.getAttribute('data-bo-hedef') || '').split('|');
@@ -178,7 +220,7 @@
     var liste = hedefSatirlar(dugme); if (!liste.length) { P.toast('Bu grupta onaylanacak kayıt yok.'); return; }
     var h = (dugme.getAttribute('data-bo-hedef') || '').split('|');
     var neresi = h[0] + (dugme.getAttribute('data-bo-toplu') === 'bant' ? ' · ' + (BANT_ADI[h[1]] || h[1]) : '') + (suzgec.kategori && secKategori && secKategori.selectedIndex > 0 ? ' · ' + secKategori.options[secKategori.selectedIndex].textContent.trim() : '');
-    bekleyenIslem = {liste: liste, neresi: neresi, dugme: dugme};
+    bekleyenIslem = {liste: liste, neresi: neresi, dugme: dugme}; cubukBicim(false);
     var kilitli = liste.filter(function (li) { return li.hasAttribute('data-kilit-kim'); }).length;  /* 2.5.1 (G) */
     cubukMetin.textContent = liste.length + ' kayıt onaylanacak (' + neresi + ').' + (kilitli ? ' (' + kilitli + ' kayıt şu an başkası incelediği için atlanacak.)' : '') + ' Görselleri kontrol ettiyseniz onaylayın.';
     cubuk.classList.remove('gizli'); evet.disabled = false; evet.focus();
@@ -218,7 +260,8 @@
       guncelle(); P.zilYenile(); P.toast(n + ' kaydın onayı geri alındı.');
     }).catch(hata);
   }
-  if (evet) evet.addEventListener('click', topluOnay);
+  if (evet) evet.addEventListener('click', function () { if (bekleyenIslem && bekleyenIslem.red) tekRed(); else topluOnay(); });
+  if (sebepGirdi) sebepGirdi.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (bekleyenIslem && bekleyenIslem.red) tekRed(); } });
   if (vazgec) vazgec.addEventListener('click', function () { var d = bekleyenIslem && bekleyenIslem.dugme; kapatCubuk(); if (d) d.focus(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && bekleyenIslem) { e.preventDefault(); kapatCubuk(); } });
 

@@ -23,6 +23,15 @@ Panelde `admin` yetkisi süper admindir. Takım admini (`OF`, `OF:oku,kt` gibi) 
 
 Telegram’da `/yardim_admin` yeni komut listesini gösterir. Bot duraklatılmışken Telegram’dan devam komutu alınamaz; site üzerinden Sürdür seçilmelidir. İşlemler denetim kaydına yazılır. Ağ hataları ve kalıcı gelen/giden kuyruk, kanıt kayıtlarını çoğaltmadan yeniden denemeyi destekler.
 
+## Kayıt onayı ve reddi (2.6.3)
+
+Panelde onay yetkisi (`kt`) olan kullanıcı kayıt penceresinde **Onayla**, **Onayı kaldır**, **Reddet** (isteğe bağlı neden,
+300 karakter) ve reddedilmiş kayıtta **Reddi geri al** düğmelerini görür; Bekleyen onaylar sayfasında satır başına Reddet vardır
+(toplu red yok). Onaylı kayıt önce onayı kaldırılmadan, silinmiş kayıt önce geri alınmadan reddedilemez. Uç: `POST
+/kayit/<id>/red` (`deger=1` reddet, `deger=0` geri al, `sebep`, `surum`). İşlem Geçmişi kodları: `reddet` ("Red"),
+`red_kaldir` ("Red geri alma"). Telegram'daki ekleyene giden mesaj `BOT_RED_BILDIRIMI` ile açılır/kapanır (varsayılan açık).
+Salt okunur denetim: `SELECT proje,COUNT(*) FROM kayitlar WHERE red=1 AND silindi=0 GROUP BY proje;`
+
 ## Roller ve Telegram admin kimliği (2.5.0)
 
 2.5.0'dan itibaren süperadmin **firma yöneticisidir**: bütün projeleri ve kayıtları, Kullanıcılar, Proje / Kategoriler, Düzeltme talepleri ve Kişiler sayfalarını görür; Bot yönetimi, Arşiv, Yedekler, Çalışma ayarları, API anahtarları, Erişim sınırı, Sistem durumu ve Veri aktarımı yalnız **sahip** hesabına açıktır. Yukarıdaki tablodaki bot yönetimi sayfaları bu yüzden sahip içindir; Telegram kişilerinin onay / engel / sınır işlemleri ise süperadminin **Yönetim → Kişiler** sayfasındadır. Telegram `/admin` komutları (`ADMIN_IDS` + `ADMIN_PASSWORD`) panel rolünden bağımsızdır: `ADMIN_IDS` yalnız sistem sahibinin Telegram kimliği olmalı; firma yöneticisinin kimliği eklenmez.

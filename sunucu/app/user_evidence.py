@@ -12,12 +12,12 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from . import kategori_baslik
+from . import db, kategori_baslik
 
 _PAGE_SIZE = 50
 _STRICT_TG_ID = re.compile(r"[0-9]+\Z")
 _CONFIDENT_SOURCES = ("kesin", "telegram")
-_VALID_STATES = {"hepsi", "onayli", "bekleyen", "silinen"}
+_VALID_STATES = {"hepsi", "onayli", "bekleyen", "reddedilen", "silinen"}  # 2.6.3: reddedilen
 
 
 def _tg_id(value: Any) -> str:
@@ -241,7 +241,7 @@ def _safe_rows(conn: Any, where: str, params: list[Any], page: int, harita: Any 
     offset = (page - 1) * _PAGE_SIZE
     rows = conn.execute(
         f"""
-        SELECT id, proje, kategori, kategori_code, tarih, personel, uye_id, kt, silindi,
+        SELECT id, proje, kategori, kategori_code, tarih, personel, uye_id, kt, silindi, red,
                ekleyen_id, ekleyen_ad, ekleyen_guven, kaynak, surum
           FROM kayitlar
          WHERE {where}
@@ -357,9 +357,10 @@ def get_profile(
     count_row = conn.execute(
         f"""
         SELECT COUNT(*) AS total,
-               SUM(CASE WHEN kt=0 AND silindi=0 THEN 1 ELSE 0 END) AS pending,
+               SUM(CASE WHEN {db.BEKLEYEN_SQL} THEN 1 ELSE 0 END) AS pending,
                SUM(CASE WHEN kt=1 AND silindi=0 THEN 1 ELSE 0 END) AS approved,
                SUM(CASE WHEN silindi=1 THEN 1 ELSE 0 END) AS deleted,
+               SUM(CASE WHEN red=1 AND silindi=0 THEN 1 ELSE 0 END) AS rejected,
                SUM(CASE WHEN COALESCE(ekleyen_guven, '') NOT IN (?, ?)
                         THEN 1 ELSE 0 END) AS estimated
           FROM kayitlar
@@ -373,6 +374,7 @@ def get_profile(
         "pending": _count_value(count_row, "pending"),
         "approved": _count_value(count_row, "approved"),
         "deleted": _count_value(count_row, "deleted"),
+        "rejected": _count_value(count_row, "rejected"),
         "estimated": _count_value(count_row, "estimated"),
     }
     if expected_project:
@@ -414,7 +416,9 @@ def get_profile(
     if state == "onayli":
         where_parts.append("kt=1 AND silindi=0")
     elif state == "bekleyen":
-        where_parts.append("kt=0 AND silindi=0")
+        where_parts.append(db.BEKLEYEN_SQL)
+    elif state == "reddedilen":
+        where_parts.append("red=1 AND silindi=0")
     elif state == "silinen":
         where_parts.append("silindi=1")
 

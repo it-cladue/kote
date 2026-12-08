@@ -21,7 +21,7 @@ Kendi rolünüz sağ üstte adınızın altında yazar.
 
 1. **Ana sayfa**: projelerinizde onay bekleyen kayıt sayısını görün; "Onay bekleyenleri aç" ile başlayın.
 2. **Kayıtlar**: kayda tıklayın, görseli ve bilgileri kontrol edin, **Onayla** deyin. Eksik ya da hatalı bilgi varsa
-   yorumla sorun ya da (hakkınız varsa) **Düzenle** ile düzeltin.
+   yorumla sorun ya da (hakkınız varsa) **Düzenle** ile düzeltin. Kanıt geçersizse **Reddet** (2.6.3; aşağıda).
 3. **Rapor** ve **Çıktı**: personel bazında rapor ve Excel çıktısı.
 4. **Kanıt Kontrolü**: elinizdeki listeyi kayıtlarla karşılaştırın.
 5. **Bildirimler** (zil): size sorulan sorular, yeni kayıtlar ve hatırlatmalar.
@@ -109,6 +109,35 @@ ID ile eklenen kayıt var — **Tümünü göster**" der. Tablo görünümünde 
 "Lead 3983764" gibi küçük bir satır görünür. Listeden bir kategori seçmek giriş tipi seçimini bırakır (liste tek seçimlidir);
 ikisini birlikte uygulamak için adres kullanılır, ör. `/kayitlar?kategori=DDS&giris=lead` (liste kategoriyi gösterir, notta
 "Giriş tipi" yazar). Proje kullanıcıları yalnız kendi projelerinin ve kategorilerinin kayıtlarını görür.
+
+### 2.6.3: Onayla / Reddet
+
+Onay yetkisi olan herkes (proje admini, süperadmin) onay bekleyen bir kaydı **Onayla** ya da **Reddet** ile sonuçlandırır.
+
+- **Ne zaman Onayla:** kanıt doğru ve raporlamada kullanılabilir.
+- **Ne zaman Reddet:** kanıt geçersiz (yanlış üye, başka kişinin görseli, kurala uymayan kanıt) ama kaydın izi kalmalı.
+  Kayıt penceresinde Onayla'nın yanındaki **Reddet** düğmesine basın (kısayol **R**); sayfa içinde "Red nedeni (isteğe bağlı)"
+  alanı açılır (en çok 300 karakter), **Evet, reddet** ile biter. **Bekleyen onaylar** sayfasında her satırda da küçük bir
+  **Reddet** düğmesi vardır; satır kalkar, sayılar düşer, çıkan bildirimdeki **Geri al** reddi hemen geri alır. Toplu red yoktur.
+- **Onaylı kayıt reddedilmez:** önce **Onayı kaldır**, sonra Reddet. Silinen kayıt reddedilmez; önce **Geri al**. Silinmiş
+  ve reddedilmiş bir kaydın reddi de silme geri alınmadan kaldırılamaz.
+- **Geri alma:** reddedilmiş kayıtta pencerede **Reddi geri al** (kayıt yeniden onay bekler) ya da doğrudan **Onayla**
+  (red kalkar, kayıt onaylanır) vardır. Pencerenin onay satırı "Reddeden: ad · zaman" ve varsa "Neden: …" yazar; İşlem
+  Geçmişi'nde "Red" satırı nedeniyle, "Red geri alma" satırı "Kaldırılan red nedeni: …" ile görünür.
+- **Nerede görünür:** reddedilen kayıt artık "Onay bekleyen" sayılmaz: ana sayfa kartı, menüdeki sayı, zil, hatırlatmalar ve
+  Bekleyen onaylar ondan düşer. Kayıtlar'da **Reddedilen** sekmesinde (telefonda "Red") ve Hepsi'nde "Reddedildi" rozetiyle
+  durur. Excel çıktısında Durum ve Takım lideri onayı sütunları **Reddedildi** yazar; "Reddeden", "Red zamanı", "Red nedeni"
+  sütunları Onay zamanı'ndan sonra gelir. Proje özeti sayfasında reddedilenler proje satırındaki "KT bekleyen" sütununa ve
+  "Takım lideri onayı YOK" toplamına girmez, ayrı "Reddedilen" satırında sayılır. **Kanıt Kontrolü** reddedilen kaydı (silinen
+  gibi) hiçbir modda eşleşme adayı saymaz: listedeki satır yalnız reddedilmiş bir kayıtla eşleşiyorsa sonuç "yok" olur.
+  Kategori temizliği ekranında reddedilenler "Bekleyen" sütununda değil, yanında "+N reddedilen" olarak görünür. Personel raporunda reddedilen kayıt (silinen gibi) toplamlara ve onay oranına girmez; Durum →
+  **Reddedilen** seçilirse yalnız onlar sayılır.
+- **Personel ne görür:** kaydı Telegram'dan eklediyse (son 30 gün) bota "⛔ #N kaydın reddedildi. Neden: …" mesajı gider
+  (birkaç saniyelik gecikmeyle; bu sürede reddi geri alırsanız mesaj gitmez). Bottaki /son listesinde kayıt "⛔ reddedildi"
+  görünür ve kişi onu düzeltemez.
+- **Sil ile farkı:** Sil kaydı silinenlere taşır (yanlışlıkla girilmiş, mükerrer kayıt); Reddet kaydı yerinde bırakır ve
+  "takım lideri geçersiz saydı" bilgisini nedeniyle saklar. Reddedilmiş kayıt gerekirse silinebilir; silme geri alınırsa
+  yine "Reddedildi" olarak döner.
 
 ### 2.6.0-Q: Gyazo (proje admini)
 

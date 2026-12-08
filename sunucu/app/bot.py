@@ -2337,7 +2337,7 @@ class KanitBot:
     # ---- 2.4.0: /son ve düzeltme --------------------------------------------------------
     def _son_kayitlar(self, conn, chat_id: str, uid: str) -> None:
         rows = conn.execute(
-            "SELECT id,proje,kategori,uye_id,ana_uye_id,lead_id,tarih,kt,silindi FROM kayitlar "
+            "SELECT id,proje,kategori,uye_id,ana_uye_id,lead_id,tarih,kt,silindi,red FROM kayitlar "
             "WHERE ekleyen_id=? AND anahtar LIKE 'tg:%' ORDER BY id DESC LIMIT 10", (str(uid),)
         ).fetchall()
         if not rows:
@@ -2347,11 +2347,12 @@ class KanitBot:
         lines = ["<b>SON KAYITLARINIZ</b>"]
         buttons = []
         for row in rows:
-            state = "❌ silindi" if row["silindi"] else ("✅ onaylı" if row["kt"] else "⏳ bekliyor")
+            state = ("❌ silindi" if row["silindi"] else "⛔ reddedildi" if row["red"] else  # 2.6.3
+                     ("✅ onaylı" if row["kt"] else "⏳ bekliyor"))
             uye = row["uye_id"] or row["ana_uye_id"] or row["lead_id"] or ""
             lines.append(f"#{int(row['id'])} · {_h(bot_bildirim.tarih_kisa(row['tarih']))} · {_h(row['proje'])} / {_h(row['kategori'])}"
                          + (f" · {_h(uye)}" if uye else "") + f" · {state}")
-            if not row["silindi"] and not row["kt"]:
+            if not row["silindi"] and not row["kt"] and not row["red"]:
                 buttons.append(self._button(f"Düzelt #{int(row['id'])}", f"duzelt:{int(row['id'])}"))
         if buttons:
             lines.append("\nOnay bekleyen kaydın yazılı bilgilerini düzeltmek için düğmeye basın.")
@@ -2389,14 +2390,14 @@ class KanitBot:
             return None
         row = dict(row)
         if (str(row.get("ekleyen_id") or "") != str(uid) or not str(row.get("anahtar") or "").startswith("tg:")
-                or row.get("kt") or row.get("silindi")):
+                or row.get("kt") or row.get("silindi") or row.get("red")):  # 2.6.3: reddedilen kayıt düzeltilemez
             return None
         return row
 
     def _duzelt_baslat(self, conn, uid: str, chat_id: str, kid: int, old_session: Optional[dict]) -> None:
         record = self._duzeltilebilir(conn, uid, kid)
         if not record:
-            self._say(chat_id, f"#{int(kid)} düzeltilemez: kayıt size ait değil, onaylanmış ya da silinmiş.")
+            self._say(chat_id, f"#{int(kid)} düzeltilemez: kayıt size ait değil, onaylanmış, reddedilmiş ya da silinmiş.")
             return
         questions = self._duzelt_sorulari(record)
         try:
@@ -2433,7 +2434,7 @@ class KanitBot:
         kid = int(session["duzelt_kayit"])
         record = self._duzeltilebilir(conn, uid, kid)
         if not record:
-            return False, f"#{kid} artık düzeltilemez (onaylanmış, silinmiş ya da size ait değil); değişiklik kaydedilmedi."
+            return False, f"#{kid} artık düzeltilemez (onaylanmış, reddedilmiş, silinmiş ya da size ait değil); değişiklik kaydedilmedi."
         answers = dict(session.get("answers") or {})
         try:
             stored = json.loads(record.get("cevaplar_json") or "{}") or {}
@@ -2463,7 +2464,7 @@ class KanitBot:
             sets.append("cevaplar_json=?"); values.append(json.dumps(stored, ensure_ascii=False, separators=(",", ":")))
         sets += ["surum=surum+1", "guncelleme=?"]
         values.append(_simdi())
-        conn.execute(f"UPDATE kayitlar SET {','.join(sets)} WHERE id=? AND kt=0 AND COALESCE(silindi,0)=0", (*values, kid))
+        conn.execute(f"UPDATE kayitlar SET {','.join(sets)} WHERE id=? AND kt=0 AND COALESCE(silindi,0)=0 AND COALESCE(red,0)=0", (*values, kid))
         db.denetim_yaz(conn, uid, "tg_duzeltme", record.get("proje"), record.get("anahtar"), eski=before, yeni=after,
                        aciklama="Ekleyen kaydın bilgilerini Telegram'dan düzeltti.")
         db.degisti(conn)

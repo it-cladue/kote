@@ -219,7 +219,7 @@ def ozet(conn, projeler, an=None, ek=None):
         return sonuc
     ek_sql, ek_par = _ek(ek)
     sql = ('SELECT proje,' + bant_case() + ' bant,COUNT(*) n,MAX(yas) en_eski FROM (SELECT proje,' + yas_sql() + ' yas FROM kayitlar '
-           'WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + ')' + ek_sql + ') GROUP BY proje,bant')
+           'WHERE ' + db.BEKLEYEN_SQL + ' AND proje IN (' + _yer(projeler) + ')' + ek_sql + ') GROUP BY proje,bant')
     for r in conn.execute(sql, [an_metni(an), *projeler, *ek_par]):
         p = sonuc['projeler'].setdefault(r['proje'], dict(toplam=0, bantlar=dict(bos), eski=0, yedi=0, en_eski_sn=None))
         p['toplam'] += r['n']; p['bantlar'][r['bant']] += r['n']
@@ -247,7 +247,7 @@ def liste(conn, projeler, an=None, sinir=None, ek=None):
     sinir = GRUP_SINIRI if sinir is None else int(sinir)
     ek_sql, ek_par = _ek(ek)
     return conn.execute('SELECT * FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY proje,bant ORDER BY yas IS NULL,yas DESC,id) bo_sira FROM '
-                        '(SELECT *,' + bant_case() + ' bant FROM (SELECT *,' + yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 '
+                        '(SELECT *,' + bant_case() + ' bant FROM (SELECT *,' + yas_sql() + ' yas FROM kayitlar WHERE ' + db.BEKLEYEN_SQL + ' '
                         'AND proje IN (' + _yer(projeler) + ')' + ek_sql + '))) WHERE bo_sira<=? ORDER BY yas IS NULL,yas DESC,id',
                         [an_metni(an), *projeler, *ek_par, sinir]).fetchall()
 
@@ -273,7 +273,7 @@ def gosterilmeyenler(conn, projeler, gosterilen, an=None, harita=None, ek=None):
     ek_sql, ek_par = _ek(ek)
     sql = ('SELECT proje,bant,kategori,kategori_code,COUNT(*) n FROM (SELECT proje,COALESCE(kategori,\'\') kategori,'
            'COALESCE(kategori_code,\'\') kategori_code,' + bant_case() + ' bant FROM '
-           '(SELECT proje,kategori,kategori_code,' + yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + _yer(projeler) + ')'
+           '(SELECT proje,kategori,kategori_code,' + yas_sql() + ' yas FROM kayitlar WHERE ' + db.BEKLEYEN_SQL + ' AND proje IN (' + _yer(projeler) + ')'
            + ek_sql + ')) GROUP BY proje,bant,kategori,kategori_code')
     toplam = {}
     for r in conn.execute(sql, [an_metni(an), *projeler, *ek_par]):
@@ -462,7 +462,7 @@ def _menu_sayisi():
             else:
                 yer = _yer(kps)
                 ek_sql, ek_par = _ek(panel._kapsam_kayit_sql())
-                g._bekleyen_menu = panel.baglanti().execute('SELECT COUNT(*) FROM kayitlar WHERE kt=0 AND silindi=0 AND proje IN (' + yer + ')'
+                g._bekleyen_menu = panel.baglanti().execute('SELECT COUNT(*) FROM kayitlar WHERE ' + db.BEKLEYEN_SQL + ' AND proje IN (' + yer + ')'
                                                             + ek_sql, [*kps, *ek_par]).fetchone()[0]
         except Exception:
             g._bekleyen_menu = None

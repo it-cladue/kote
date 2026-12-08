@@ -69,6 +69,10 @@ KAYIT = [
     Ayar('GUN_SONU_ALICILAR', 'Bildirimler', 'Gün sonu özetini ayrıca alacaklar',
          'Virgülle ayrılmış kullanıcı adları; görebildikleri projelerin gün sonu özetini de alırlar (Şifre sayfasında "Hiç" seçen hariç). Boş = ek alıcı yok.',
          'kullanicilar', '', okuyan='Hatırlatma işi'),
+    # 2.6.3: BOT_ONAY_BILDIRIMI / BOT_SILME_BILDIRIMI (.env) ile aynı adlandırma; reddedilen kaydın ekleyenine Telegram mesajı.
+    Ayar('BOT_RED_BILDIRIMI', 'Bildirimler', 'Reddedilen kaydın ekleyenine Telegram mesajı',
+         'Açık: Telegram ile eklenmiş (son 30 gün) kayıt reddedilince ekleyene "⛔ #N kaydın reddedildi. Neden: …" gider (onay mesajı '
+         'gibi kısa bir gecikmeyle; bu sürede red geri alınırsa gitmez).', 'evet', '1', secenekler=_EVET, okuyan='Panel (Reddet), Telegram botu'),
     Ayar('BEKLEYEN_OZET_YONETICI', 'Bildirimler', '(Eski) Süperadminler bekleyen özeti alsın',
          '2.5.0\'dan beri kullanılmıyor; her kişi kendi tercihini seçer. Değer kabul edilir, etkisi yoktur.', 'evet', '1',
          secenekler=_EVET, okuyan='—'),

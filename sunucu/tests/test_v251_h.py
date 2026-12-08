@@ -215,7 +215,8 @@ def test_kayitlar_excel_ham_sutun_ayni_baslik_sutunu_sonda(web):
     satirlar = list(ws.iter_rows(values_only=True))
     baslik = list(satirlar[0])
     eski = ['Kayıt ID', 'Proje', 'Kategori', 'Personel', 'Üye ID', 'Ana üye ID', 'Sessiz / Telesekreter', 'Lead ID', 'Tarih', 'Durum',
-            'Takım lideri onayı', 'Onaylayan', 'Onay zamanı', 'Ekleyen', 'Ekleyen Telegram ID', 'Giriş tipi', 'Kaynak', 'Görsel bağlantısı',
+            'Takım lideri onayı', 'Onaylayan', 'Onay zamanı', 'Reddeden', 'Red zamanı', 'Red nedeni',  # 2.6.3: red sütunları onay zamanından sonra
+            'Ekleyen', 'Ekleyen Telegram ID', 'Giriş tipi', 'Kaynak', 'Görsel bağlantısı',
             '2. görsel bağlantısı', 'Görsel dosyası', 'Açıklama', 'Ek not', 'Ek sorular', 'Yorum sayısı', 'Son yorum', 'Silen', 'Silme zamanı',
             'Eski Excel satırı', 'Panel bağlantısı']
     assert baslik == eski + ['Kategori başlığı']
@@ -361,12 +362,13 @@ def test_veri_aktarimi_kategori_basligi_son_sutun(web):
     satirlar = [json.loads(s) for s in d['kayitlar.jsonl'].decode('utf-8').splitlines() if s.strip()]
     beklenen = {kid: t for kid, t in zip(ids, TOHUM)}
     for x in satirlar:
-        # 2.6.0-Q: kategori_basligi'ndan sonra yalnız dosyaya özel gyazo_durum ve sunucu_kopyasi eklendi
-        assert list(x)[-3:] == ['kategori_basligi', 'gyazo_durum', 'sunucu_kopyasi']
+        # 2.6.0-Q: kategori_basligi'ndan sonra yalnız dosyaya özel gyazo_durum ve sunucu_kopyasi eklendi; 2.6.3: red alanları sonda
+        assert list(x)[-7:] == ['kategori_basligi', 'gyazo_durum', 'sunucu_kopyasi', 'reddedildi', 'reddeden', 'red_zamani', 'red_nedeni']
         t = beklenen[x['id']]
         assert x['kategori_basligi'] == (None if t[6] == kb.BOS else t[6])
     rows = list(csv.reader(io.StringIO(d['kayitlar.csv'].decode('utf-8-sig')), delimiter=';'))
-    assert rows[0][-3:] == ['kategori_basligi', 'gyazo_durum', 'sunucu_kopyasi'] and rows[0][:-3] == [s for s, _, _ in va.KAYIT_SUTUNLARI]
+    assert rows[0][-7:] == ['kategori_basligi', 'gyazo_durum', 'sunucu_kopyasi', 'reddedildi', 'reddeden', 'red_zamani', 'red_nedeni'] \
+        and rows[0][:-7] == [s for s, _, _ in va.KAYIT_SUTUNLARI]  # 2.6.3: dosyaya özel red alanları sonda
     readme = d['README_VERI.md'].decode('utf-8')
     assert '| kategori_basligi |' in readme
     # SQL dökümü değişmedi: eski paketlerle kurulmuş hedef tabloya artımlı paket hata vermeden yüklenir

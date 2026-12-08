@@ -62,10 +62,10 @@ def gruplar(conn):
     harita = _katalog_haritasi(conn)
     kod_harita = {k['code'].casefold(): k for k in katalog.list_categories(conn, active_only=True)}
     out = {}
-    for r in conn.execute('SELECT kategori,proje,kt,silindi,COUNT(*) n FROM kayitlar GROUP BY kategori,proje,kt,silindi'):
+    for r in conn.execute('SELECT kategori,proje,kt,silindi,red,COUNT(*) n FROM kayitlar GROUP BY kategori,proje,kt,silindi,red'):
         ham = _ham(r['kategori'])
         a = anahtar(ham)
-        grp = out.setdefault(a, dict(anahtar=a, bos=not a, yazimlar={}, toplam=0, onayli=0, bekleyen=0, silinen=0, hepsi=0, projeler={}))
+        grp = out.setdefault(a, dict(anahtar=a, bos=not a, yazimlar={}, toplam=0, onayli=0, bekleyen=0, reddedilen=0, silinen=0, hepsi=0, projeler={}))
         y = grp['yazimlar'].setdefault(ham, dict(deger=ham, adet=0, silinen=0))
         n = r['n']
         y['adet'] += n; grp['hepsi'] += n
@@ -75,6 +75,8 @@ def gruplar(conn):
             grp['toplam'] += n
             if r['kt']:
                 grp['onayli'] += n
+            elif r['red']:
+                grp['reddedilen'] += n  # 2.6.3: reddedilen bekleyen sayılmaz
             else:
                 grp['bekleyen'] += n
             grp['projeler'][r['proje']] = grp['projeler'].get(r['proje'], 0) + n
@@ -128,16 +130,16 @@ def plan(conn, donusumler):
     """Kuru çalıştırma: hiçbir şey yazmaz. donusumler: {anahtar: hedef}.
 
     Dönüş: dict(kalemler=[...], toplam_degisecek, toplam_silinen, damga). Her kalem: anahtar, gorunen, hedef_ad, hedef_kod,
-    hedef_gorunen, grup_adet, degisecek, degisecek_silinen, degisecek_onayli, degisecek_bekleyen, yazimlar {ham: adet}
+    hedef_gorunen, grup_adet, degisecek, degisecek_silinen, degisecek_onayli, degisecek_bekleyen, degisecek_reddedilen, yazimlar {ham: adet}
     (yalnız değişecekler) ve iç kullanım için _idler."""
     etkin = katalog.list_categories(conn, active_only=True)
     kalemler = {}
     for a, yeni in donusumler.items():
         ad, kod = _hedef(etkin, yeni)
         kalemler[a] = dict(anahtar=a, gorunen=BOS_AD if not a else None, hedef_ad=ad, hedef_kod=kod, hedef_gorunen=ad or BOS_AD,
-                           grup_adet=0, degisecek=0, degisecek_silinen=0, degisecek_onayli=0, degisecek_bekleyen=0, yazimlar={}, _idler=[])
+                           grup_adet=0, degisecek=0, degisecek_silinen=0, degisecek_onayli=0, degisecek_bekleyen=0, degisecek_reddedilen=0, yazimlar={}, _idler=[])
     if kalemler:
-        for r in conn.execute('SELECT id,kategori,kt,silindi FROM kayitlar ORDER BY id'):
+        for r in conn.execute('SELECT id,kategori,kt,silindi,red FROM kayitlar ORDER BY id'):
             ham = _ham(r['kategori'])
             k = kalemler.get(anahtar(ham))
             if k is None:
@@ -153,6 +155,8 @@ def plan(conn, donusumler):
                 k['degisecek_silinen'] += 1
             elif r['kt']:
                 k['degisecek_onayli'] += 1
+            elif r['red']:
+                k['degisecek_reddedilen'] += 1
             else:
                 k['degisecek_bekleyen'] += 1
     liste = sorted(kalemler.values(), key=lambda k: (-k['degisecek'], k['anahtar']))
@@ -162,7 +166,7 @@ def plan(conn, donusumler):
     # Damga: değişecek kayıtların kimlikleri ve onaylı/bekleyen/silinmiş dağılımı; önizlemeden sonra biri onaylanır, silinir
     # ya da geri alınırsa da Uygula reddedilir (önizlemede görülen sayılar uygulananla aynı kalsın).
     ozet = [(k['anahtar'], k['hedef_kod'] or '', k['hedef_ad'], k['_idler'],
-             k['degisecek_onayli'], k['degisecek_bekleyen'], k['degisecek_silinen']) for k in liste]
+             k['degisecek_onayli'], k['degisecek_bekleyen'], k['degisecek_silinen'], k['degisecek_reddedilen']) for k in liste]
     damga = hashlib.sha256(json.dumps(ozet, ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()[:20]
     return dict(kalemler=liste, toplam_degisecek=sum(k['degisecek'] for k in liste),
                 toplam_silinen=sum(k['degisecek_silinen'] for k in liste), damga=damga)
@@ -225,10 +229,10 @@ def _kilitlileri_cikar(conn, p, kim):
         if not cik:
             continue
         k['_idler'] = [i for i in k['_idler'] if i not in kilitli]
-        for r in conn.execute('SELECT kategori,kt,silindi FROM kayitlar WHERE id IN (%s)' % ','.join('?' * len(cik)), cik):
+        for r in conn.execute('SELECT kategori,kt,silindi,red FROM kayitlar WHERE id IN (%s)' % ','.join('?' * len(cik)), cik):
             ham = _ham(r['kategori'])
             k['degisecek'] -= 1
-            k['degisecek_silinen' if r['silindi'] else 'degisecek_onayli' if r['kt'] else 'degisecek_bekleyen'] -= 1
+            k['degisecek_silinen' if r['silindi'] else 'degisecek_onayli' if r['kt'] else 'degisecek_reddedilen' if r['red'] else 'degisecek_bekleyen'] -= 1
             if k['yazimlar'].get(ham, 0) <= 1:
                 k['yazimlar'].pop(ham, None)
             else:

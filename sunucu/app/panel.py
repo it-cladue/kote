@@ -746,6 +746,7 @@ DENETIM_ADLARI={'giris':'Giriş','giris_hata':'Hatalı giriş','onayla':'Onay','
  'api_anahtar_olustur':'API anahtarı oluşturma','api_anahtar_iptal':'API anahtarı iptali','rapor_aktar':'Personel raporu çıktısı'}
 
 ISLEM_ADLARI['tg_duzeltme']='Telegram kaydını düzeltti';DENETIM_ADLARI['tg_duzeltme']='Telegram: kayıt düzeltme'  # 2.4.0 (Takım C)
+ISLEM_ADLARI.update(reddet='Kaydı reddetti',red_kaldir='Reddi geri aldı');DENETIM_ADLARI.update(reddet='Red',red_kaldir='Red geri alma')  # 2.6.3
 ISLEM_ADLARI.update(iki_adim.ISLEM_ADLARI);DENETIM_ADLARI.update(iki_adim.DENETIM_ADLARI)  # 2.4.1: iki adımlı doğrulama
 # 2.6.0-S5 (S5-04): İşlem Geçmişi etiketlerinde de panel hesabı için 'şifre' (sifre_degisti, sifre_hata; alan adı parola_degisti → 'Şifre').
 def islem_adi(code,adlar=None):
@@ -765,6 +766,14 @@ def _denetim_ayrinti(item):
     code=str(item.get('islem') or '');eski=item.get('eski');yeni=item.get('yeni')
     if code in ('onayla','onay_kaldir'):return ['Onay: '+_onay_metni(eski)+' → '+_onay_metni(yeni)],False
     if code in ('sil','geri_al'):return ['Silindi' if code=='sil' else 'Geri alındı'],False
+    if code in ('reddet','red_kaldir'):  # 2.6.3: neden İşlem Geçmişi'nin Açıklama sütununda da durur
+        if code=='reddet':
+            neden=item.get('aciklama')
+            return ['Reddedildi'+(' · Neden: '+str(neden) if neden else '')],False
+        # red_kaldir: açıklama boş; kaldırılan red nedeni 'eski' JSON'undan okunur (geri almanın nedeni sanılmasın)
+        try:neden=(json.loads(eski) if isinstance(eski,str) and eski.startswith('{') else {}).get('red_neden')
+        except ValueError:neden=None
+        return ['Red geri alındı'+(' · Kaldırılan red nedeni: '+str(neden) if neden else '')],False
     # 2.6.0-S2 (S2-06): dosya çıktıları ham 'csv:5' yerine 'Rapor dosyası: CSV · 5 kişi'.
     if code in DENETIM_CIKTI_ADLARI and isinstance(yeni,str):
         m=re.fullmatch(r'(csv|xlsx):(\d+)',yeni.strip())
@@ -797,11 +806,11 @@ def ana():
     # kaynak). SQLite'ın date('now','localtime') ifadesi sunucunun saat dilimine bakıyordu. Bant 'Son 24 saat' ayrı bir ölçüdür.
     _an=kisi_kisit._an();gun_bas=kisi_kisit.gun_baslangici(_an);gun_son=kisi_kisit.gun_baslangici(_an+timedelta(days=1))
     if allowed:
-        for row in baglanti().execute('''SELECT proje,SUM(kt=0 AND silindi=0) bekleyen,
+        for row in baglanti().execute('''SELECT proje,SUM(%s) bekleyen,
             SUM(kt=1 AND silindi=0) onayli,SUM(silindi=1) silinen,
             SUM(datetime(tarih)>=? AND datetime(tarih)<? AND silindi=0) bugun,
             SUM(kt=1 AND silindi=0 AND datetime(kt_zaman)>=? AND datetime(kt_zaman)<?) bugun_onay,COUNT(*) toplam
-            FROM kayitlar WHERE proje IN (%s)''' % ','.join('?'*len(allowed))+(' AND '+gizli_sql if gizli_sql else '')+' GROUP BY proje',(gun_bas,gun_son,gun_bas,gun_son,*allowed,*gizli_par)):
+            FROM kayitlar WHERE proje IN (%s)''' % (db.BEKLEYEN_SQL,','.join('?'*len(allowed)))+(' AND '+gizli_sql if gizli_sql else '')+' GROUP BY proje',(gun_bas,gun_son,gun_bas,gun_son,*allowed,*gizli_par)):
             satirlar[row['proje']]={k:row[k] or 0 for k in row.keys() if k!='proje'}
     etiketler={x['code']:x['label'] for x in _all_project_info()}
     for p in allowed:
@@ -1148,10 +1157,11 @@ def _filtre_sql(args,izinli,bekleyen_kapsam=False):
     gizle=_onaysiz_modu()=='gizle'; kt_yok=_kt_yok(selected); yalniz_onayli=gizle and len(kt_yok)==len(selected)
     state=args.get('durum','bekleyen')
     if yalniz_onayli: state='onayli'  # onaysızlar bu kullanıcıya hiç gösterilmez; sekme seçimi onaylıya sabitlenir
-    if state=='bekleyen': where.append('kt=0 AND silindi=0')
+    if state=='bekleyen': where.append(db.BEKLEYEN_SQL)
     elif state=='onayli': where.append('kt=1 AND silindi=0')
+    elif state=='reddedilen': where.append('red=1 AND silindi=0')  # 2.6.3
     elif state=='silinen': where.append('silindi=1')
-    elif state!='hepsi': state='bekleyen'; where.append('kt=0 AND silindi=0')
+    elif state!='hepsi': state='bekleyen'; where.append(db.BEKLEYEN_SQL)
     bekleyen_disi=[]
     if bekleyen_kapsam and state=='bekleyen' and not explicit:
         kt_li=_kt_projeleri(selected)
@@ -1267,9 +1277,9 @@ def bekleme_etiketi(saniye):
     return '%d gün' % (saniye//86400)
 
 def bekleme_bilgisi(d,an=None):
-    """2.4.0: onay bekleyen (kt=0, silindi=0) kayıt için {'etiket','seviye','sn','baslangic'}; diğerleri için None.
+    """2.4.0: onay bekleyen (kt=0, silindi=0, red=0) kayıt için {'etiket','seviye','sn','baslangic'}; diğerleri için None.
     seviye: 'kirmizi' (≥ HATIRLATMA_GUN gün), 'turuncu' (≥ BEKLEME_UYARI_SAAT saat) ya da 'normal'."""
-    if d.get('kt') or d.get('silindi'): return None
+    if d.get('kt') or d.get('silindi') or d.get('red'): return None  # 2.6.3: reddedilen kayıt beklemez
     bas=_baslangic_zamani(d)
     if not bas: return None
     sn=max(0,int(((an or _su_an())-bas).total_seconds()))
@@ -1322,6 +1332,7 @@ def kayit_sozluk(row):
     for name in ('link','gorsel2','gorsel_dosya','gorsel2_dosya','proje','kategori'):
         if d.get(name) is not None and not isinstance(d[name],str): d[name]=str(d[name])
     d['silindi']=1 if d.get('silindi') else 0; d['kt']=1 if d.get('kt') else 0
+    d['red']=1 if d.get('red') else 0; d['reddedildi']=bool(d['red'])  # 2.6.3
     try: path,source=COZUCU.yerel_dosya(d)
     except Exception: path,source=None,'yok'
     # 2.3.2: gorsel_kaynak = yerel | gyazo | snappark | teamzone (sunucu üzerinden getirilir) | onedrive (kopyası yok) | kayip | yok
@@ -1575,7 +1586,7 @@ def kayitlar():
     rows=c.execute(f"SELECT * FROM kayitlar WHERE {where} ORDER BY {SIRALAMALAR[sirala]} LIMIT ? OFFSET ?",(*par,size,(page-1)*size)).fetchall()
     cats=_kategori_secenekleri(f.get('proje_etkin') or allowed)  # 2.5.1 (H): başlıklar (katalog + Manuel kayıt + (boş))
     counts={}
-    for s in ('bekleyen','onayli','silinen','hepsi'):
+    for s in ('bekleyen','onayli','reddedilen','silinen','hepsi'):
         w,p,_=_filtre_sql(_donem_sekme_args(args,donem,s),allowed,bekleyen_kapsam=True)
         counts[s]=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w}',p).fetchone()[0]
     # 2.4.0: "Onay bekleyen" sayısı yalnız onay yetkisi olan projeleri sayar; yalnız görüntüleyebildiği projelerdeki bekleyenler ayrı notta.
@@ -1621,11 +1632,12 @@ def kayitlar():
     onaysiz_uyari=None;onayli_notu=None
     if f.get('q') and f.get('kt_yok') and _onaysiz_modu()=='uyar':
         places=','.join('?'*len(f['kt_yok']))
-        listelenen=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {where} AND kt=0 AND silindi=0 AND proje IN ({places})',(*par,*f['kt_yok'])).fetchone()[0]
+        listelenen=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {where} AND silindi=0 AND kt=0 AND proje IN ({places})'  # onaysız = bekleyen + reddedilen (2.6.3)
+                         ,(*par,*f['kt_yok'])).fetchone()[0]
         tum=args.to_dict(flat=False);tum['durum']=['hepsi'];w_tum,p_tum,_=_filtre_sql(MultiDict(tum),allowed)
         onayli_tum=c.execute(f'SELECT COUNT(*) FROM kayitlar WHERE {w_tum} AND kt=1 AND silindi=0',p_tum).fetchone()[0]
         if listelenen and not onayli_tum: onaysiz_uyari=('Aradığınız personel için onaylı kanıt yok; %d onaysız kayıt listelendi.' if f.get('arama_modu')=='personel' else 'Aradığınız ID için onaylı kanıt yok; %d onaysız kayıt listelendi.') % listelenen  # 2.6.0-P
-        elif onayli_tum and f['durum'] in ('bekleyen','silinen'): onayli_notu=onayli_tum
+        elif onayli_tum and f['durum'] in ('bekleyen','reddedilen','silinen'): onayli_notu=onayli_tum
     ekle=_ekleme_baglami() if _ekleme_projeleri() else None  # 2.3.6: 'Kanıt ekle' düğmesi ve penceresi (jeton pencere açılınca alınır)
     etkin=_etkin_suzgec_sayisi(f)
     return render_template('kayitlar.html',donem_disi=donem_disi,donem_disi_giris=donem_disi_giris,bekleyen_disi=bekleyen_disi,sirala=sirala,sirala_varsayilan=_siralama(MultiDict(),f['durum']),etkin_suzgec=etkin,
@@ -1733,11 +1745,14 @@ def kayit_kt(kid):
         r=_kayit_al(kid,'kt'); version_check(r)
         if r['silindi']: _json_hata(400,'Silinen kayıt onaylanamaz; önce geri alın.')
         v=1 if request.form.get('deger','1')=='1' else 0
+        # 2.6.3: durum zaten istenen gibiyse (ör. reddedilmiş ya da bekleyen kayıtta onay kaldırma) hiçbir alan yazılmaz
+        # (toplu-kt'deki 'zaten' kuralı); reddedilmiş kaydı onaylamak kt=0 → 1 olduğu için işlenir.
+        if (1 if r['kt'] else 0)==v:return jsonify(ok=True,kt=v,degisiklik=False,damga=_degisiklik_damgasi())
         from . import kayit_islem
         try:_kt_uygula(c,r,v)
         except kayit_islem.IslemHatasi as hata:_islem_hatasi(hata)  # 2.5.1 (G): başkası inceliyor (409)
         db.degisti(c)
-    return jsonify(ok=True,kt=v,damga=_degisiklik_damgasi())
+    return jsonify(ok=True,kt=v,degisiklik=True,damga=_degisiklik_damgasi())
 
 @app.route('/kayitlar/toplu-kt',methods=['POST'])
 @giris_gerekli
@@ -1788,6 +1803,21 @@ def kayitlar_toplu_kt():
     result['mesaj']='; '.join(parts)+'.'
     result['damga']=_degisiklik_damgasi()
     return jsonify(result)
+
+@app.route('/kayit/<int:kid>/red',methods=['POST'])
+@giris_gerekli
+def kayit_red(kid):
+    """2.6.3: Reddet (deger=1, isteğe bağlı sebep) / Reddi geri al (deger=0). Onay (kt) yetkisi gerekir. Reddetme yalnız onay
+    bekleyen kayıtta; onaylıda ve silinmişte 400. Reddedilmiş kaydı onaylamak mevcut /kt yoluyla yapılır (red temizlenir)."""
+    c=baglanti()
+    from . import kayit_islem
+    with db.transaction(c):
+        r=_kayit_al(kid,'kt'); version_check(r)
+        v=1 if request.form.get('deger','1')=='1' else 0
+        try:degisti=kayit_islem.red_uygula(c,r,v,g.k['kullanici_adi'],ip(),request.form.get('sebep') or '',bildirim_onay=_bildirim_onay_acik())
+        except kayit_islem.IslemHatasi as hata:_islem_hatasi(hata)  # 400 (onaylı / silinmiş) ya da 409 (başkası inceliyor)
+        if degisti: db.degisti(c)
+    return jsonify(ok=True,red=v,degisiklik=bool(degisti),damga=_degisiklik_damgasi())
 
 GYAZO_DURUM_ADLARI={'bekliyor':'Sırada bekliyor','tekrar':'Yeniden denenecek','calisiyor':'Gönderiliyor','verify':'Bağlantı doğrulanıyor','tamam':'Tamamlandı','hata':'Başarısız','belirsiz':'Sonuç belirsiz','iptal':'İptal edildi'}
 
@@ -2981,7 +3011,7 @@ def _scoped_counts():
     if not allowed:return {},'0'
     places=','.join('?' for _ in allowed)
     gizli_sql,gizli_par=_gizli_kayit_sql('',allowed)
-    rows=baglanti().execute('SELECT proje,SUM(kt=0 AND silindi=0) bekleyen,SUM(kt=1 AND silindi=0) onayli,SUM(silindi=1) silinen,COUNT(*) toplam,SUM(surum) version_sum,SUM(kt=0 AND silindi=0 AND '+_GECIKEN_SQL+') geciken FROM kayitlar WHERE proje IN ('+places+')'+(' AND '+gizli_sql if gizli_sql else '')+' GROUP BY proje',[_hatirlatma_gun(),*allowed,*gizli_par]).fetchall()
+    rows=baglanti().execute('SELECT proje,SUM('+db.BEKLEYEN_SQL+') bekleyen,SUM(kt=1 AND silindi=0) onayli,SUM(silindi=1) silinen,COUNT(*) toplam,SUM(surum) version_sum,SUM('+db.BEKLEYEN_SQL+' AND '+_GECIKEN_SQL+') geciken FROM kayitlar WHERE proje IN ('+places+')'+(' AND '+gizli_sql if gizli_sql else '')+' GROUP BY proje',[_hatirlatma_gun(),*allowed,*gizli_par]).fetchall()
     counts={p:dict(bekleyen=0,onayli=0,silinen=0,toplam=0,geciken=0) for p in allowed}
     stamp=[]
     for row in rows:
@@ -2993,7 +3023,7 @@ def _scoped_counts():
     stamp.append(list(comments))
     return counts,json.dumps(stamp,separators=(',',':'))
 
-BILDIRIM_TUR_ADLARI={'soru':'Soru','yanit':'Yanıt','yorum':'Yorum','onay':'Onay','kanit':'Yeni kanıt','kayit':'Yeni kayıt','onay_kaldir':'Onay kaldırıldı','hatirlatma':'Hatırlatma'}
+BILDIRIM_TUR_ADLARI={'soru':'Soru','yanit':'Yanıt','yorum':'Yorum','onay':'Onay','red':'Red','kanit':'Yeni kanıt','kayit':'Yeni kayıt','onay_kaldir':'Onay kaldırıldı','hatirlatma':'Hatırlatma'}
 
 def _bildirim_hedef(row):
     """2.3.1: bildirime tıklanınca açılacak adres. Kayıt → kayıt modalı (durum=hepsi, liste dışı olsa da açılır);
@@ -3213,8 +3243,8 @@ KAYNAK_ADLARI={'telegram':'Telegram','excel':'Eski Excel','legacy_excel':'Eski E
 def _cikti_degeri(r,name,yorumlar):
     """Çıktı hücresi: türetilmiş alanlar okunur metin, diğerleri olduğu gibi."""
     if name=='soru_ozet':return '\n'.join(x['label']+': '+str(x['value']) for x in _question_answers(r))
-    if name=='durum_metni':return 'Silindi' if r['silindi'] else ('Onaylı' if r['kt'] else 'Bekliyor')
-    if name=='tl_onay':return 'Silindi' if r['silindi'] else ('Onaylı' if r['kt'] else 'YOK')
+    if name=='durum_metni':return 'Silindi' if r['silindi'] else 'Reddedildi' if r['red'] else ('Onaylı' if r['kt'] else 'Bekliyor')  # 2.6.3
+    if name=='tl_onay':return 'Silindi' if r['silindi'] else 'Reddedildi' if r['red'] else ('Onaylı' if r['kt'] else 'YOK')
     if name=='giris_tipi_metni':return giris_tipi_metni(r)
     if name=='kaynak_metni':return KAYNAK_ADLARI.get(r['kaynak'] or '',r['kaynak'] or '')
     if name=='gorsel_dosya_adi':return os.path.basename(str(r['gorsel_dosya'])) if r['gorsel_dosya'] else ''
@@ -3229,8 +3259,8 @@ def _cikti_degeri(r,name,yorumlar):
     return v if v is not None else ''
 
 
-CIKTI_ZAMAN_SUTUNLARI=('tarih','kt_zaman','silme_zamani')
-CIKTI_DURUM_ADLARI={'hepsi':'Hepsi','onayli':'Onaylı','bekleyen':'Onay bekleyen','silinen':'Silinen'}
+CIKTI_ZAMAN_SUTUNLARI=('tarih','kt_zaman','red_zaman','silme_zamani')
+CIKTI_DURUM_ADLARI={'hepsi':'Hepsi','onayli':'Onaylı','bekleyen':'Onay bekleyen','reddedilen':'Reddedilen','silinen':'Silinen'}
 
 def _excel_zamani(v):
     """'YYYY-AA-GG SS:DD:SS' → datetime, 'YYYY-AA-GG' → date (Excel'de gerçek tarih); boş ya da okunamayan değer olduğu gibi."""
@@ -3291,7 +3321,7 @@ def _cikti_bilgi_satirlari(f,adet,olusturma):
     if f.get('tarih_alani')=='onay' and (f.get('tarih1') or f.get('tarih2')): notlar.append('Onay zamanına göre süzüldüğü için yalnız onaylı kayıtlar var.')
     if f.get('gizli_onaysiz'): notlar.append('Onay yetkiniz olmayan projelerde onay bekleyen kayıtlar dosyaya girmez.')
     satirlar += [('Kayıt sayısı',adet),('Oluşturan',g.k['kullanici_adi']),('Oluşturma zamanı',olusturma.strftime('%d.%m.%Y %H:%M')),
-                 ('Not',' '.join(notlar) or 'Tarih, Onay zamanı ve Silme zamanı sütunları Excel tarih biçimindedir.')]
+                 ('Not',' '.join(notlar) or 'Tarih, Onay zamanı, Red zamanı ve Silme zamanı sütunları Excel tarih biçimindedir.')]
     return satirlar
 
 @app.route('/disa-aktar.xlsx')
@@ -3342,7 +3372,8 @@ def disa_aktar_xlsx():
     bilgi.column_dimensions['A'].width=22; bilgi.column_dimensions['B'].width=70  # write_only: genişlik ilk satırdan önce verilmeli
     # Girilen her alan çıktıda: eski Excel düzeni + panelde eklenen bilgiler (durum, onay, ekleyen, yorum, bağlantı).
     # 2.3.1: eski sayısal 'KT' (0/1) sütunu 'Takım lideri onayı' (Onaylı / YOK) oldu; sütun sayısı değişmedi.
-    columns=[('Kayıt ID','id'),('Proje','proje'),('Kategori','kategori'),('Personel','personel'),('Üye ID','uye_id'),('Ana üye ID','ana_uye_id'),('Sessiz / Telesekreter','tip'),('Lead ID','lead_id'),('Tarih','tarih'),('Durum','durum_metni'),('Takım lideri onayı','tl_onay'),('Onaylayan','kt_kim'),('Onay zamanı','kt_zaman'),('Ekleyen','ekleyen_ad'),('Ekleyen Telegram ID','ekleyen_id'),('Giriş tipi','giris_tipi_metni'),('Kaynak','kaynak_metni'),('Görsel bağlantısı','link'),('2. görsel bağlantısı','gorsel2'),('Görsel dosyası','gorsel_dosya_adi'),('Açıklama','aciklama'),('Ek not','ek_not'),('Ek sorular','soru_ozet'),('Yorum sayısı','yorum_sayisi'),('Son yorum','son_yorum'),('Silen','silen'),('Silme zamanı','silme_zamani'),('Eski Excel satırı','excel_satir'),('Panel bağlantısı','panel_link'),
+    # 2.6.3: 'Onay zamanı'ndan sonra 'Reddeden', 'Red zamanı', 'Red nedeni' (30 → 33 sütun).
+    columns=[('Kayıt ID','id'),('Proje','proje'),('Kategori','kategori'),('Personel','personel'),('Üye ID','uye_id'),('Ana üye ID','ana_uye_id'),('Sessiz / Telesekreter','tip'),('Lead ID','lead_id'),('Tarih','tarih'),('Durum','durum_metni'),('Takım lideri onayı','tl_onay'),('Onaylayan','kt_kim'),('Onay zamanı','kt_zaman'),('Reddeden','red_kim'),('Red zamanı','red_zaman'),('Red nedeni','red_neden'),('Ekleyen','ekleyen_ad'),('Ekleyen Telegram ID','ekleyen_id'),('Giriş tipi','giris_tipi_metni'),('Kaynak','kaynak_metni'),('Görsel bağlantısı','link'),('2. görsel bağlantısı','gorsel2'),('Görsel dosyası','gorsel_dosya_adi'),('Açıklama','aciklama'),('Ek not','ek_not'),('Ek sorular','soru_ozet'),('Yorum sayısı','yorum_sayisi'),('Son yorum','son_yorum'),('Silen','silen'),('Silme zamanı','silme_zamani'),('Eski Excel satırı','excel_satir'),('Panel bağlantısı','panel_link'),
              ('Kategori başlığı','kategori_basligi')]  # 2.5.1 (H): yeni sütun yalnız SONA eklenir; mevcut sütunların adı/sırası değişmez
     yorumlar=_yorum_ozetleri([r['id'] for r in rows])
     def satir(r):
@@ -3368,8 +3399,9 @@ def disa_aktar_xlsx():
         for i,v in enumerate(satir(r)):
             n=16 if isinstance(v,(datetime,date)) else len(str(v if v is not None else ''))
             if n>genislik[i]:genislik[i]=n
-        proje_ozet=ozet.setdefault(r['proje'],[0,0,0,0]);proje_ozet[0]+=1;proje_ozet[1 if r['kt'] else 2]+=1
+        proje_ozet=ozet.setdefault(r['proje'],[0,0,0,0,0]);proje_ozet[0]+=1;proje_ozet[1 if r['kt'] else 2]+=1
         if not r['kt'] and r['silindi']:proje_ozet[3]+=1  # silinmiş onaysız: 'Takım lideri onayı YOK' toplamına ve dosya adına girmez
+        elif r['red'] and not r['silindi']:proje_ozet[4]+=1  # 2.6.3: reddedilen de YOK toplamına ve dosya adına girmez (ayrı satır)
     for i,n in enumerate(genislik,1):ws.column_dimensions[get_column_letter(i)].width=min(45,max(12,n+2))
     ws.freeze_panes='A2'
     baslik=[]
@@ -3380,16 +3412,18 @@ def disa_aktar_xlsx():
     ws.auto_filter.ref='A1:'+get_column_letter(len(columns))+str(len(rows)+1)
     summary=wb.create_sheet('Proje özeti');summary.append(['Proje','Kayıt','KT onaylı','KT bekleyen'])
     for project in sorted(ozet):
-        summary.append([project,ozet[project][0],ozet[project][1],ozet[project][2]])
-    onaysiz=sum(v[2]-v[3] for v in ozet.values())
-    summary.append([]);summary.append(['Takım lideri onayı YOK (raporlamada kullanılmaz)',onaysiz])
+        summary.append([project,ozet[project][0],ozet[project][1],ozet[project][2]-ozet[project][4]])  # 2.6.3: reddedilen bekleyen sayılmaz (panelle aynı)
+    onaysiz=sum(v[2]-v[3]-v[4] for v in ozet.values())
+    summary.append([])
+    summary.append(['Reddedilen (raporlamada kullanılmaz)',sum(v[4] for v in ozet.values())])  # 2.6.3: ayrı satır; YOK toplamına girmez
+    summary.append(['Takım lideri onayı YOK (raporlamada kullanılmaz)',onaysiz])  # son satır kalır (eski okuyucular)
     for satir_ in _cikti_bilgi_satirlari(f,len(rows),olusturma):
         bilgi.append([personel_ozeti.guvenli_hucre(v) for v in satir_])
     stream=io.BytesIO(); wb.save(stream); stream.seek(0)
     db.denetim_yaz(baglanti(),g.k['kullanici_adi'],'disa_aktar',yeni=str(len(rows)),ip=ip())
     # 2.3.1 'uyar': kt yetkisi olmayan kullanıcının dosyasında onaysız satır varsa dosya adı bunu söyler.
     # 2.4.0: dosya adı süzgeçlerden kurulur (ör. kanit-kayitlari-OF-onayli-2026-11-17_2026-11-23.xlsx).
-    onaysiz_ktsiz=sum(ozet[p][2]-ozet[p][3] for p in _kt_yok(sorted(ozet)))
+    onaysiz_ktsiz=sum(ozet[p][2]-ozet[p][3]-ozet[p][4] for p in _kt_yok(sorted(ozet)))
     ad=cikti_dosya_adi(f,onaysiz_ktsiz)
     return send_file(stream,as_attachment=True,download_name=ad,mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 

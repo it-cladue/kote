@@ -40,14 +40,16 @@ YETKISIZ_HIZ = aa.HizSiniri()
 
 KAYIT_ALANLARI = ('id', 'proje', 'kategori', 'personel', 'uye_id', 'ana_uye_id', 'lead_id', 'tip', 'tarih', 'kt', 'kt_kim', 'kt_zaman',
                   'ekleyen_id', 'ekleyen_ad', 'link', 'link_turu', 'aciklama', 'kaynak',  # 2.3.6: kaynak (telegram / panel / legacy_excel)
-                  'guncelleme', 'surum')  # 2.5.0 (E): son değişiklik zamanı ve düzenleme sayacı (eşitleme için)
+                  'guncelleme', 'surum',  # 2.5.0 (E): son değişiklik zamanı ve düzenleme sayacı (eşitleme için)
+                  'red', 'red_kim', 'red_zaman', 'red_neden')  # 2.6.3: reddedildi / reddeden / red_zamani / red_nedeni olarak verilir
 # 2.5.0 (E): /degisiklikler ucunun tam kayıt alanları (KAYIT_ALANLARI'na ek). Dosya yolu, Telegram sohbet/mesaj kimliği yok.
 DEGISIKLIK_EK_ALANLARI = ('kategori_code', 'giris_tipi', 'gorsel2', 'ek_not', 'cevaplar_json', 'ilk_gorulme', 'silindi', 'silen', 'silme_zamani')
+# 2.6.3: red alanları (reddedildi, reddeden, red_zamani, red_nedeni) _kayit_json'dan gelir; değişiklik akışı da bunları taşır.
 DEGISIKLIK_GECIKME_SN = 5  # son N saniyede değişen kayıtlar bir sonraki çekime kalır (aynı saniyede geç biten yazımlar kaçmasın)
 # SQL ucundaki ``kayitlar`` görünümünün sütunları (ham DB adlarıyla). Dosya yolu, Telegram sohbet/mesaj kimliği gibi iç alanlar yok.
 SQL_KAYIT_SUTUNLARI = ('id', 'proje', 'kategori', 'kategori_code', 'kategori_mode', 'personel', 'uye_id', 'ana_uye_id', 'lead_id', 'tip',
                        'tarih', 'kt', 'kt_kim', 'kt_zaman', 'ekleyen_id', 'ekleyen_ad', 'link', 'link_turu', 'aciklama', 'kaynak',
-                       'giris_tipi', 'ilk_gorulme', 'guncelleme')
+                       'giris_tipi', 'ilk_gorulme', 'guncelleme', 'red', 'red_kim', 'red_zaman', 'red_neden')  # 2.6.3
 SQL_YORUM_SUTUNLARI = ('id', 'kayit_id', 'kullanici', 'tur', 'metin', 'zaman', 'yanit_id')
 SQL_GORUNUMLER = ('kayitlar', 'yorumlar', 'kategoriler', 'tg_kullanicilar')
 YASAK_FONKSIYONLAR = frozenset({'load_extension', 'zeroblob', 'randomblob', 'readfile', 'writefile', 'fts3_tokenizer', 'edit'})
@@ -369,12 +371,14 @@ def _suzgec(durum_kullan=True, liste=True):
         durum_uyari = 'Bu anahtar yalnız onaylı kayıtları görür; durum süzgeci yok sayıldı.'
     if durum_kullan and not yalniz:
         durum = (request.args.get('durum') or 'hepsi').strip().lower()
-        if durum not in ('onayli', 'bekleyen', 'hepsi'):
-            raise _Red(400, 'durum yalnız onayli, bekleyen ya da hepsi olabilir.')
+        if durum not in ('onayli', 'bekleyen', 'reddedilen', 'hepsi'):
+            raise _Red(400, 'durum yalnız onayli, bekleyen, reddedilen ya da hepsi olabilir.')
         if durum == 'onayli':
             kosul.append('kt=1')
         elif durum == 'bekleyen':
-            kosul.append('kt=0')
+            kosul.append('kt=0 AND red=0')  # 2.6.3: reddedilen bekleyen sayılmaz (silinmişler _kapsam_sql'de zaten hariç)
+        elif durum == 'reddedilen':
+            kosul.append('red=1')
     tarihler, uyari = _tarih_suzgeci(kosul, par)
     if durum_uyari:
         uyari = durum_uyari + (' ' + uyari if uyari else '')
@@ -428,6 +432,8 @@ def _gorsel_var(row):
 def _kayit_json(row):
     d = {k: _metin(row[k]) for k in KAYIT_ALANLARI}
     d['onayli'] = bool(d.pop('kt')); d['onaylayan'] = d.pop('kt_kim'); d['onay_zamani'] = d.pop('kt_zaman')
+    # 2.6.3: takım lideri reddi (onaylı ile birlikte true olmaz)
+    d['reddedildi'] = bool(d.pop('red')); d['reddeden'] = d.pop('red_kim'); d['red_zamani'] = d.pop('red_zaman'); d['red_nedeni'] = d.pop('red_neden')
     d['yorum_sayisi'] = row['yorum_sayisi'] if 'yorum_sayisi' in row.keys() else None
     # 2.5.1 (H): panelin gösterdiği başlık (katalog adı ya da 'Manuel kayıt'; kategorisizse null). Ham 'kategori' aynen kalır.
     from . import kategori_baslik as kb
@@ -463,13 +469,14 @@ def _tam_sayi(ad, varsayilan, en_az, en_cok):
 def ozet():
     c = _panel().baglanti()
     where, par, meta, uyari = _suzgec(durum_kullan=False)
-    toplam = c.execute(f'SELECT COUNT(*) n,COALESCE(SUM(kt=1),0) onayli,COALESCE(SUM(kt=0),0) bekleyen FROM kayitlar WHERE {where}', par).fetchone()
-    projeler = [dict(r) for r in c.execute(f'SELECT proje,COUNT(*) toplam,COALESCE(SUM(kt=1),0) onayli,COALESCE(SUM(kt=0),0) bekleyen FROM kayitlar WHERE {where} GROUP BY proje ORDER BY proje', par)]
+    # 2.6.3: bekleyen = kt=0 AND red=0 (silinmişler kapsamda zaten yok); reddedilen ayrı sayılır, toplam ikisini de içerir.
+    toplam = c.execute(f'SELECT COUNT(*) n,COALESCE(SUM(kt=1),0) onayli,COALESCE(SUM(kt=0 AND red=0),0) bekleyen,COALESCE(SUM(red=1),0) reddedilen FROM kayitlar WHERE {where}', par).fetchone()
+    projeler = [dict(r) for r in c.execute(f'SELECT proje,COUNT(*) toplam,COALESCE(SUM(kt=1),0) onayli,COALESCE(SUM(kt=0 AND red=0),0) bekleyen,COALESCE(SUM(red=1),0) reddedilen FROM kayitlar WHERE {where} GROUP BY proje ORDER BY proje', par)]
     capraz = [dict(r) for r in c.execute(f"SELECT COALESCE(kategori,'') kategori,COALESCE(tip,'') tip,COUNT(*) toplam,COALESCE(SUM(kt=1),0) onayli FROM kayitlar WHERE {where} GROUP BY 1,2 ORDER BY toplam DESC,1,2", par)]
     ekleyenler = [dict(r) for r in c.execute(f"SELECT COALESCE(ekleyen_id,'') ekleyen_id,MAX(ekleyen_ad) ekleyen_ad,COUNT(*) toplam,COALESCE(SUM(kt=1),0) onayli FROM kayitlar WHERE {where} GROUP BY 1 ORDER BY toplam DESC,1 LIMIT 50", par)]
     g.api_satir = len(projeler) + len(capraz) + len(ekleyenler)
     sonuc = dict(ok=True, suzgec=meta, toplam=toplam['n'], onayli=toplam['onayli'], bekleyen=toplam['bekleyen'],
-                 projeler=projeler, kategori_tip=capraz, ekleyenler=ekleyenler)
+                 reddedilen=toplam['reddedilen'], projeler=projeler, kategori_tip=capraz, ekleyenler=ekleyenler)
     if uyari:
         sonuc['uyari'] = uyari
     return jsonify(sonuc)
@@ -557,6 +564,8 @@ def personeller():
     from . import personel_ozeti as po
     c = _panel().baglanti()
     where, par, meta, uyari = _suzgec(liste=False)
+    if meta.get('durum') != 'reddedilen':
+        where += ' AND red=0'  # 2.6.3: personel raporuyla aynı: reddedilen kayıt kişi toplamlarına girmez
     personel = _personel_listesi()
     if personel:
         ks, kp = _personel_kosulu(personel)

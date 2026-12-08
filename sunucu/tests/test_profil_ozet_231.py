@@ -51,11 +51,11 @@ def test_tarih_araligi_sayimlari_listeyi_ve_sekmeleri_kapsar(web):
     c, a = web; login(c); ids = ornek_veri(a)
     # Aralıksız: tüm geçmiş (6 kayıt)
     p = profil(a)
-    assert p['counts'] == {'total': 6, 'outside': 1, 'pending': 3, 'approved': 2, 'deleted': 1, 'estimated': 0} and p['filters']['tarih1'] == '' and p['link_args'] == {}
+    assert p['counts'] == {'total': 6, 'outside': 1, 'pending': 3, 'approved': 2, 'deleted': 1, 'rejected': 0, 'estimated': 0} and p['filters']['tarih1'] == '' and p['link_args'] == {}
     # Son 7 gün: bugünkü 3 + 3 gün önceki silinmiş = 4; liste ve proje listesi de aralığa göre.
     t1, t2 = (date.today() - timedelta(days=6)).isoformat(), date.today().isoformat()
     p = profil(a, tarih1=t1, tarih2=t2)
-    assert p['counts'] == {'total': 4, 'outside': 0, 'pending': 2, 'approved': 1, 'deleted': 1, 'estimated': 0}
+    assert p['counts'] == {'total': 4, 'outside': 0, 'pending': 2, 'approved': 1, 'deleted': 1, 'rejected': 0, 'estimated': 0}
     assert {r['id'] for r in p['rows']} == {ids['ark_bugun'], ids['cvps_bugun'], ids['ark_onayli'], ids['dds_silinmis']} and p['projects'] == [{'proje': 'OF', 'adet': 4}]
     assert p['link_args'] == {'tarih1': t1, 'tarih2': t2}
     # Durum sekmesi + aralık birlikte: onaylı yalnız bugünkü onaylı.
@@ -71,7 +71,7 @@ def test_tarih_araligi_sayimlari_listeyi_ve_sekmeleri_kapsar(web):
     assert f'value="{t1}"' in html and f'value="{t2}"' in html and 'Bu aralıkta ne eklemiş?' in html
     assert re.search(r'<b data-ozet="total">4</b>', html) and re.search(r'<b data-ozet="deleted">1</b>', html)
     sekmeler = re.findall(r'class="sekme[^"]*" href="([^"]+)"', html)
-    assert len(sekmeler) == 4 and all(f'tarih1={t1}' in s and f'tarih2={t2}' in s for s in sekmeler) and any('kt=onayli' in s for s in sekmeler)
+    assert len(sekmeler) == 5 and all(f'tarih1={t1}' in s and f'tarih2={t2}' in s for s in sekmeler) and any('kt=onayli' in s for s in sekmeler)  # 2.6.3: Reddedilen sekmesi
     assert '.'.join(reversed(t1.split('-'))) + ' – ' + '.'.join(reversed(t2.split('-'))) in html
     # "Son 7 gün" kısayolu aktif işaretli; "Tümü" tarihsiz bağlantı.
     assert re.search(r'class="btn kucuk birincil" href="[^"]*tarih1=' + t1 + r'[^"]*" aria-current="true">Son 7 gün', html)

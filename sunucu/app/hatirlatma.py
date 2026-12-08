@@ -2,7 +2,7 @@
 
 Kurallar (ayarlar .env'den, settings.AYAR):
 - Yaş = bugün − date(COALESCE(ilk_gorulme, tarih)); her iki alan da boşsa kayıt hesaba girmez.
-- Yaş ≥ HATIRLATMA_GUN olan onaysız (kt=0, silindi=0) kayıt için alıcılar: projede 'kt' yetkisi olan aktif kullanıcılar.
+- Yaş ≥ HATIRLATMA_GUN olan onaysız (kt=0, silindi=0, red=0; 2.6.3 reddedilen hariç) kayıt için alıcılar: projede 'kt' yetkisi olan aktif kullanıcılar.
 - Kayıt başına: kullanıcıya son HATIRLATMA_TEKRAR_GUN gün içinde (bugün dâhil) hatırlatma yoksa yeni hatırlatma;
   olay anahtarı 'hatirlatma:<kayit_id>:<YYYY-MM-DD>' → günde en çok bir; tekrar çalıştırma idempotent.
 - Eski Excel'den aktarılmış kayıtlar (kaynak legacy_excel/excel) kayıt başına değil, proje başına özetle bildirilir:
@@ -290,7 +290,7 @@ def _uc_gun_adimi(conn, a, bugun=None):
     pencere_s = (bugun - timedelta(days=a['tekrar'])).isoformat()  # bu tarihten SONRAKİ hatırlatma tekrarı engeller
     rapor = dict(tarih=bugun_s, esik_gun=a['gun'], tekrar_gun=a['tekrar'], gunluk_sinir=a['sinir'],
                  bekleyen=0, eski_excel=0, hatirlatma=0, ozet=0, sinira_katlanan=0, alici=0, kullanicilar={})
-    rows = conn.execute('SELECT id,proje,kaynak,kategori,kategori_code,' + YAS_SQL + ' yas FROM kayitlar WHERE kt=0 AND silindi=0 '
+    rows = conn.execute('SELECT id,proje,kaynak,kategori,kategori_code,' + YAS_SQL + ' yas FROM kayitlar WHERE ' + db.BEKLEYEN_SQL + ' '
                         "AND date(COALESCE(NULLIF(ilk_gorulme,''),tarih)) IS NOT NULL ORDER BY yas DESC, id", (bugun_s,)).fetchall()
     due = [r for r in rows if r['yas'] is not None and r['yas'] >= a['gun']]
     rapor['bekleyen'] = len(due)
@@ -413,7 +413,7 @@ def _saat_adimi(conn, a, an):
     eski = ','.join('?' for _ in ESKI_KAYNAKLAR)
     with db.transaction(conn):
         adaylar = [dict(r) for r in conn.execute(
-            'SELECT id,proje,personel,kategori,kategori_code,' + BASLANGIC_SQL + ' bas FROM kayitlar WHERE kt=0 AND silindi=0 '
+            'SELECT id,proje,personel,kategori,kategori_code,' + BASLANGIC_SQL + ' bas FROM kayitlar WHERE ' + db.BEKLEYEN_SQL + ' '
             "AND COALESCE(kaynak,'') NOT IN (" + eski + ') AND ' + BASLANGIC_SQL + ' <= ? ORDER BY bas,id',
             (*ESKI_KAYNAKLAR, sinir_s))]
         rapor['aday'] = len(adaylar)
@@ -421,7 +421,7 @@ def _saat_adimi(conn, a, an):
             return rapor
         isaretli = {(r['kayit_id'], r['kullanici_adi']) for r in conn.execute(
             "SELECT i.kayit_id,i.kullanici_adi FROM hatirlatma_isaret i JOIN kayitlar k ON k.id=i.kayit_id "
-            "WHERE i.tur='saat' AND k.kt=0 AND k.silindi=0")}
+            "WHERE i.tur='saat' AND " + db.bekleyen_sql('k'))}
         harita = _harita(conn)
         for ad, yk in _kullanicilar(conn):
             projeler = {}
@@ -515,12 +515,12 @@ def _istatistik(conn, an, ek=None):
     ek_sql, ek_par = (' AND ' + ek[0], list(ek[1])) if ek and ek[0] else ('', [])
     sonuc = {}
     for r in conn.execute('SELECT proje,COUNT(*) n,SUM(yas>=?) eski,SUM(yas>=?) gun1,MAX(yas) en_eski FROM (SELECT proje,'
-                          + bekleyen.yas_sql() + ' yas FROM kayitlar WHERE kt=0 AND silindi=0' + ek_sql + ') GROUP BY proje',
+                          + bekleyen.yas_sql() + ' yas FROM kayitlar WHERE ' + db.BEKLEYEN_SQL + ek_sql + ') GROUP BY proje',
                           (bekleyen.ESKI_SN, bekleyen.GUNLUK_ESIK_SN, an_s, *ek_par)):
         sonuc[r['proje']] = dict(n=r['n'], eski=r['eski'] or 0, gun1=r['gun1'] or 0,
                                  en_eski_sn=max(0, int(r['en_eski'])) if r['en_eski'] is not None else None, en_eski_id=None)
     for p, d in sonuc.items():
-        d['en_eski_id'] = conn.execute('SELECT id FROM kayitlar WHERE kt=0 AND silindi=0 AND proje=?' + ek_sql + ' ORDER BY ' + BASLANGIC_SQL
+        d['en_eski_id'] = conn.execute('SELECT id FROM kayitlar WHERE ' + db.BEKLEYEN_SQL + ' AND proje=?' + ek_sql + ' ORDER BY ' + BASLANGIC_SQL
                                        + ' IS NULL,' + BASLANGIC_SQL + ',id LIMIT 1', (p, *ek_par)).fetchone()['id']
     return sonuc
 

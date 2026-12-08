@@ -8,7 +8,7 @@
 <div class="kayit-sayfa bekleyen-sayfa" id="bekleyen-sayfa" data-suzgec-anahtar="kp.bekleyen.{{ k.kullanici_adi }}">
 <section class="sayfa-baslik bo-baslik">
   <div><p class="ust-etiket">Onay işi</p><h1>Bekleyen onaylar</h1>
-  <p>{% if yonetici %}Bütün projelerin onay bekleyen kayıtları.{% else %}Onay yetkiniz olan projelerin onay bekleyen kayıtları.{% endif %} En eski kayıt en üsttedir. Görseli kontrol etmek için <b>Aç</b>, uygunsa <b>Onayla</b>.</p></div>
+  <p>{% if yonetici %}Bütün projelerin onay bekleyen kayıtları.{% else %}Onay yetkiniz olan projelerin onay bekleyen kayıtları.{% endif %} En eski kayıt en üsttedir. Görseli kontrol etmek için <b>Aç</b>, uygunsa <b>Onayla</b>, geçersizse <b>Reddet</b>.</p></div>
 </section>
 {% if not kapsam %}
 <div class="bos-durum"><h2>Onay yetkiniz olan proje yok</h2><p>Bu sayfa onay işi içindir. Bir projede onay yetkisi gerekiyorsa süperadmine başvurun.</p></div>
@@ -63,7 +63,7 @@
             {% if r.kilit_kim %}<span class="bo-kilit"><span class="kilit-rozet" data-kilit-kim="{{ r.kilit_kim }}" title="Bu kaydı şu an {{ r.kilit_kim }} inceliyor; bitince onaylayabilirsiniz">🔒 {{ r.kilit_kim }} inceliyor</span></span>{% endif %}
           </span>
           <span class="bekleme-rozet {{ r.bekleme.seviye if r.bekleme else '' }}" title="{{ r.bekleme.baslangic if r.bekleme else '' }} tarihinden beri onay bekliyor" aria-label="Bekleme süresi {{ r.bekleme.etiket if r.bekleme else '' }}">{{ r.bekleme.etiket if r.bekleme else '—' }}</span>
-          <span class="bo-eylem"><button type="button" class="btn basari bo-onayla{% if r.kilit_kim %} kilitli{% endif %}" data-bo-onayla="{{ r.id }}"{% if r.kilit_kim %} title="Bu kaydı şu an {{ r.kilit_kim }} inceliyor; bitince onaylayabilirsiniz"{% endif %}>Onayla</button><button type="button" class="btn detay-dugme" data-kayit-id="{{ r.id }}" aria-label="Kayıt #{{ r.id }} penceresini aç">Aç</button></span>
+          <span class="bo-eylem"><button type="button" class="btn basari bo-onayla{% if r.kilit_kim %} kilitli{% endif %}" data-bo-onayla="{{ r.id }}"{% if r.kilit_kim %} title="Bu kaydı şu an {{ r.kilit_kim }} inceliyor; bitince onaylayabilirsiniz"{% endif %}>Onayla</button><button type="button" class="btn kucuk uyari bo-reddet{% if r.kilit_kim %} kilitli{% endif %}" data-bo-reddet="{{ r.id }}" title="Kaydı reddet (neden isteğe bağlı); geri alınabilir">Reddet</button><button type="button" class="btn detay-dugme" data-kayit-id="{{ r.id }}" aria-label="Kayıt #{{ r.id }} penceresini aç">Aç</button></span>
         </li>
       {% endfor %}
       </ul>
@@ -79,6 +79,7 @@
 
 <div class="bo-onay-cubugu gizli" id="bo-onay-cubugu" role="alertdialog" aria-labelledby="bo-onay-metin" aria-modal="false">
   <p id="bo-onay-metin"></p>
+  <label class="bo-onay-sebep gizli" for="bo-onay-sebep"><span>Red nedeni (isteğe bağlı)</span><input id="bo-onay-sebep" maxlength="300" autocomplete="off"></label>{# 2.6.3: tek kayıt Reddet #}
   <div class="bo-onay-dugmeler"><button type="button" class="btn basari" id="bo-onay-evet">Evet, onayla</button><button type="button" class="btn" id="bo-onay-vazgec">Vazgeç</button></div>
 </div>
 {% endif %}

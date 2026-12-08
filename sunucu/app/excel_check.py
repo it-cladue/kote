@@ -222,7 +222,7 @@ def _row_value(row: Any, field: str) -> Any:
 def _candidate_rows(conn: Any, allowed: list[str], fixed_project: str | None, kt: str,
                     values: dict[str, str], match_fields: list[str], cache: dict[tuple[Any, ...], list[Any]],
                     onayli_zorunlu: list[str] | None = None, ek_kosul: Any = None) -> list[Any]:
-    """Parametreli SELECT ile yalnız izinli, silinmemiş adayları getirir.
+    """Parametreli SELECT ile yalnız izinli, silinmemiş ve reddedilmemiş adayları getirir.
     2.3.1 ``onayli_zorunlu``: bu projelerde yalnız onaylı kayıtlar aday olur (ONAYSIZ_GORUNUM=gizle).
     2.5.6 (M) ``ek_kosul``: (sql, parametreler) — panelin kategori kapsamı koşulu (kapsam dışı kayıt aday olmaz)."""
     projects = [fixed_project] if fixed_project else allowed
@@ -232,12 +232,13 @@ def _candidate_rows(conn: Any, allowed: list[str], fixed_project: str | None, kt
     cache_key = (tuple(projects), kt, tuple(gizli), tuple((field, values[field]) for field in match_fields))
     if cache_key in cache:
         return cache[cache_key]
-    where = ["silindi=0", "UPPER(proje) IN (" + ",".join("?" for _ in projects) + ")"]
+    # 2.6.3: reddedilen (geçersiz sayılan) kayıt, silinen gibi hiçbir modda aday olmaz.
+    where = ["silindi=0", "red=0", "UPPER(proje) IN (" + ",".join("?" for _ in projects) + ")"]
     params: list[Any] = [project.upper() for project in projects]
     if kt == "onayli":
         where.append("kt=1")
     elif kt == "bekleyen":
-        where.append("kt=0")
+        where.append("kt=0")  # red=0 yukarıda (bütün modlar)
     if gizli:
         where.append("(UPPER(proje) NOT IN (" + ",".join("?" for _ in gizli) + ") OR kt=1)")
         params.extend(gizli)

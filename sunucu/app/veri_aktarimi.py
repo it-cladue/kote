@@ -85,7 +85,7 @@ KAYIT_SUTUNLARI = (
     ('tarih', 'zaman', 'Kanıt zamanı, sunucunun yerel saatiyle. Yalnız gün bilinen eski kayıtlarda saat 00:00:00; okunamayan değer boş (ham hâli tarih_ham).'),
     ('tarih_iso', 'kod', 'Aynı zaman, saat dilimi farkıyla ISO 8601 (ör. 2026-11-20T14:05:00+03:00).'),
     ('tarih_ham', 'metin', 'Tarihin ilk girildiği ham hâli (eski Excel aktarımından gelebilir).'),
-    ('durum', 'kod', "Durum: 'onayli', 'bekliyor' ya da 'silindi'."),
+    ('durum', 'kod', "Durum: 'onayli', 'bekliyor', 'reddedildi' (2.6.3) ya da 'silindi'."),
     ('onayli', 'bool', 'Takım lideri onayı: 1 = onaylı, 0 = bekliyor.'),
     ('onaylayan', 'metin', 'Onaylayan (ya da onayı son değiştiren) panel kullanıcısı.'),
     ('onay_zamani', 'zaman', 'Onayın (ya da onay kaldırmanın) zamanı.'),
@@ -121,6 +121,12 @@ KAYIT_DOSYA_SUTUNLARI = KAYIT_SUTUNLARI + (
     ('gyazo_durum', 'kod', "Gyazo durumu: 'tamam', 'bekliyor', 'yukleniyor', 'hatali' (bağlantı açılmıyor), 'yok' ya da boş (eski kayıt). "
                            "Yalnız CSV/JSONL'de."),
     ('sunucu_kopyasi', 'bool', '1 = görselin kalıcı bir kopyası sunucuda var (yerel dosya ya da Gyazo sunucu kopyası). Yalnız CSV/JSONL\'de.'),
+    # 2.6.3 (yalnız ekleme; SQL dökümüne konmaz, kategori_basligi ile aynı gerekçe)
+    ('reddedildi', 'bool', '1 = takım lideri kaydı reddetti (geçersiz saydı; raporlamada kullanılmaz), 0 = reddedilmedi. Onaylı ile birlikte 1 olmaz. '
+                           "Yalnız CSV/JSONL'de."),
+    ('reddeden', 'metin', "Reddeden panel kullanıcısı (reddedilmemişse boş). Yalnız CSV/JSONL'de."),
+    ('red_zamani', 'zaman', "Reddetme zamanı (reddedilmemişse boş). Yalnız CSV/JSONL'de."),
+    ('red_nedeni', 'metin', "Reddetme nedeni (isteğe bağlı, en çok 300 karakter). Yalnız CSV/JSONL'de."),
 )
 YORUM_SUTUNLARI = (
     ('id', 'id', 'Yorum numarası. Kalıcıdır; yorumlar silinmez ve değiştirilmez (yalnız eklenir).'),
@@ -178,6 +184,7 @@ KAYNAK_KAYIT_SUTUNLARI = ('id', 'anahtar', 'proje', 'kategori', 'kategori_code',
                           'link', 'link_turu', 'gorsel_dosya', 'gorsel2', 'gorsel2_dosya', 'aciklama', 'ek_not', 'cevaplar_json',
                           'soru_anlik_json', 'silindi', 'silen', 'silme_zamani', 'ilk_gorulme', 'guncelleme', 'surum')
 KAYNAK_KAYIT_SUTUNLARI += ('gyazo_durum', 'gorsel_kopya')  # 2.6.0-Q: yalnız var/yok ve durum için okunur
+KAYNAK_KAYIT_SUTUNLARI += ('red', 'red_kim', 'red_zaman', 'red_neden')  # 2.6.3
 KAYNAK_YORUM_SUTUNLARI = ('id', 'kayit_id', 'kullanici', 'tur', 'metin', 'zaman', 'yanit_id', 'alici')
 
 
@@ -361,7 +368,7 @@ def _kosul(f, alias=''):
     kosul, par = [], []
     if f['projeler']:
         kosul.append(a + 'proje IN (%s)' % ','.join('?' * len(f['projeler']))); par.extend(f['projeler'])
-    durum = {'hepsi': a + 'silindi=0', 'onayli': '(%ssilindi=0 AND %skt=1)' % (a, a), 'bekleyen': '(%ssilindi=0 AND %skt=0)' % (a, a),
+    durum = {'hepsi': a + 'silindi=0', 'onayli': '(%ssilindi=0 AND %skt=1)' % (a, a), 'bekleyen': '(%ssilindi=0 AND %skt=0 AND %sred=0)' % (a, a, a),  # 2.6.3: reddedilen bekleyen değil
              'silinenler': ''}[f['durum']]
     if f['sonra']:
         # Artımlı aktarımda durum süzgeci uygulanmaz: değişen her kayıt (onayı kaldırılan, sonradan onaylanan, silinen) gelir ve
@@ -590,6 +597,7 @@ class _Katalog:
 def _kayit_satiri(r, katalog, yorum_sayilari, plan, bolge, an):
     kt = 1 if r['kt'] else 0
     sil = 1 if r['silindi'] else 0
+    red = 1 if 'red' in r.keys() and r['red'] else 0  # 2.6.3
     tarih = zaman_normal(r['tarih'])
     guncelleme = zaman_normal(r['guncelleme'])
     proje = katalog.projeler.get(r['proje'])
@@ -600,7 +608,7 @@ def _kayit_satiri(r, katalog, yorum_sayilari, plan, bolge, an):
         'proje_adi': proje['label'] if proje else r['proje'], 'kategori_kodu': r['kategori_code'], 'kategori': r['kategori'],
         'kategori_adi_guncel': kat['label'] if kat else None, 'personel': r['personel'], 'uye_id': r['uye_id'],
         'ana_uye_id': r['ana_uye_id'], 'lead_id': r['lead_id'], 'tip': r['tip'], 'tarih': tarih, 'tarih_iso': _iso(tarih, bolge),
-        'tarih_ham': r['tarih_ham'], 'durum': 'silindi' if sil else ('onayli' if kt else 'bekliyor'), 'onayli': kt,
+        'tarih_ham': r['tarih_ham'], 'durum': 'silindi' if sil else 'reddedildi' if red else ('onayli' if kt else 'bekliyor'), 'onayli': kt,
         'onaylayan': r['kt_kim'], 'onay_zamani': zaman_normal(r['kt_zaman']), 'onay_kaynagi': r['kt_kaynak'],
         'ekleyen_id': r['ekleyen_id'], 'ekleyen_ad': r['ekleyen_ad'], 'kaynak': r['kaynak'], 'giris_tipi': r['giris_tipi'],
         'gorsel_baglanti': r['link'], 'gorsel_turu': r['link_turu'], 'gorsel2_baglanti': r['gorsel2'],
@@ -617,6 +625,10 @@ def _kayit_satiri(r, katalog, yorum_sayilari, plan, bolge, an):
     d['gyazo_durum'] = r['gyazo_durum'] if 'gyazo_durum' in anahtarlar else None
     from .gyazo_oncelik import sunucu_kopyasi_var  # panel ve API ile tek tanım
     d['sunucu_kopyasi'] = 1 if sunucu_kopyasi_var(r) else 0
+    d['reddedildi'] = red  # 2.6.3
+    d['reddeden'] = r['red_kim'] if red else None
+    d['red_zamani'] = zaman_normal(r['red_zaman']) if red else None
+    d['red_nedeni'] = r['red_neden'] if red else None
     return {k: _temiz(d[k]) for k, _, _ in KAYIT_DOSYA_SUTUNLARI}
 
 

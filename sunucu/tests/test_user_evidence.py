@@ -67,7 +67,7 @@ def test_allowed_projects_scope_covers_counts_rows_and_filters_without_leak(conn
     profile = get_profile(conn, "101", ["PA"], {"kt": "hepsi"})
 
     assert profile["counts"] == {
-        "total": 1, "outside": 0, "pending": 0, "approved": 1, "deleted": 0, "estimated": 0,
+        "total": 1, "outside": 0, "pending": 0, "approved": 1, "deleted": 0, "rejected": 0, "estimated": 0,  # 2.6.3: rejected
     }
     assert profile["filters"]["project"] == ""  # Yetkisiz proje isteği genişletmez.
     assert [item["proje"] for item in profile["projects"]] == ["PA"]
@@ -127,7 +127,7 @@ def test_default_zero_user_requires_scope_for_normal_user_but_superadmin_can_rea
     profile = get_profile(conn, "105", ["PA"], {}, superadmin=True)
     assert profile["user"] == {"id": "105", "username": "zero", "first_name": "Sıfır"}
     assert profile["counts"] == {
-        "total": 0, "outside": 0, "pending": 0, "approved": 0, "deleted": 0, "estimated": 0,
+        "total": 0, "outside": 0, "pending": 0, "approved": 0, "deleted": 0, "rejected": 0, "estimated": 0,  # 2.6.3: rejected
     }
     assert profile["rows"] == [] and profile["projects"] == []
     assert profile["page"] == 1 and profile["pages"] == 1

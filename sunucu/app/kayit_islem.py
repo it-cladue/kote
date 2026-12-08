@@ -1,6 +1,6 @@
 """2.5.0 (B): kayıt üzerindeki değişikliklerin ortak, saf yardımcıları.
 
-Panelin Düzenle / Onayla / Sil / Geri al uçları ile düzeltme taleplerinin "Uygula" düğmesi aynı kodu çalıştırır:
+Panelin Düzenle / Onayla / Reddet (2.6.3) / Sil / Geri al uçları ile düzeltme taleplerinin "Uygula" düğmesi aynı kodu çalıştırır:
 bu yüzden işlemler burada, Flask'tan (request, g) bağımsız olarak durur. Her yardımcı çağıranın açtığı
 transaction içinde çalışır (c), kaydın o anki satırını (r) alır ve işlemi yapanı (kim) ile IP'yi açıkça ister.
 
@@ -210,17 +210,84 @@ def gorsel_link_degistir(c, r, link, link_turu, alan, kim, ip=None, aciklama=Non
 
 
 # ---------------------------------------------------------------- onay
+def _red_bilgisi(r):
+    """Kaydın red alanları (denetimin 'eski' değeri için); reddedilmemişse None."""
+    keys = r.keys() if hasattr(r, 'keys') else ()
+    if 'red' not in keys or not r['red']:
+        return None
+    return {'red': 1, 'red_kim': r['red_kim'], 'red_zaman': r['red_zaman'], 'red_neden': r['red_neden']}
+
+
 def kt_uygula(c, r, v, kim, ip=None, bildirim_onay=False):
-    """Tek kayıt için onay / onay kaldırma (panel tek kayıt ve toplu onay aynı kuralı kullanır)."""
+    """Tek kayıt için onay / onay kaldırma (panel tek kayıt ve toplu onay aynı kuralı kullanır).
+    2.6.3: reddedilmiş kayıt onaylanınca red alanları temizlenir (onay ile red birbirini dışlar); denetimde işlem 'onayla',
+    eski red bilgisi 'eski' alanında JSON olarak durur."""
     from . import bot_bildirim, discussion
     _kilit(c, r, kim)
     an = db.simdi()
-    c.execute("UPDATE kayitlar SET kt=?,kt_kaynak='panel',kt_kim=?,kt_zaman=?,surum=surum+1,guncelleme=? WHERE id=?", (v, kim, an, an, r['id']))
+    red = _red_bilgisi(r) if v else None
+    if red:
+        c.execute("UPDATE kayitlar SET kt=?,kt_kaynak='panel',kt_kim=?,kt_zaman=?,red=0,red_kim=NULL,red_zaman=NULL,red_neden=NULL,"
+                  "surum=surum+1,guncelleme=? WHERE id=?", (v, kim, an, an, r['id']))
+        _red_bildirimini_iptal(c, r)
+    else:
+        c.execute("UPDATE kayitlar SET kt=?,kt_kaynak='panel',kt_kim=?,kt_zaman=?,surum=surum+1,guncelleme=? WHERE id=?", (v, kim, an, an, r['id']))
     kayit_bildirimlerini_kapat(c, r['id'])
     if bildirim_onay:
         discussion.approval_notice(c, r, kim, v, r['surum'] + 1)
     bot_bildirim.onay_kuyruga(c, r, v)
-    db.denetim_yaz(c, kim, 'onayla' if v else 'onay_kaldir', r['proje'], r['anahtar'], r['kt'], v, ip)
+    eski = json.dumps(dict(red, kt=r['kt']), ensure_ascii=False) if red else r['kt']
+    db.denetim_yaz(c, kim, 'onayla' if v else 'onay_kaldir', r['proje'], r['anahtar'], eski, v, ip)
+
+
+def _red_bildirimini_iptal(c, r):
+    from . import bot_bildirim
+    bot_bildirim.red_iptal(c, r)
+
+
+# ---------------------------------------------------------------- red (2.6.3)
+RED_NEDEN_SINIRI = 300
+
+
+def red_uygula(c, r, v, kim, ip=None, sebep='', bildirim_onay=False):
+    """2.6.3: kaydı reddetme (v=1) ya da reddi geri alma (v=0). Reddetme yalnız onay bekleyen kayıtta (kt=0, silindi=0, red=0)
+    yapılır: onaylı kayıt için önce onay kaldırılır, silinmiş kayıt önce geri alınır. Reddi geri almak kaydı bekleyene döndürür ve
+    red alanlarını temizler; silinmiş kayıtta önce silme geri alınır (400). Durum zaten buysa False döner (değişiklik yok). Neden (isteğe bağlı) 300 karaktere kırpılır."""
+    from . import bot_bildirim
+    _kilit(c, r, kim)
+    v = 1 if v else 0
+    if v:
+        if r['silindi']:
+            raise IslemHatasi(400, 'Silinen kayıt reddedilemez; önce geri alın.')
+        if r['kt']:
+            raise IslemHatasi(400, 'Onaylı kayıt reddedilemez; önce onayı kaldırın.')
+    elif r['silindi'] and r['red']:
+        # silme geri alınınca red korunur; silinmişken red'i kaldırmak bu kuralı dolaylı yoldan aşardı
+        raise IslemHatasi(400, 'Silinen kaydın reddi geri alınamaz; önce geri alın.')
+    if bool(r['red']) == bool(v):
+        return False
+    reason = db.metin_temizle(sebep or '', RED_NEDEN_SINIRI).strip() if v else ''
+    an = db.simdi()
+    eski = _red_bilgisi(r)
+    if v:
+        c.execute('UPDATE kayitlar SET red=1,red_kim=?,red_zaman=?,red_neden=?,surum=surum+1,guncelleme=? WHERE id=?',
+                  (kim, an, reason or None, an, r['id']))
+    else:
+        c.execute('UPDATE kayitlar SET red=0,red_kim=NULL,red_zaman=NULL,red_neden=NULL,surum=surum+1,guncelleme=? WHERE id=?',
+                  (an, r['id']))
+    kayit_bildirimlerini_kapat(c, r['id'])
+    if v:
+        bot_bildirim.red_kuyruga(c, r, reason)
+    else:
+        bot_bildirim.red_iptal(c, r)
+    if bildirim_onay:
+        from . import discussion
+        discussion.red_notice(c, r, kim, v, r['surum'] + 1, reason)
+    db.denetim_yaz(c, kim, 'reddet' if v else 'red_kaldir', r['proje'], r['anahtar'],
+                   json.dumps(eski, ensure_ascii=False) if eski else 0,
+                   json.dumps({'red': 1, 'red_kim': kim, 'red_zaman': an, 'red_neden': reason or None}, ensure_ascii=False) if v else 0,
+                   ip, hedef_turu='kayit', hedef_id=r['id'], aciklama=(reason or None) if v else None)  # red_kaldir: eski neden 'eski' JSON'unda
+    return True
 
 
 # ---------------------------------------------------------------- silme / geri alma
@@ -323,7 +390,7 @@ def kayit_tasi(c, r, hedef_proje, hedef_kategori_code, kim, sebep='', ip=None, c
               (*alanlar.values(), db.simdi(), r['id']))
     # Eski projenin bildirimleri herkes için kapanır; bekleyen kayıt için hedef projenin onaycıları yeniden bildirim alır.
     kayit_bildirimlerini_kapat(c, r['id'])
-    if not r['kt']:
+    if not r['kt'] and not ('red' in r.keys() and r['red']):  # 2.6.3: reddedilmiş kayıt onay beklemez
         from . import yetki
         for user in c.execute('SELECT kullanici_adi,yetki FROM panel_kullanicilari WHERE aktif=1').fetchall():
             if yetki.izin(yetki.coz(user['yetki']), hedef, 'kt'):

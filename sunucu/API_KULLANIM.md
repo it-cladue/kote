@@ -69,12 +69,12 @@ Parametreler: `proje`, `tarih1`, `tarih2`.
 curl -s -H "Authorization: Bearer kp_…" "https://panel.ornek/api/v1/ozet?proje=OF&tarih1=2026-11-01&tarih2=2026-11-30"
 ```
 
-Yanıt: `toplam`, `onayli`, `bekleyen`; `projeler` (proje bazlı toplam/onaylı/bekleyen); `kategori_tip` (kategori × tip çaprazı:
+Yanıt: `toplam`, `onayli`, `bekleyen`, `reddedilen` (2.6.3); `projeler` (proje bazlı toplam/onaylı/bekleyen/reddedilen); `kategori_tip` (kategori × tip çaprazı:
 toplam, onaylı); `ekleyenler` (ekleyen bazlı ilk 50: `ekleyen_id`, `ekleyen_ad`, toplam, onaylı); `suzgec`.
 
 ### 3.2 `GET /api/v1/kayitlar`
 
-Parametreler: `proje`, `durum` (`onayli` | `bekleyen` | `hepsi`; varsayılan `hepsi`; "yalnız onaylı" anahtarda her zaman `onayli`),
+Parametreler: `proje`, `durum` (`onayli` | `bekleyen` | `reddedilen` | `hepsi`; varsayılan `hepsi`; "yalnız onaylı" anahtarda her zaman `onayli`),
 `kategori` (büyük/küçük harf duyarsız tam eşleşme), `ekleyen` (ad parçası ya da Telegram kimliği), `tarih1`, `tarih2`, `tarihsiz`,
 `q` (personel, üye ID, ana üye ID, lead ID, link, açıklama, ekleyen adı, kategoride arar — Kayıtlar sayfasıyla aynı),
 `sayfa` (1'den başlar), `adet` (1–500, varsayılan 100). Sıralama: kanıt tarihi yeni → eski.
@@ -262,7 +262,7 @@ Silinmiş kayıtlar sayılmaz; anahtarın proje kapsamı uygulanır.
 | `proje` | Tek proje kodu; boş = anahtarın tüm projeleri. Kapsam dışı → 403, birden çok proje → 400. |
 | `donem` | `bugun` \| `hafta` (pazartesiden bugüne) \| **`ay`** (ayın 1'inden bugüne) \| `son30` \| `hepsi` \| `ozel` |
 | `tarih1`, `tarih2` | `donem=ozel` ile `YYYY-AA-GG` (biri boş olabilir; ters verilirse yer değiştirilir, `uyari` döner). `donem` yokken tarih verilirse `ozel` sayılır. |
-| `durum` | **`hepsi`** \| `onayli` \| `bekleyen`. "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). |
+| `durum` | **`hepsi`** \| `onayli` \| `bekleyen` \| `reddedilen` (2.6.3). "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). Reddedilen kayıtlar yalnız `reddedilen` durumunda sayılır; öteki durumlarda kişi toplamlarına girmez. |
 | `grup` | **`personel`** \| `ekleyen` (Telegram'dan ekleyen kişinin adı) |
 | `sutun` | **`kategori`** \| `tip` |
 | `kategori` | (2.3.5) Tek kategori adı; boş = tüm kategoriler. Büyük/küçük harf ve baş/son boşluk fark etmez (katalogdaki adla eşlenir), `(boş)` ya da `__bos__` = kategorisi boş kayıtlar. `sutun=kategori` ile yanıtta yalnız o sütun döner; `sutun=tip` ile o kategorinin tip sayıları. Bilinmeyen ad hata değildir: sıfır satır döner. Yanıttaki `filtre.kategori` uygulanan adı ya da `null` verir. |
@@ -512,7 +512,7 @@ Kapsamdaki **personel kodlarının listesi** ve sayıları. Başka bir panel ki�
 | Parametre | Değerler (varsayılan kalın) |
 |---|---|
 | `proje` | Proje kodu; birden çok için tekrarlayın ya da virgülle ayırın. Kapsam dışı → 403. Boş = anahtarın tüm projeleri. |
-| `durum` | **`hepsi`** \| `onayli` \| `bekleyen`. "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). |
+| `durum` | **`hepsi`** \| `onayli` \| `bekleyen` \| `reddedilen` (2.6.3). "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). Reddedilen kayıtlar yalnız `reddedilen` durumunda sayılır; öteki durumlarda kişi toplamlarına girmez. |
 | `tarih1`, `tarih2`, `tarihsiz=1` | `/kayitlar` ile aynı (kanıt tarihi; iki uç dahil). |
 | `personel` | İsteğe bağlı: yalnız bu kişilerin satırları (`/kayitlar` ile aynı kural: tekrarlanabilir ya da virgüllü, en çok 50, `__bos__`). |
 | `sayfa`, `adet` | Sayfa (1'den) ve sayfa başına kişi (1–1000, varsayılan **500**). |
@@ -604,6 +604,30 @@ Mevcut alanların anlamı değişmedi. Veri aktarımı paketinde (`kayitlar.csv`
 SQL dökümü değişmedi. `giris_tipi` artık `gyazo` da olabilir (Telegram'dan Gyazo bağlantısıyla gelen kanıt).
 2.6.1: Telegram'ın varsayılan kanıt modu `gorsel` oldu (personel görsel gönderir, Gyazo'ya sunucu yükler); API alanları ve
 anlamları değişmedi. Görselle gelen kayıt `gyazo_durum` `bekliyor` → `tamam` akışını izler.
+
+### 2.6.3: Takım lideri reddi (yalnız ekleme)
+
+Panelde kayıt **Reddet** ile reddedilebilir (geçersiz kanıt; silmeden ayrı, geri alınabilir). Reddedilen kayıt onay beklemez,
+onaylı da değildir.
+
+| Alan (`/kayitlar`, `/kayit/<id>`, `/degisiklikler` JSON) | SQL sütunu (`/sorgu` görünümü) | Anlamı |
+|---|---|---|
+| `reddedildi` (true/false) | `red` (1/0) | Takım lideri kaydı reddetti. `onayli` ile birlikte `true` olmaz. |
+| `reddeden` | `red_kim` | Reddeden panel kullanıcısı (reddedilmemişse `null`). |
+| `red_zamani` | `red_zaman` | Reddetme zamanı `YYYY-AA-GG SS:DD:ss`. |
+| `red_nedeni` | `red_neden` | İsteğe bağlı neden (en çok 300 karakter). |
+
+- `/kayitlar?durum=reddedilen` yalnız reddedilenleri verir; `durum=bekleyen` reddedilenleri **içermez**; `durum=hepsi`
+  (varsayılan) reddedilenleri de içerir (silinmişler her zaman hariç). Tanınmayan durum → 400
+  ("durum yalnız onayli, bekleyen, reddedilen ya da hepsi olabilir.").
+- `/ozet`: `bekleyen` reddedilenleri saymaz; yeni `reddedilen` sayısı (genel ve proje başına) eklendi; `toplam` ikisini de içerir.
+- `/personel-ozet` ve `/personeller`: reddedilen kayıt (silinen gibi) toplamlara ve onay oranına girmez; `durum=reddedilen`
+  yalnız onları sayar.
+- "Yalnız onaylı" anahtarlar etkilenmez: onaylı olmayan (bekleyen ya da reddedilen) kayıt bu anahtarlara hiç görünmez.
+- Reddi geri alınan kayıt yeniden bekleyen olur; reddedilmiş kayıt onaylanınca red alanları boşalır. Her iki değişiklik
+  `guncelleme`yi ilerletir, `/degisiklikler` kaydı yeniden verir.
+- Veri aktarımı paketinde (`kayitlar.csv` / `kayitlar.jsonl`) `durum` alanı `reddedildi` değerini alabilir; `reddedildi`,
+  `reddeden`, `red_zamani`, `red_nedeni` sütunları en sona eklendi (SQL dökümü değişmedi).
 
 ## 5. Hata kodları
 

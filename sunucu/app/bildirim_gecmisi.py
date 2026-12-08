@@ -33,7 +33,7 @@ def _base(username, allowed, gizli=None, sistem=True):
               b.olay,CASE WHEN b.olay LIKE 'yorum:%' THEN CAST(substr(b.olay,7) AS INTEGER) END yorum_id
               FROM mesaj_bildirimleri b JOIN kayitlar k ON k.id=b.kayit_id
               WHERE b.kullanici_adi=? AND (b.tur='talep' OR (k.proje IN ({places}){ek_sql})){sistem_sql}
-              AND NOT (b.tur='hatirlatma' AND (b.olay LIKE 'hatirlatma:%' OR b.olay LIKE 'hatirlatma-saat:%') AND (k.kt=1 OR k.silindi=1))'''
+              AND NOT (b.tur='hatirlatma' AND (b.olay LIKE 'hatirlatma:%' OR b.olay LIKE 'hatirlatma-saat:%') AND (k.kt=1 OR k.silindi=1 OR k.red=1))'''  # 2.6.3: reddedilen kaydın hatırlatması da gizli
     # 2.4.0: 'sistem' bildirimleri bir projeye ait değildir (kayıt yalnız tablo kısıtı için çapa); proje rozeti/süzgeci boş.
     # 2.5.0 (B): 'talep' satırları (düzeltme talebi açıldı / sonuçlandı) kişiye özeldir; kayıt artık kullanıcının projelerinde
     # olmasa da (ör. başka projeye taşındıysa) görünür. Kayıt ayrıntısı (personel, kategori, tarih, ekleyen, onay durumu) bu satırlarda verilmez.

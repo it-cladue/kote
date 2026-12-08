@@ -417,8 +417,8 @@ def test_a6_js_sozdizimi_ve_kisayol_ipucu(web):
         assert r.returncode == 0, r.stderr
     c, a = web; login(c)
     html = c.get('/kayitlar').get_data(as_text=True)
-    # 2.6.0-S1 (S1-05): ipucu parçaları kaydın izinlerine göre gizlenir (data-kisayol); metin aynı kalır
-    assert ('<span data-kisayol="kt">O onayla ve sonraki · U geri al · </span><span data-kisayol="yorum">S soru · </span><span data-kisayol="duzenle">D düzenle · </span>'
+    # 2.6.0-S1 (S1-05): ipucu parçaları kaydın izinlerine göre gizlenir (data-kisayol); metin aynı kalır; 2.6.3: R reddet
+    assert ('<span data-kisayol="kt">O onayla ve sonraki · U geri al · </span><span data-kisayol="red">R reddet · </span><span data-kisayol="yorum">S soru · </span><span data-kisayol="duzenle">D düzenle · </span>'
             '<span data-kisayol="sil">Del sil · </span>? kısayollar') in html and 'id="m-kisayollar"' in html
     assert '<kbd>U</kbd> son onayı geri al' in html
 

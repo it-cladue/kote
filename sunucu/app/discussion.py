@@ -63,6 +63,13 @@ def approval_notice(conn,record,author,value,version):
         db.mesaj_bildir(conn,record['id'],recipient['kullanici_adi'],'onay',author,text,'onay:'+str(record['id'])+':'+str(version))
 
 
+def red_notice(conn,record,author,value,version,reason=''):
+    """2.6.3: BILDIRIM_ONAY=1 iken red / red geri alma da proje sorumlularına panel bildirimi olarak gider (approval_notice gibi)."""
+    text=('Kanıt reddedildi.'+(' Neden: '+reason if reason else '')) if value else 'Kanıtın reddi geri alındı.'
+    for recipient in recipients(conn,record['proje'],author,record):
+        db.mesaj_bildir(conn,record['id'],recipient['kullanici_adi'],'red',author,text,'red:'+str(record['id'])+':'+str(version))
+
+
 def _telegrama_sor(conn,record,author,text,pid,kind):
     """'Ekleyene sor (Telegram)': yorum alici='tg:<chat_id>' ile saklanır, bot kuyruğuna (bot_giden) yazılır."""
     from . import bot_bildirim

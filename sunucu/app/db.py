@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS kayitlar (
  ilk_gorulme TEXT, son_gorulme TEXT, guncelleme TEXT, kaynak TEXT DEFAULT 'telegram',
  giris_tipi TEXT, lead_id TEXT, telegram_bot_id TEXT, file_id TEXT,
  file_unique_id TEXT, message_id INTEGER, chat_id TEXT, kategori_code TEXT,
- kategori_mode TEXT, surum INTEGER DEFAULT 1
+ kategori_mode TEXT, surum INTEGER DEFAULT 1,
+ red INTEGER NOT NULL DEFAULT 0, red_kim TEXT, red_zaman TEXT, red_neden TEXT
 );
 CREATE TABLE IF NOT EXISTS panel_kullanicilari (
  id INTEGER PRIMARY KEY, kullanici_adi TEXT UNIQUE NOT NULL, ad TEXT,
@@ -130,6 +131,16 @@ DEFAULT_CATEGORIES = [
  ('sark','S.ARK','ark_ana'),
 ]
 _MIGRATION_LOCK = threading.RLock()
+# 2.6.3: "onay bekleyen" kaydın TEK tanımı. Reddedilen kayıt (red=1) bekleyen sayılmaz: Kayıtlar sekmesi, menü, zil, Bekleyen onaylar,
+# hatırlatmalar, ana sayfa kartı, API ve raporlar bu koşulu kullanır. Alias'lı sorgular için bekleyen_sql('k').
+BEKLEYEN_SQL = 'kt=0 AND silindi=0 AND red=0'
+RED_ALANLARI = (('red', 'INTEGER NOT NULL DEFAULT 0'), ('red_kim', 'TEXT'), ('red_zaman', 'TEXT'), ('red_neden', 'TEXT'))
+
+
+def bekleyen_sql(alias=''):
+    """BEKLEYEN_SQL'in tablo takma adlı biçimi: bekleyen_sql('k') → 'k.kt=0 AND k.silindi=0 AND k.red=0'."""
+    a = (alias + '.') if alias else ''
+    return '%skt=0 AND %ssilindi=0 AND %sred=0' % (a, a, a)
 
 
 def simdi():
@@ -197,7 +208,8 @@ def _ready(conn):
                 and ayar_al(conn, 'core_schema_251_iki_adim_herkes') == '1'  # 2.5.1 (I): mevcut hesaplar 2FA zorunlu
                 and ayar_al(conn, 'core_schema_256_kategori') == '1'  # 2.5.6 (M): panel_kullanici_kategori (kategori kapsamı)
                 and ayar_al(conn, 'core_schema_260_sifre') == '1'  # 2.6.0 (R): belirlenen şifrenin şifreli kopyası
-                and ayar_al(conn, 'core_schema_260_gyazo') == '1')  # 2.6.0-Q: kayitlar/donusum_isleri Gyazo sütunları
+                and ayar_al(conn, 'core_schema_260_gyazo') == '1'  # 2.6.0-Q: kayitlar/donusum_isleri Gyazo sütunları
+                and ayar_al(conn, 'core_schema_263_red') == '1')  # 2.6.3: kayitlar.red, red_kim, red_zaman, red_neden
     except sqlite3.OperationalError:
         return False
 
@@ -215,6 +227,13 @@ def _sema_260_sifre(conn):
     _add_columns(conn, 'panel_kullanicilari', [('belirlenen_sifre_sakli', 'TEXT'), ('belirlenen_sifre_zaman', 'TEXT'),
                                                ('belirlenen_sifre_kim', 'TEXT')])
     ayar_yaz(conn, 'core_schema_260_sifre', '1')
+
+
+def _sema_263_red(conn):
+    """2.6.3: kayitlar'a yalnız ekleme: red (0/1), red_kim, red_zaman, red_neden. Mevcut satırlar 0/NULL kalır; davranış
+    değişmez. Tekrarlanabilir."""
+    _add_columns(conn, 'kayitlar', RED_ALANLARI)
+    ayar_yaz(conn, 'core_schema_263_red', '1')
 
 
 def baglan(yol):
@@ -282,6 +301,7 @@ def baglan(yol):
             # 2.6.0-Q: Gyazo durumu ve kalıcı sunucu kopyası sütunları (yalnız ekleme); bayrağı (core_schema_260_gyazo) kendisi yazar.
             from . import gyazo_oncelik
             gyazo_oncelik.sema_260(conn)
+            _sema_263_red(conn)  # 2.6.3: kaydı reddetme (Reddet / Reddi geri al)
         return conn
     except BaseException:
         conn.close()

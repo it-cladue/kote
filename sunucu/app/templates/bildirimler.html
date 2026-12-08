@@ -20,7 +20,7 @@
 <p class="sonuc-ozeti"><b>{{ toplam|default(bildirimler|length) }}</b> bildirim{% if counts is defined and counts.okunmamis is defined %} · <b data-okunmamis-sayi>{{ counts.okunmamis }}</b> okunmamış{% endif %}{% if sayfa_sayisi|default(1)>1 %} · sayfa {{ sayfa|default(1) }} / {{ sayfa_sayisi }}{% endif %}</p>
 <div class="bildirim-sayfa-listesi" id="bildirim-sayfa-listesi">
 {% for n in bildirimler %}
-  {% set tur_adi = (tur_adlari|default({})).get(n.tur) or {'soru':'Soru','yanit':'Yanıt','yorum':'Yorum','onay':'Onay','kanit':'Yeni kanıt','kayit':'Yeni kayıt','onay_kaldir':'Onay kaldırıldı','hatirlatma':'Hatırlatma','sistem':'Sistem'}.get(n.tur, n.tur or 'Bildirim') %}
+  {% set tur_adi = (tur_adlari|default({})).get(n.tur) or {'soru':'Soru','yanit':'Yanıt','yorum':'Yorum','onay':'Onay','red':'Red','kanit':'Yeni kanıt','kayit':'Yeni kayıt','onay_kaldir':'Onay kaldırıldı','hatirlatma':'Hatırlatma','sistem':'Sistem'}.get(n.tur, n.tur or 'Bildirim') %}
   {% set hedef = n.url or url_for('kayitlar', proje=n.proje, durum='hepsi', ac=n.kayit_id) %}
   <article class="bildirim-satir tiklanir {{ 'okunmamis' if not n.okundu }} {{ 'hatirlatma' if n.tur == 'hatirlatma' }}" data-bildirim-hedef="{{ hedef }}" data-bildirim-key="{{ n.key }}" tabindex="0" role="link" aria-label="{{ tur_adi }}{% if n.kayit_id and not n.ozet and n.tur != 'talep' %} · Kayıt #{{ n.kayit_id }}{% endif %} — aç">
     <div class="bildirim-satir-baslik"><div>{% if n.proje %}<span class="rozet" style="background:{{ renk(n.proje) }};color:{{ metin_rengi(renk(n.proje)) }}">{{ n.proje }}</span>{% endif %}<b>{{ tur_adi }}</b>{% if not n.okundu %}<span class="durum-etiket bekliyor">Yeni</span>{% endif %}</div><time datetime="{{ n.zaman }}">{{ n.zaman }}</time></div>

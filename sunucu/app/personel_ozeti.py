@@ -31,7 +31,7 @@ from . import kategori_baslik as kb
 # 2.4.0: "Geçen hafta" (önceki pazartesi–pazar) ve "Geçen ay" (önceki takvim ayı) eklendi.
 DONEMLER = (('bugun', 'Bugün'), ('hafta', 'Bu hafta'), ('gecen_hafta', 'Geçen hafta'), ('ay', 'Bu ay'), ('gecen_ay', 'Geçen ay'),
             ('son30', 'Son 30 gün'), ('hepsi', 'Tümü'), ('ozel', 'Özel aralık'))
-DURUMLAR = (('hepsi', 'Tümü'), ('onayli', 'Onaylı'), ('bekleyen', 'Bekleyen'))
+DURUMLAR = (('hepsi', 'Tümü'), ('onayli', 'Onaylı'), ('bekleyen', 'Bekleyen'), ('reddedilen', 'Reddedilen'))  # 2.6.3: reddedilen
 GRUPLAR = (('personel', 'Personel'), ('ekleyen', 'Ekleyen'))
 SUTUNLAR = (('kategori', 'Kategori'), ('tip', 'Tip'))
 DONEM_ADLARI = dict(DONEMLER); DURUM_ADLARI = dict(DURUMLAR); GRUP_ADLARI = dict(GRUPLAR); SUTUN_ADLARI = dict(SUTUNLAR)
@@ -245,6 +245,8 @@ def personel_ozeti(conn, izinli_projeler, gizli_sql, filtre):
         kosul = ['silindi=0', 'proje IN (%s)' % ','.join('?' * len(projeler))]; par = list(projeler)
         if gizli_sql and gizli_sql[0]:
             kosul.append(gizli_sql[0]); par.extend(gizli_sql[1])
+        # 2.6.3: reddedilen kayıt (silinen gibi) toplamlara girmez; yalnız 'Reddedilen' durumunda yalnız onlar sayılır.
+        kosul.append('red=1' if f.get('durum') == 'reddedilen' else 'red=0')
         if f.get('durum') == 'onayli':
             kosul.append('kt=1')
         elif f.get('durum') == 'bekleyen':

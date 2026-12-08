@@ -14,7 +14,7 @@ Kurallar:
   (toplu onay ve art arda tek tek onaylar).
 - Onay kaldırma mesaj üretmez; gönderilmemiş onay bildiriminden o kayıt çıkarılır.
 
-Ayarlar (.env): BOT_ONAY_BILDIRIMI, BOT_SILME_BILDIRIMI, BOT_SORU_BILDIRIMI (varsayılan 1),
+Ayarlar (.env): BOT_ONAY_BILDIRIMI, BOT_SILME_BILDIRIMI, BOT_RED_BILDIRIMI (2.6.3), BOT_SORU_BILDIRIMI (varsayılan 1),
 BOT_ONAY_TOPLAMA_SN (varsayılan 20), BOT_BILDIRIM_MAX_DENEME (varsayılan 5).
 """
 from __future__ import annotations
@@ -83,6 +83,11 @@ def onay_acik() -> bool:
 
 def silme_acik() -> bool:
     return acik("BOT_SILME_BILDIRIMI")
+
+
+def red_acik() -> bool:
+    """2.6.3: BOT_RED_BILDIRIMI (varsayılan 1): reddedilen kaydın ekleyenine Telegram mesajı."""
+    return acik("BOT_RED_BILDIRIMI")
 
 
 def soru_acik() -> bool:
@@ -281,6 +286,42 @@ def silme_kuyruga(conn, record: Any, sebep: Any = None) -> None:
         sebep = db.metin_temizle(sebep or "", 300).strip()
         metin = f"❌ #{kid} kaydın silindi." + (f" Neden: {_h(sebep)}" if sebep else "")
         kuyruga(conn, chat_id, metin, "silme", kid, bot_id=bot_id)
+
+
+RED_NEDEN_SINIRI = 300
+
+
+def red_metni(kid: int, sebep: str = "") -> str:
+    sebep = db.metin_temizle(sebep or "", RED_NEDEN_SINIRI).strip()
+    return f"⛔ #{int(kid)} kaydın reddedildi." + (f" Neden: {_h(sebep)}" if sebep else "")
+
+
+def red_kuyruga(conn, record: Any, sebep: Any = None) -> None:
+    """2.6.3: panel Reddet kancası: '⛔ #N kaydın reddedildi. Neden: …' (neden isteğe bağlı). Onay bildirimi gibi
+    BOT_ONAY_TOPLAMA_SN kadar bekletilir; bu sürede red geri alınırsa (red_iptal) mesaj hiç gitmez."""
+    with _Koruma(conn):
+        ensure_schema(conn)
+        r = _sozluk(record)
+        hedef = tg_hedef(r)
+        if not hedef or r.get("id") is None:
+            return
+        chat_id, bot_id = hedef
+        kid = int(r["id"])
+        _onaydan_cikar(conn, chat_id, kid)
+        if not red_acik() or not yeni_mi(r):
+            return
+        kuyruga(conn, chat_id, red_metni(kid, sebep or ""), "red", kid, bot_id=bot_id, gecikme=toplama_saniye())
+
+
+def red_iptal(conn, record: Any) -> None:
+    """2.6.3: red geri alınınca (ya da reddedilmiş kayıt onaylanınca) henüz gönderilmemiş red mesajı silinir; gönderilmişse ek
+    mesaj yok."""
+    with _Koruma(conn):
+        ensure_schema(conn)
+        r = _sozluk(record)
+        if r.get("id") is None:
+            return
+        conn.execute("DELETE FROM bot_giden WHERE tur='red' AND kayit_id=? AND durum='bekliyor'", (int(r["id"]),))
 
 
 # ---- ekleyene soru ------------------------------------------------------------------------

@@ -12,10 +12,10 @@ ANAHTAR_YER_TUTUCU = 'kp_ANAHTARINIZ'
 
 # (yöntem, yol, amaç, ana parametreler, gereken izin)
 UCLAR = (
-    ('GET', '/api/v1/ozet', 'Toplam / onaylı / bekleyen; proje, kategori × tip ve ekleyen kırılımı',
+    ('GET', '/api/v1/ozet', 'Toplam / onaylı / bekleyen / reddedilen; proje, kategori × tip ve ekleyen kırılımı',
      'proje, tarih1, tarih2, tarihsiz=1', ''),
     ('GET', '/api/v1/kayitlar', 'Kayıt listesi, sayfalı (kanıt tarihi yeni → eski)',
-     'proje, durum (onayli | bekleyen | hepsi), kategori (harf duyarsız tam eşleşme), kategori_basligi (panel başlığı; '
+     'proje, durum (onayli | bekleyen | reddedilen | hepsi), kategori (harf duyarsız tam eşleşme), kategori_basligi (panel başlığı; '
      '__manuel__ = Manuel kayıt, __bos__ = kategorisiz; personel-ozet sütunlarıyla aynı), ekleyen, q (parça araması), tarih1, tarih2, '
      'tarihsiz=1, sayfa (1…), adet (1–500, varsayılan 100). Tam eşleşme (2.5.5): personel (tekrarlanabilir ya da virgüllü, en çok 50; '
      '__bos__ = personelsiz), uye_id, ana_uye_id, lead_id, tip (sessiz | telesekreter), kaynak (telegram | panel | excel). Giriş tipi '
@@ -56,8 +56,8 @@ HATALAR = (
 # Gerçek çağrıdan alınmış örnekler (test aynı veriyle tohumlayıp birebir karşılaştırır):
 # kayıt 1: OF, CVPS, P123, onaylı (admin), ekleyen ahmet; kayıt 2: OF, DDS, P124, bekliyor, ekleyen zeynep.
 ORNEK_OZET = {
-    'ok': True, 'toplam': 2, 'onayli': 1, 'bekleyen': 1,
-    'projeler': [{'proje': 'OF', 'toplam': 2, 'onayli': 1, 'bekleyen': 1}],
+    'ok': True, 'toplam': 2, 'onayli': 1, 'bekleyen': 1, 'reddedilen': 0,  # 2.6.3: reddedilen
+    'projeler': [{'proje': 'OF', 'toplam': 2, 'onayli': 1, 'bekleyen': 1, 'reddedilen': 0}],
     'kategori_tip': [{'kategori': 'CVPS', 'tip': 'Sessiz', 'toplam': 1, 'onayli': 1},
                      {'kategori': 'DDS', 'tip': 'Telesekreter', 'toplam': 1, 'onayli': 0}],
     'ekleyenler': [{'ekleyen_id': '5551234', 'ekleyen_ad': 'ahmet', 'toplam': 1, 'onayli': 1},
@@ -72,6 +72,7 @@ ORNEK_KAYIT = {
     'kategori_basligi': 'CVPS',  # 2.5.1 (H): panelin gösterdiği başlık (katalogda olmayan yazımda 'Manuel kayıt')
 }
 ORNEK_KAYIT.update(gyazo_durum=None, sunucu_kopyasi=False)  # 2.6.0-Q (yalnız ekleme): Gyazo durumu, kalıcı sunucu kopyası var mı
+ORNEK_KAYIT.update(reddedildi=False, reddeden=None, red_zamani=None, red_nedeni=None)  # 2.6.3 (yalnız ekleme): takım lideri reddi
 ORNEK_KAYITLAR = {
     'ok': True, 'toplam': 1, 'sayfa': 1, 'adet': 100, 'sayfa_sayisi': 1,
     'suzgec': {'proje': [], 'durum': 'onayli', 'tarih1': '', 'tarih2': '', 'kategori': '', 'q': '', 'ekleyen': ''},
@@ -102,7 +103,7 @@ def ornekler(taban, bugun=None):
     curl = '\n'.join([
         '# Windows PowerShell\'de bu blok çalışmaz (orada curl başka komuttur): yukarıdaki "Windows PowerShell" örneğini kullanın',
         '# ya da her satırda curl yerine curl.exe yazın. Linux / Mac / cmd için olduğu gibi kopyalayın.',
-        '# Özet (toplam / onaylı / bekleyen)',
+        '# Özet (toplam / onaylı / bekleyen / reddedilen)',
         'curl -s -H "Authorization: Bearer %s" "%s"' % (k, ozet_url),
         '',
         '# Bu ayın onaylı kayıtları, ilk 100',

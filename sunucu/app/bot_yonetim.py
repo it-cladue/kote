@@ -426,7 +426,7 @@ def admin_sifresi_dogru(ayar, sifre):
 def istatistik(conn):
     u=conn.execute('SELECT COUNT(*) toplam,SUM(onayli=1) onayli,SUM(engelli=1) engelli,SUM(onayli=0 AND engelli=0) onaysiz FROM tg_kullanicilar').fetchone()
     return {'kullanicilar':{k:u[k] or 0 for k in u.keys()},
-            'projeler':[dict(r) for r in conn.execute('SELECT proje,COUNT(*) toplam,SUM(kt=0 AND silindi=0) bekleyen,SUM(kt=1 AND silindi=0) onayli,SUM(silindi=1) silinen FROM kayitlar GROUP BY proje ORDER BY proje')],
+            'projeler':[dict(r) for r in conn.execute('SELECT proje,COUNT(*) toplam,SUM(' + db.BEKLEYEN_SQL + ') bekleyen,SUM(kt=1 AND silindi=0) onayli,SUM(silindi=1) silinen FROM kayitlar GROUP BY proje ORDER BY proje')],
             'ekleyenler':[dict(r) for r in conn.execute("SELECT COALESCE(ekleyen_id,'') id,COALESCE(ekleyen_ad,'bilinmiyor') ad,COUNT(*) adet FROM kayitlar WHERE silindi=0 GROUP BY ekleyen_id,ekleyen_ad ORDER BY adet DESC LIMIT 50")],
             'oturum':conn.execute('SELECT COUNT(*) FROM tg_oturumlar').fetchone()[0],
             'inbox':[dict(r) for r in conn.execute('SELECT bot_id,durum,COUNT(*) adet FROM tg_gelen GROUP BY bot_id,durum')],

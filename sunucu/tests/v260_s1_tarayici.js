@@ -284,7 +284,7 @@ async function telefon(browser, tema) {
     await page.goto(PANEL + '/kayitlar?durum=hepsi&donem=hepsi&gorunum=' + g + '&boy=96');
     const s = await page.evaluate(() => Array.from(document.querySelectorAll('#kayit-sonuclari .sekmeler .sekme')).map((x) => { const r = x.getBoundingClientRect(); return [x.textContent.trim().replace(/\s+/g, ' '), Math.round(r.left), Math.round(r.right)]; }));
     const disarida = s.filter((x) => x[2] > 390 || x[1] < 0);
-    kontrol(s.length === 4 && disarida.length === 0, e + ' S1-03 ' + g + ': dört sekmenin hepsi ekranda', disarida);
+    kontrol(s.length === 5 && disarida.length === 0, e + ' S1-03 ' + g + ': beş sekmenin hepsi ekranda (2.6.3: Reddedilen)', disarida);
     await tasmaYok(page, e + ' ' + g);
     if (g === 'tablo') {
       const bol = await page.evaluate(() => {

@@ -298,7 +298,7 @@ def test_veri_aktarimi_ve_api_yeni_alanlar(ortam):
     assert d['gyazo_durum'] == 'tamam' and d['sunucu_kopyasi'] is True and d['link'] == GYAZO
     assert 'gyazo_kopya' not in r.get_data(as_text=True) and 'gorsel_kopya' not in d
     adlar = [x[0] for x in veri_aktarimi.KAYIT_DOSYA_SUTUNLARI]
-    assert adlar[-2:] == ['gyazo_durum', 'sunucu_kopyasi'] and 'gorsel_kopya' not in adlar
+    assert adlar[-6:-4] == ['gyazo_durum', 'sunucu_kopyasi'] and 'gorsel_kopya' not in adlar  # 2.6.3: arkasından dört red alanı
     assert 'gyazo_durum' not in [x[0] for x in veri_aktarimi.KAYIT_SUTUNLARI]  # SQL dökümü değişmedi
 
 

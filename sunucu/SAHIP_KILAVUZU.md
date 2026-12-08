@@ -141,6 +141,16 @@ Saklanan değerler: `sahip`, `admin` (süperadmin) ve proje metinleri (`OF:oku,k
   (ham değer değil etiket yazar: `Görsel (bot Gyazo deme…` = gorsel, `Gyazo öncelikli (görse…` = gyazo_once; köşeli
   parantezde DB / .env / varsayılan yazar). Varsayılana dönmek: `… -m app.cli ayar TELEGRAM_KANIT_MODU --sil`.
 
+### 2.6.3: Red bildirimi anahtarı (BOT_RED_BILDIRIMI)
+
+Panelde kayıt **Reddet** ile reddedilince, kaydı Telegram'dan eklemiş kişiye (son 30 günün kaydıysa) bot
+"⛔ #N kaydın reddedildi. Neden: …" yazar. Mesaj onay bildirimi gibi `BOT_ONAY_TOPLAMA_SN` kadar (varsayılan 20 sn) bekletilir;
+bu sürede red geri alınırsa gitmez, gittiyse geri almada ek mesaj gitmez. Anahtar **Çalışma ayarları → Bildirimler →
+BOT_RED_BILDIRIMI** (varsayılan açık); `.env`'deki `BOT_ONAY_BILDIRIMI` / `BOT_SILME_BILDIRIMI` ile aynı adlandırmadadır.
+Kapatmak: `cd /opt/kanit-paneli && sudo runuser -u kanit -- .venv/bin/python -m app.cli ayar BOT_RED_BILDIRIMI 0`
+(ya da `.env`'e `BOT_RED_BILDIRIMI=0`); görmek: `… -m app.cli ayar --listele | grep BOT_RED_BILDIRIMI`.
+`BILDIRIM_ONAY=1` ise red ve red geri alma, onay gibi öteki proje sorumlularına panel bildirimi olarak da gider.
+
 ### 2.6.0-S4: Teknik sayfalarda değişenler
 
 - **Yedek indirme:** Yedek dosyaları (`.db.gz`) güvenlik gereği panelden indirilmez; sunucudan alınır (ör. SSH ile `scp`).
