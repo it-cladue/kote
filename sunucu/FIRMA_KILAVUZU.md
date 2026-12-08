@@ -124,6 +124,8 @@ Onay yetkisi olan herkes (proje admini, süperadmin) onay bekleyen bir kaydı **
 - **Geri alma:** reddedilmiş kayıtta pencerede **Reddi geri al** (kayıt yeniden onay bekler) ya da doğrudan **Onayla**
   (red kalkar, kayıt onaylanır) vardır. Pencerenin onay satırı "Reddeden: ad · zaman" ve varsa "Neden: …" yazar; İşlem
   Geçmişi'nde "Red" satırı nedeniyle, "Red geri alma" satırı "Kaldırılan red nedeni: …" ile görünür.
+  Kayıtlar sayfasındaki toplu onay da seçimdeki reddedilmiş kayıtları onaylar ve reddi kaldırır (eski red bilgisi İşlem
+  Geçmişi'nde kalır); toplu onay kaldırma reddedilmiş kayda dokunmaz.
 - **Nerede görünür:** reddedilen kayıt artık "Onay bekleyen" sayılmaz: ana sayfa kartı, menüdeki sayı, zil, hatırlatmalar ve
   Bekleyen onaylar ondan düşer. Kayıtlar'da **Reddedilen** sekmesinde (telefonda "Red") ve Hepsi'nde "Reddedildi" rozetiyle
   durur. Excel çıktısında Durum ve Takım lideri onayı sütunları **Reddedildi** yazar; "Reddeden", "Red zamanı", "Red nedeni"
@@ -132,6 +134,8 @@ Onay yetkisi olan herkes (proje admini, süperadmin) onay bekleyen bir kaydı **
   gibi) hiçbir modda eşleşme adayı saymaz: listedeki satır yalnız reddedilmiş bir kayıtla eşleşiyorsa sonuç "yok" olur.
   Kategori temizliği ekranında reddedilenler "Bekleyen" sütununda değil, yanında "+N reddedilen" olarak görünür. Personel raporunda reddedilen kayıt (silinen gibi) toplamlara ve onay oranına girmez; Durum →
   **Reddedilen** seçilirse yalnız onlar sayılır.
+  Onay yetkisi olmayan kullanıcılar için reddedilen kayıt da onaysız sayılır: `ONAYSIZ_GORUNUM=gizle` ise görünmez, `uyar` ise
+  kırmızı uyarıyla görünür.
 - **Personel ne görür:** kaydı Telegram'dan eklediyse (son 30 gün) bota "⛔ #N kaydın reddedildi. Neden: …" mesajı gider
   (birkaç saniyelik gecikmeyle; bu sürede reddi geri alırsanız mesaj gitmez). Bottaki /son listesinde kayıt "⛔ reddedildi"
   görünür ve kişi onu düzeltemez.

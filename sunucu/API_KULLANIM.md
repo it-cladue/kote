@@ -194,7 +194,8 @@ Yanıt: `{sutunlar:[…], satirlar:[[…],…], satir_sayisi, kesildi, sure_ms}`
   yorum) varsa 400.
 - Okunabilen tablolar (anahtarın kapsamına göre süzülmüş görünümler):
   - `kayitlar`: `id, proje, kategori, kategori_code, kategori_mode, personel, uye_id, ana_uye_id, lead_id, tip, tarih, kt, kt_kim,
-    kt_zaman, ekleyen_id, ekleyen_ad, link, link_turu, aciklama, kaynak, giris_tipi, ilk_gorulme, guncelleme` — silinmişler yok;
+    kt_zaman, ekleyen_id, ekleyen_ad, link, link_turu, aciklama, kaynak, giris_tipi, ilk_gorulme, guncelleme, red, red_kim,
+    red_zaman, red_neden` (red sütunları 2.6.3; anlamları §4) — silinmişler yok;
     "yalnız onaylı" anahtarda yalnız `kt=1`.
   - `yorumlar`: `id, kayit_id, kullanici, tur, metin, zaman, yanit_id` — yalnız kapsamdaki kayıtların yorumları.
   - `kategoriler`: `code, label, mode`. (2.5.2) Anahtar tüm projeleri kapsamıyorsa yalnız kapsamdaki projelere bağlı (etkin) kategoriler görünür; `GET /api/v1/kategoriler` ile aynı kural.
@@ -262,7 +263,7 @@ Silinmiş kayıtlar sayılmaz; anahtarın proje kapsamı uygulanır.
 | `proje` | Tek proje kodu; boş = anahtarın tüm projeleri. Kapsam dışı → 403, birden çok proje → 400. |
 | `donem` | `bugun` \| `hafta` (pazartesiden bugüne) \| **`ay`** (ayın 1'inden bugüne) \| `son30` \| `hepsi` \| `ozel` |
 | `tarih1`, `tarih2` | `donem=ozel` ile `YYYY-AA-GG` (biri boş olabilir; ters verilirse yer değiştirilir, `uyari` döner). `donem` yokken tarih verilirse `ozel` sayılır. |
-| `durum` | **`hepsi`** \| `onayli` \| `bekleyen` \| `reddedilen` (2.6.3). "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). Reddedilen kayıtlar yalnız `reddedilen` durumunda sayılır; öteki durumlarda kişi toplamlarına girmez. |
+| `durum` | **`hepsi`** \| `onayli` \| `bekleyen` \| `reddedilen` (2.6.3). "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). Reddedilen kayıtlar yalnız `reddedilen` durumunda sayılır; öteki durumlarda kişi toplamlarına girmez. `durum=reddedilen` iken kişi satırındaki `bekleyen` (ve Excel'deki Bekleyen) o kişinin reddedilen kayıt sayısıdır, `onayli` 0'dır. |
 | `grup` | **`personel`** \| `ekleyen` (Telegram'dan ekleyen kişinin adı) |
 | `sutun` | **`kategori`** \| `tip` |
 | `kategori` | (2.3.5) Tek kategori adı; boş = tüm kategoriler. Büyük/küçük harf ve baş/son boşluk fark etmez (katalogdaki adla eşlenir), `(boş)` ya da `__bos__` = kategorisi boş kayıtlar. `sutun=kategori` ile yanıtta yalnız o sütun döner; `sutun=tip` ile o kategorinin tip sayıları. Bilinmeyen ad hata değildir: sıfır satır döner. Yanıttaki `filtre.kategori` uygulanan adı ya da `null` verir. |
@@ -512,7 +513,7 @@ Kapsamdaki **personel kodlarının listesi** ve sayıları. Başka bir panel ki�
 | Parametre | Değerler (varsayılan kalın) |
 |---|---|
 | `proje` | Proje kodu; birden çok için tekrarlayın ya da virgülle ayırın. Kapsam dışı → 403. Boş = anahtarın tüm projeleri. |
-| `durum` | **`hepsi`** \| `onayli` \| `bekleyen` \| `reddedilen` (2.6.3). "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). Reddedilen kayıtlar yalnız `reddedilen` durumunda sayılır; öteki durumlarda kişi toplamlarına girmez. |
+| `durum` | **`hepsi`** \| `onayli` \| `bekleyen` \| `reddedilen` (2.6.3). "Yalnız onaylı" anahtarda her zaman `onayli` (başka değer istenirse `uyari` döner). Reddedilen kayıtlar yalnız `reddedilen` durumunda sayılır; öteki durumlarda kişi toplamlarına girmez. `durum=reddedilen` iken kişi satırındaki `bekleyen` (ve Excel'deki Bekleyen) o kişinin reddedilen kayıt sayısıdır, `onayli` 0'dır. |
 | `tarih1`, `tarih2`, `tarihsiz=1` | `/kayitlar` ile aynı (kanıt tarihi; iki uç dahil). |
 | `personel` | İsteğe bağlı: yalnız bu kişilerin satırları (`/kayitlar` ile aynı kural: tekrarlanabilir ya da virgüllü, en çok 50, `__bos__`). |
 | `sayfa`, `adet` | Sayfa (1'den) ve sayfa başına kişi (1–1000, varsayılan **500**). |

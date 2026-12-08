@@ -4,7 +4,7 @@
 Operatör isteği: "onayla var da reddet yok onu da ekleyelim sisteme." Takım lideri bir kanıtı geçersiz sayacaksa artık silmek
 zorunda değil: kalıcı, nedenli, geri alınabilir bir RED durumu (kayitlar.red, red_kim, red_zaman, red_neden; yalnız ekleme).
 
-Kapsam: (a) göç — 2.6.2 (509d874) koduyla oluşturulmuş DB'yi yeni kod açınca sütunlar ve bayrak eklenir, mevcut kayıtlar red=0 kalır;
+Kapsam: (a) göç — 2.6.2 şemasındaki (red sütunları ve bayrağı olmayan) DB'yi yeni kod açınca sütunlar ve bayrak eklenir, mevcut kayıtlar red=0 kalır;
 (b) /kayit/<id>/red rotası: reddet, geri al, reddedilmişi onayla, 400'ler, 403, 409 (sürüm ve kilit), neden 300'e kırpılır;
 (c) bekleyen sayıları (Kayıtlar sekmesi, menü, zil, Bekleyen onaylar ve özeti, hatırlatma, ana sayfa kartı, API /ozet) red sonrası düşer,
 geri almada geri gelir; (d) Kayıtlar 'Reddedilen' sekmesi, pencere JSON'u, Excel sütunları / özet satırı / dosya adı; (e) Telegram
@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -33,7 +34,6 @@ from test_web import web, login, csrf  # noqa: F401
 SUNUCU = Path(__file__).resolve().parents[1]
 APP = SUNUCU / 'app'
 SIFRE = 'Test-Password-123!'
-ESKI_SURUM = '509d874'  # 2.6.2 (canlıda kurulu)
 
 
 @pytest.fixture(autouse=True)
@@ -109,38 +109,34 @@ XHR = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
 
 
 # =============================================================== (a) göç
-def _eski_kod(hedef):
-    """509d874'ün sunucu/app ağacı (git archive). git ya da commit yoksa None."""
-    kok = Path(os.environ.get("KANIT_DEPO_KOKU") or SUNUCU.parent)  # dışarıdaki bir kopyada koşarken depo kökü
-    if not shutil.which('git'):
-        return None
-    arsiv = subprocess.run(['git', '-C', str(kok), 'archive', ESKI_SURUM, 'sunucu/app'], capture_output=True, timeout=120)
-    if arsiv.returncode != 0:
-        return None
-    import tarfile
-    with tarfile.open(fileobj=io.BytesIO(arsiv.stdout)) as t:
-        t.extractall(hedef)
-    return Path(hedef) / 'sunucu'
+def _eski_sema_yap(yol):
+    """2.6.2 şemasında bir panel.db üretir: DB güncel kodla açılır, dört kayıt yazılır, sonra red sütunları ve
+    core_schema_263_red bayrağı kaldırılır (SQLite 3.35+ DROP COLUMN). Göç testi böylece depo geçmişine bağlı değildir."""
+    if sqlite3.sqlite_version_info < (3, 35, 0):
+        pytest.skip('SQLite %s DROP COLUMN desteklemiyor' % sqlite3.sqlite_version)
+    c = db.baglan(str(yol))
+    try:
+        with db.transaction(c):
+            for i, (kt, sil) in enumerate([(0, 0), (0, 0), (1, 0), (0, 1)]):
+                c.execute("INSERT INTO kayitlar(anahtar,proje,kategori,kt,silindi,tarih) VALUES(?,?,?,?,?,'2026-11-20 10:00:00')",
+                          ('e:%d' % i, 'OF', 'HGST', kt, sil))
+            for ad, _tur in db.RED_ALANLARI:
+                c.execute('ALTER TABLE kayitlar DROP COLUMN %s' % ad)
+            c.execute("DELETE FROM ayarlar WHERE anahtar='core_schema_263_red'")
+    finally:
+        c.close()
+    c = sqlite3.connect(str(yol))
+    try:
+        cols = {r[1] for r in c.execute('PRAGMA table_info(kayitlar)')}
+        assert not cols & {'red', 'red_kim', 'red_zaman', 'red_neden'}  # 2.6.2 şemasında sütun yok
+        assert c.execute("SELECT COUNT(*) FROM ayarlar WHERE anahtar='core_schema_263_red'").fetchone()[0] == 0
+    finally:
+        c.close()
 
 
 def test_a_goc_eski_db_sutun_bayrak_ve_sayilar(tmp_path):
-    eski = _eski_kod(tmp_path / 'eski')
-    if eski is None:
-        pytest.skip('git ya da %s yok' % ESKI_SURUM)
     yol = tmp_path / 'veri' / 'panel.db'
-    betik = (
-        "import sys; sys.path.insert(0, %r)\n"
-        "from app import db\n"
-        "c = db.baglan(%r)\n"
-        "with db.transaction(c):\n"
-        "    for i, (kt, sil) in enumerate([(0, 0), (0, 0), (1, 0), (0, 1)]):\n"
-        "        c.execute(\"INSERT INTO kayitlar(anahtar,proje,kategori,kt,silindi,tarih) VALUES(?,?,?,?,?,'2026-11-20 10:00:00')\", ('e:%%d' %% i, 'OF', 'HGST', kt, sil))\n"
-        "cols = {r[1] for r in c.execute('PRAGMA table_info(kayitlar)')}\n"
-        "print('RED_YOK' if 'red' not in cols else 'RED_VAR')\n"
-    ) % (str(eski), str(yol))
-    r = subprocess.run([sys.executable, '-I', '-c', betik], capture_output=True, text=True, timeout=120, cwd=str(tmp_path))
-    assert r.returncode == 0, r.stderr[-2000:]
-    assert 'RED_YOK' in r.stdout  # 2.6.2 şemasında sütun yok
+    _eski_sema_yap(yol)
     c = db.baglan(str(yol))
     try:
         cols = {x['name']: x for x in c.execute('PRAGMA table_info(kayitlar)')}
@@ -608,7 +604,7 @@ def test_i_bekleyen_tanimi_kaynak_taramasi():
     for yol in sorted(APP.glob('*.py')):
         for no, s in enumerate(yol.read_text(encoding='utf-8').splitlines(), 1):
             if yol.name == 'panel.py' and 'onaysız = bekleyen + reddedilen' in s:
-                continue  # izinli: 'uyar' modundaki onaysız sayımı (bekleyen anlamında değil; Sapmalar)
+                continue  # izinli: 'uyar' modundaki onaysız sayımı (bekleyen + reddedilen; bekleyen anlamında değil)
             if BEKLEYEN_RE.search(s) and 'red=0' not in s and 'BEKLEYEN_SQL' not in s:
                 hatali.append('%s:%d' % (yol.name, no))
     assert not hatali, hatali
