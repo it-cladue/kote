@@ -353,6 +353,8 @@ Beklenen: `DRY-RUN_TAMAM`, `GÜNCELLEME_TAMAM`, `OK`, iki `active`. 2.3.1'e öze
 
 2.6.2 ile gelenler (aynı indirme + güncelleme yolu): **kurulum adımı yok, güncelleme yeterli.** Şema, `.env` ve bağımlılık değişmez; `/saglik` 2.6.2 döner. Kayıtlar → Kategori listesinin sonuna **Giriş tipi** grubu eklenir (Lead ID ile eklenenler (görselsiz), görselsiz kayıtlar, panelden eklenenler, görselli kayıtlar; adreste `giris=lead|gorselsiz|panel|gorsel`), API'ye `/api/v1/kayitlar?giris=` parametresi gelir. Kontrol: Kayıtlar'da Kategori listesinden "Lead ID ile eklenenler (görselsiz)" seçin; bu ayda yoksa yeşil "Bu ay dışında N Lead ID ile eklenen kayıt var — Tümünü göster" notu çıkmalı. Ayrıntı: `DEGISIKLIKLER_v2.6.2.md`.
 
+2.6.3 ile gelenler (aynı indirme + güncelleme yolu): **kurulum adımı yok, güncelleme yeterli.** Şema yalnız ekleme: `kayitlar.red`, `red_kim`, `red_zaman`, `red_neden` ilk açılışta eklenir (bayrak `core_schema_263_red`; mevcut kayıtlar `red=0`, davranış değişmez); `.env` ve bağımlılık değişmez (isteğe bağlı yeni ayar `BOT_RED_BILDIRIMI`, varsayılan 1); `/saglik` 2.6.3 döner. Kayıt penceresinde ve Bekleyen onaylar satırında **Reddet** (isteğe bağlı neden), Kayıtlar'da **Reddedilen** sekmesi, Excel'de Reddeden / Red zamanı / Red nedeni sütunları, API'de `durum=reddedilen`. Kontrol: bekleyen bir kaydı açıp **Reddet**'e basın; kayıt "Reddedildi" rozetiyle Reddedilen sekmesine geçmeli, Bekleyen sayısı bir düşmeli; **Reddi geri al** eski durumuna döndürür. Ayrıntı: `DEGISIKLIKLER_v2.6.3.md`.
+
 ## Sorun çıkarsa
 
 - Güncelleme hatası: betik kendisi geri alır; notu `/var/backups/kanit-paneli/<tarih>/GERI_DONUS_NOTU.txt`.
