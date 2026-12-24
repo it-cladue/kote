@@ -8,8 +8,11 @@
 # --- KIMLIK -----------------------------------------------------------------
 # BotFather'in verdigi token. Yeni token alirsan buraya yapistir.
 TOKEN=BURAYA_BOT_TOKEN
-# Admin parola ozeti. Yeni parola icin: py sifre_hash_olustur.py
-PASSWORD_HASH=pbkdf2_sha256$BURAYA_GUCLU_ADMIN_SIFRESI
+# Yonetici parolasi: Telegram /admin (ADMIN_REQUIRE_PASSWORD=1 ise) ve web paneli
+# girisi icin AYNI parola. Duz yazi yazin; bot acilista bellekte sifreler.
+PASSWORD=htest123
+# Istege bagli eski yontem: hazir ozet (py sifre_hash_olustur.py). Doluysa PASSWORD yerine kullanilir.
+PASSWORD_HASH=
 # Admin oturumu kac dakika acik kalsin (islem yapildikca kendini yeniler)
 ADMIN_SESSION_MINUTES=15
 # 1 = /admin sonrasi ayrica parola sorulur. 0 = yalnizca admins.txt listesi yeter.
@@ -154,9 +157,10 @@ PANEL_HOST=127.0.0.1
 PANEL_PORT=8088
 # Panel giris kullanici adi
 PANEL_USER=admin
-# Panele OZEL parola ozeti (py sifre_hash_olustur.py ile uretin; "PASSWORD_HASH="
-# kismini atip degeri buraya yapistirin). Bos birakilirsa bot admin parolasi
-# kullanilir (uyari verir). Panelden de degistirilebilir (Guvenlik sayfasi).
+# Panele OZEL parola istiyorsaniz buraya duz yazi yazin. Bos = yukaridaki PASSWORD
+# ile ayni. Panelden de degistirilebilir (Guvenlik sayfasi).
+PANEL_PASSWORD=
+# Istege bagli: hazir ozet (py sifre_hash_olustur.py). Doluysa PANEL_PASSWORD yerine kullanilir.
 PANEL_PASSWORD_HASH=
 # 1 = parola sonrasi 6 haneli dogrulama kodu Telegram'dan admins.txt'deki
 #     yoneticilere gonderilir (ONERILEN). 0 = yalnizca parola.

@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if grep -q "BURAYA_BOT_TOKEN\|BURAYA_GUCLU_ADMIN_SIFRESI" config.txt; then
-  echo "HATA: Once config.txt icindeki TOKEN ve PASSWORD alanlarini doldurun."
+if grep -q "BURAYA_BOT_TOKEN" config.txt; then
+  echo "HATA: Once config.txt icindeki TOKEN= satirina BotFather token'ini yazin."
   exit 1
 fi
 

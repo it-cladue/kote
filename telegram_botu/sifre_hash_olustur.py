@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Yonetici parolasini duz metin saklamadan PBKDF2-SHA256 ozetine donusturur."""
+"""ISTEGE BAGLI arac: parolayi config.txt'de duz yazi tutmak istemeyenler icin PBKDF2-SHA256 ozeti uretir.
+Normal kullanimda gerekmez; config.txt icine PASSWORD=parolaniz yazmaniz yeterlidir."""
 
 import base64
 import getpass

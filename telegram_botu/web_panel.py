@@ -426,6 +426,10 @@ class Panel:
         self._twofa_lock = threading.Lock()
         self.started_at = time.time()
         self.cache_dir = os.path.join(bot_module.BASE_DIR, "panel_cache")
+        try:
+            self.static_ver = str(int(max(os.path.getmtime(os.path.join(STATIC_DIR, n)) for n in ("panel.css", "panel.js"))))
+        except OSError:
+            self.static_ver = "1"
         os.makedirs(self.cache_dir, exist_ok=True)
         try:
             os.chmod(self.cache_dir, 0o700)
@@ -454,12 +458,25 @@ class Panel:
                 ip = fwd.split(",")[0].strip()[:64]
         return ip
 
+    def _cfg_panel_hash(self):
+        """config.txt: PANEL_PASSWORD_HASH (hazir ozet) veya PANEL_PASSWORD (duz yazi, bellekte ozetlenir)."""
+        h = self.cfg.get("PANEL_PASSWORD_HASH", "").strip()
+        if h.startswith("pbkdf2_sha256$"):
+            return h
+        plain = self.cfg.get("PANEL_PASSWORD", "").strip()
+        if plain:
+            cached = getattr(self, "_plain_panel_hash", None)
+            if not cached or cached[0] != plain:
+                cached = (plain, make_password_hash(plain))
+                self._plain_panel_hash = cached
+            return cached[1]
+        return ""
+
     def password_hash(self):
-        return (self.db.get_setting("panel_password_hash") or self.cfg.get("PANEL_PASSWORD_HASH", "").strip()
-                or self.bot.ADMIN_PASSWORD_HASH)
+        return self.db.get_setting("panel_password_hash") or self._cfg_panel_hash() or self.bot.ADMIN_PASSWORD_HASH
 
     def uses_bot_password(self):
-        return not (self.db.get_setting("panel_password_hash") or self.cfg.get("PANEL_PASSWORD_HASH", "").strip())
+        return not (self.db.get_setting("panel_password_hash") or self._cfg_panel_hash())
 
     def run(self, coro, timeout=60):
         """Bot dongusunde bir coroutine calistirir ve sonucunu bekler."""
@@ -799,7 +816,7 @@ class Panel:
         if bare:
             return f"""<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_h(title)} — Bot Paneli</title>
-<link rel="stylesheet" href="/static/panel.css"></head>
+<link rel="stylesheet" href="/static/panel.css?v={self.static_ver}"></head>
 <body class="bare"><main class="bare-main">{flashes}{body}</main></body></html>"""
         role = req.session.get("role", "izleyici") if req.session else "izleyici"
         nav = ""
@@ -817,15 +834,12 @@ class Panel:
         if req.session and req.session.get("must_change") and req.path != "/guvenlik":
             uyari += ('<div class="flash warn">Geçici parola ile giriş yaptınız. '
                       '<a href="/guvenlik">Güvenlik</a> sayfasından parolanızı değiştirin.</div>')
-        if self.uses_bot_password():
-            uyari = ('<div class="flash warn">Panel şu an bot yönetici parolasını kullanıyor. '
-                     '<a href="/guvenlik">Güvenlik</a> sayfasından panele özel parola belirleyin.</div>')
         if self.host in ("0.0.0.0", "::") and not self.tls and not self.trust_proxy:
             uyari += ('<div class="flash warn">Panel tüm ağ arayüzlerinde HTTPS olmadan dinliyor. '
                       'PANEL_TLS_CERT/KEY tanımlayın veya HTTPS ters vekil / SSH tüneli kullanın.</div>')
         return f"""<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_h(title)} — Bot Paneli</title>
-<link rel="stylesheet" href="/static/panel.css">{extra_head}</head>
+<link rel="stylesheet" href="/static/panel.css?v={self.static_ver}">{extra_head}</head>
 <body data-csrf="{_h(csrf)}">
 <header class="top"><button class="menu-toggle" id="menuToggle" aria-label="Menü">☰</button>
 <div class="brand">🤖 {_h(self.bot.BOT_NAME)}</div>
@@ -834,7 +848,7 @@ class Panel:
 <button class="btn ghost small">Çıkış</button></form></div></header>
 <div class="shell"><nav class="side" id="sideNav">{nav}</nav>
 <main class="content"><h1>{_h(title)}</h1>{uyari}{flashes}{body}</main></div>
-<script src="/static/panel.js"></script></body></html>"""
+<script src="/static/panel.js?v={self.static_ver}"></script></body></html>"""
 
     @staticmethod
     def csrf_field(req):
@@ -2120,12 +2134,13 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         pub = str(row.get("publish_at") or "")
         yayin = "" if not pub or row.get("published") else "zaman"
         yayinlandi = f'<span class="badge ok" title="Yayın tarihi">✅ yayınlandı</span>' if row.get("published") else ""
-        secili = set(b.parse_remind_hours(row.get("remind_hours"))) if row else set(b.DEFAULT_REMIND_HOURS)
+        secili = b.parse_remind_hours(row.get("remind_hours")) if row else []
         chips = "".join(
-            f'<label class="chip"><input type="checkbox" name="hatirlat" value="{h}"{" checked" if h in secili else ""}><span>{_h(etiket)}</span></label>'
-            for h, etiket in b.REMIND_CHOICES)
-        hat = f"""<div class="plan-opt"><span class="ico">⏰</span><div class="plan-body"><b>Hatırlat</b> <span class="help" data-tip="Bitiş tarihine bu kadar süre kala hedef kitleye 'kaçırma' mesajı gider. Bitiş yoksa gönderilmez.">?</span>
-<div class="chips">{chips}</div><input type="hidden" name="hatirlat_var" value="1"></div></div>""" if hatirlat else ""
+            f'<span class="chip sel"><input type="hidden" name="hatirlat" value="{b._fmt_hours(h)}"><span>{_h(b.remind_label(h))} kala <b class="chip-x" title="Kaldır">×</b></span></span>'
+            for h in secili)
+        hat = f"""<div class="plan-opt"><span class="ico">⏰</span><div class="plan-body"><b>Hatırlat</b> <span class="help" data-tip="Bitişe ne kadar kala 'kaçırma' mesajı gitsin? Sayı + birim yazıp Ekle'ye basın; istediğiniz kadar ekleyin. Bitiş tarihi yoksa gönderilmez.">?</span>
+<div class="plan-line hat-add"><span class="muted">Bitişe</span> <input type="number" class="hat-deger" min="1" max="999" step="1" placeholder="örn. 2" aria-label="Süre"> <select class="hat-birim" aria-label="Birim"><option value="60">saat</option><option value="1440">gün</option><option value="1">dakika</option></select> <span class="muted">kala</span> <button type="button" class="btn small hat-ekle">+ Ekle</button></div>
+<div class="chips hat-list">{chips}</div><p class="hint hat-bos"{' hidden' if chips else ''}>Henüz hatırlatma yok; eklemezseniz yalnızca yayın mesajı gider.</p><input type="hidden" name="hatirlat_var" value="1"></div></div>""" if hatirlat else ""
         return f"""<div class="plan"><div class="plan-opt"><span class="ico">📣</span><div class="plan-body"><b>Yayınla</b> {yayinlandi} <span class="help" data-tip="Kayıt menüde her zaman görünür. Burada ayrıca hedef kitleye mesaj olarak gönderilmesini seçersiniz.">?</span>
 <div class="plan-line"><select name="yayin" class="yayin-sec"><option value="">Gönderme, yalnızca menüde görünsün</option><option value="simdi">Kaydedince hemen gönder</option><option value="zaman"{' selected' if yayin == 'zaman' else ''}>Şu zamanda gönder →</option></select>
 <input type="datetime-local" name="yayin_zaman" class="yayin-zaman" value="{_h(pub[:16])}"{'' if yayin == 'zaman' else ' hidden'}></div></div></div>
@@ -2780,7 +2795,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             ("Telegram 2. adım doğrulama", "açık" if self.require_2fa else "KAPALI"),
             ("IP beyaz listesi", ", ".join(self.allowed_ips) or "yok"),
             ("Oturum boşta kalma süresi", f"{self.sessions.idle // 60} dk (mutlak {self.sessions.absolute // 3600} saat)"),
-            ("Panel parolası", "panele özel" if not self.uses_bot_password() else "BOT YÖNETİCİ PAROLASI (ayrı parola belirleyin)"),
+            ("Panel parolası", "panele özel" if not self.uses_bot_password() else "bot yönetici parolasıyla aynı (config.txt PASSWORD)"),
             ("Giriş kilidi", "5 hatalı deneme / 15 dk → 15 dk kilit (IP), 8 deneme → 30 dk (kullanıcı)"),
         ]
         dl = "".join(f"<tr><th>{_h(k)}</th><td>{_h(v)}</td></tr>" for k, v in durum)
@@ -2792,7 +2807,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <label>Yeni parola (en az 14 karakter, 3 karakter sınıfı)<input type="password" name="yeni" required minlength="14" autocomplete="new-password"></label>
 <label>Yeni parola (tekrar)<input type="password" name="yeni2" required autocomplete="new-password"></label>
 <div class="btnrow"><button class="btn primary">Parolayı değiştir</button></div>
-<p class="hint">Parola PBKDF2-SHA256 özeti olarak veritabanına yazılır{' (config.txt PANEL_PASSWORD_HASH yerine geçer)' if not req.session.get('db_user') else ''}. Değişince bu hesabın diğer oturumları kapatılır.</p></form></div>
+<p class="hint">Parola PBKDF2-SHA256 özeti olarak veritabanına yazılır{' (config.txt PASSWORD / PANEL_PASSWORD yerine geçer)' if not req.session.get('db_user') else ''}. Değişince bu hesabın diğer oturumları kapatılır.</p></form></div>
 <div class="card"><h3>Güvenlik durumu</h3><table class="tbl kv">{dl}</table>
 <h3>Açık oturumlar</h3><ul class="clean">{li}</ul>
 <form method="post" action="/guvenlik">{csrf}<button class="btn" name="islem" value="digerlerini_kapat">Diğer oturumları kapat</button></form></div></div>
@@ -3155,7 +3170,7 @@ Anahtar yalnızca oluşturulduğu anda bir kez gösterilir; SHA-256 özeti sakla
 <table class="tbl"><thead><tr><th>Yöntem</th><th>Yol</th><th>Yetki</th><th>Açıklama</th></tr></thead><tbody>
 <tr><td>GET</td><td><code>/api/v1/durum</code></td><td>oku</td><td>Kullanıcı istatistikleri, bot kalp atışı, bekleyen işler</td></tr>
 <tr><td>GET</td><td><code>/api/v1/kampanyalar</code></td><td>oku</td><td>Tüm kampanyalar (<code>?aktif=1</code> yalnızca aktif)</td></tr>
-<tr><td>POST</td><td><code>/api/v1/kampanyalar</code></td><td>icerik</td><td>Yeni kampanya: <code>kategori, baslik, metin, segment, medya, btn_text, btn_url, odul, sartlar, bitis</code> · plan: <code>yayin</code> (simdi|zaman), <code>yayin_zaman</code>, <code>hatirlat</code> (ör. [72,24,2]), <code>sabitle</code></td></tr>
+<tr><td>POST</td><td><code>/api/v1/kampanyalar</code></td><td>icerik</td><td>Yeni kampanya: <code>kategori, baslik, metin, segment, medya, btn_text, btn_url, odul, sartlar, bitis</code> · plan: <code>yayin</code> (simdi|zaman), <code>yayin_zaman</code>, <code>hatirlat</code> (bitişe kaç saat kala; ör. [72,24,2,0.5]), <code>sabitle</code></td></tr>
 <tr><td>POST</td><td><code>/api/v1/kampanyalar/ID</code></td><td>icerik</td><td>Güncelle (aynı alanlar); <code>{{"aktif": 0}}</code> ile pasife al; <code>{{"sil": 1}}</code> ile sil</td></tr>
 <tr><td>GET / POST</td><td><code>/api/v1/duyurular</code>, <code>/api/v1/duyurular/ID</code></td><td>oku / icerik</td><td><code>baslik, metin, medya</code></td></tr>
 <tr><td>GET / POST</td><td><code>/api/v1/sss</code>, <code>/api/v1/sss/ID</code></td><td>oku / icerik</td><td><code>soru, cevap</code></td></tr>

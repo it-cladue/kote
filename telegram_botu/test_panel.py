@@ -538,7 +538,7 @@ def main():
     st, body, h = c.req("GET", "/icerik")
     assert "📌" in body and "📣✓" in body and "panel v" not in body
     st, body, h = c.req("GET", f"/icerik?duzenle=kampanya:{camp['id']}")
-    assert 'name="sabitle" value="1" checked' in body and 'value="72" checked' in body and 'value="24"><span>' in body
+    assert 'name="sabitle" value="1" checked' in body and 'name="hatirlat" value="72"' in body and '3 gün kala' in body and 'value="24"' not in body.split('hat-list')[1].split('hat-bos')[0]
     # Hatirlatma: bitise 1.5 saat var -> 72 ve 2 saatlik vadesi gelmis; TEK mesaj, en yakin baslikla
     fake.calls.clear()
     panel.run(bot._scheduler_job(CTX))
@@ -649,6 +649,21 @@ def main():
     assert "📍 Ana menü 🏠 Siteye Giriş" in body
     bot.db.exe("DELETE FROM pins"); bot.db.exe("DELETE FROM campaigns WHERE title='Sabit Kampanya'")
     bot.db.exe("DELETE FROM announcements WHERE title='Planli Duyuru'"); bot.db.exe("DELETE FROM users WHERE user_id IN (900001, 900002)")
+
+    # 16c-ek) Hatirlatma degerini kullanici belirler: dakika/gun karisik, siralama ve etiket
+    assert bot.parse_remind_hours("0.5, 48, 2, abc, 0, 99999") == [48, 2, 0.5]
+    assert bot.remind_label(0.5) == "30 dakika" and bot.remind_label(48) == "2 gün" and bot.remind_label(24) == "Son gün"
+    assert bot._remind_title(0.5) == "⏳ SON 30 DAKİKA!" and bot._remind_title(72) == "📅 SON 3 GÜN!"
+    assert bot.parse_remind_hours("") == [] and bot.parse_remind_hours("yok") == []
+    st, body, h = c.req("GET", "/icerik")
+    assert "hat-ekle" in body and "hat-birim" in body and "Henüz hatırlatma yok" in body
+
+    # 16d) Duz yazi parola (config PASSWORD / PANEL_PASSWORD)
+    assert bot.ADMIN_PASSWORD_HASH.startswith("pbkdf2_sha256$") and bot.verify_admin_password("htest123") and not bot.verify_admin_password("yanlis")
+    _eski = dict(panel.cfg); panel.cfg["PANEL_PASSWORD_HASH"] = ""; panel.cfg["PANEL_PASSWORD"] = "Panel-Ozel-1"
+    assert web_panel.verify_password_hash(panel._cfg_panel_hash(), "Panel-Ozel-1") and not panel.uses_bot_password()
+    assert panel._cfg_panel_hash() == panel._cfg_panel_hash()  # onbellek: tekrar hesaplanmaz
+    panel.cfg.clear(); panel.cfg.update(_eski)
 
     # 17) Entegrasyonlar: sahte OpenAI uyumlu sunucu + webhook alicisi
     fake_srv = HTTPServer(("127.0.0.1", 0), FakeAIHandler)

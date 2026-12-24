@@ -31,8 +31,8 @@ if (-not (Test-Path "config.txt")) {
 }
 
 $configText = Get-Content "config.txt" -Raw
-if ($configText -match "BURAYA_BOT_TOKEN" -or $configText -match "BURAYA_GUCLU_ADMIN_SIFRESI") {
-    Write-Host "UYARI: Once config.txt icindeki TOKEN ve PASSWORD alanlarini doldurun." -ForegroundColor Yellow
+if ($configText -match "BURAYA_BOT_TOKEN") {
+    Write-Host "UYARI: Once config.txt icindeki TOKEN= satirina BotFather token'ini yazin." -ForegroundColor Yellow
     Read-Host "Cikmak icin Enter"
     exit 1
 }

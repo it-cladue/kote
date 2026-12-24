@@ -31,25 +31,19 @@ Kullanıcı Site ID bilgisini girdikten sonra bot, Telegram bilgileriyle birlikt
 
 Önce `admins.txt` dosyasındaki örnek ID’yi silin ve yalnızca kendi **sayısal Telegram kullanıcı ID’nizi** yazın. Her satırda bir yönetici ID’si bulunabilir. Bir kişinin kullanıcı adı veya görünen adı yönetici yetkisi vermez; kontrol yalnızca sayısal Telegram ID’siyle yapılır.
 
-Ardından güçlü bir yönetici parolası için paketle gelen aracı çalıştırın:
-
-```bash
-python3 sifre_hash_olustur.py
-```
-
-Windows’ta aynı komutu PowerShell veya Komut İstemi içinde `py sifre_hash_olustur.py` biçiminde de çalıştırabilirsiniz. Araç parolayı cihazınızda işler ve `pbkdf2_sha256$...` biçiminde bir özet üretir. Bu değeri `config.txt` içindeki zorunlu `PASSWORD_HASH=` satırına yapıştırın. Düz metin parola alanı bulunmaz ve desteklenmez.
+Ardından `config.txt` içindeki `PASSWORD=` satırına yönetici parolanızı düz yazı olarak yazın (pakette `htest123` gelir; değiştirin). Aynı parola web paneli girişi için de geçerlidir. Bot açılışta parolayı bellekte PBKDF2-SHA256 ile özetler; dosyayı yalnızca yöneticinin okuyabildiği bir klasörde tutun. Parolayı dosyada düz yazı tutmak istemeyenler `py sifre_hash_olustur.py` ile özet üretip `PASSWORD_HASH=` satırına yapıştırabilir (isteğe bağlı).
 
 `config.txt` içinde en az aşağıdaki alanları düzenleyin:
 
 ```text
 TOKEN=YENI_BOTFATHER_TOKENI
-PASSWORD_HASH=pbkdf2_sha256$...
+PASSWORD=parolaniz
 ADMIN_SESSION_MINUTES=15
 REGISTER_LINK=https://siteniz.example/kayit
 ACTIVATE_LINK=https://siteniz.example/kampanya
 ```
 
-Token ve parola özeti istenirse dosya yerine `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_ADMIN_PASSWORD_HASH` ortam değişkenleriyle verilebilir. Ortam değişkenleri yapılandırma dosyasından önceliklidir.
+Token ve parola istenirse dosya yerine `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_ADMIN_PASSWORD` (veya özet için `TELEGRAM_ADMIN_PASSWORD_HASH`) ortam değişkenleriyle verilebilir. Ortam değişkenleri yapılandırma dosyasından önceliklidir.
 
 > Önceki bir bot tokeni başka kişilerle paylaşılmışsa (örneğin bu klasör ZIP olarak gönderildiyse) BotFather üzerinden iptal edilip yeni token üretilmeli ve `config.txt` güncellenmelidir.
 
@@ -71,7 +65,7 @@ Bot başlatıldığında `config.txt` içinde `PANEL_ENABLED=1` ise aynı süre�
 | Bildirim Gönder | Toplu mesaj / duyuru: canlı önizleme (telefon / tablet / PC, koyu tema), sohbette sabitleme, test gönderimi, zamanlama, şablonlar, geçmiş ve 👁 "nasıl göründü" |
 | Açılış Ekranı | START'a basmadan önce görünen bot profili (ad, kısa tanıtım, "bu bot ne yapabilir") + /start karşılaması, kampanya vitrini |
 | Telefon Menüsü | Sol alt buton (PLAY / ⌘), alt klavye, "/" komut listesi, ana menü ızgarası — satır/buton ekle-çıkar-sırala |
-| Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme; canlı telefon/tablet/PC önizlemesi ve biçimlendirme araç çubuğu; yayın planı (hemen / zamanlı), hatırlatma saatleri, sohbette sabitleme |
+| Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme; canlı telefon/tablet/PC önizlemesi ve biçimlendirme araç çubuğu; yayın planı (hemen / zamanlı), kendi belirlediğiniz hatırlatma zamanları, sohbette sabitleme |
 | Sabitle | Hızlı sabit mesaj; sabitlenmiş kampanya/duyuru/bildirimleri görme ve kaldırma |
 | Entegrasyonlar | OpenAI uyumlu yapay zeka asistanı (SSS'de bulunamayan sorulara eğitilmiş cevap), HMAC imzalı giden webhook, yetki kapsamlı REST API anahtarları |
 | Güvenlik | Panel kullanıcıları ve roller (yönetici / editör / destek / izleyici), kişiye özel 2FA, parola yönetimi, bot token'ını değiştirme (doğrula → kaydet → yeniden başlat) |
@@ -81,7 +75,7 @@ Güvenlik: PBKDF2 parola + Telegram'a gönderilen 6 haneli doğrulama kodu, dene
 CSRF belirteci, CSP ve diğer tarayıcı başlıkları, IP beyaz listesi, isteğe bağlı TLS, denetim izi.
 Uzaktan erişim için SSH tüneli veya HTTPS ters vekil önerilir; ayrıntılar **PANEL_KILAVUZU.md** içindedir.
 
-Panel parolası için `sifre_hash_olustur.py` ile ikinci bir özet üretip `PANEL_PASSWORD_HASH=` satırına yapıştırın.
+Panel parolası varsayılan olarak `PASSWORD` ile aynıdır; farklı olsun isterseniz `PANEL_PASSWORD=` satırına yazın.
 
 ## Kullanıcı Site ID Akışı
 
@@ -183,7 +177,7 @@ Kullanıcı yalnızca **TIKLA** yazısını görür ve dokunduğunda bağlantı 
 | `panel_cache/` | Panel önizlemesi için indirilen medya kopyaları |
 | `config.txt` | Token, zorunlu parola özeti ve başlangıç ayarları için örnek yapılandırma |
 | `admins.txt` | Yönetici Telegram ID beyaz listesi |
-| `sifre_hash_olustur.py` | Yerel PBKDF2 parola özeti üretme aracı |
+| `sifre_hash_olustur.py` | İsteğe bağlı: parolayı dosyada düz yazı tutmak istemeyenler için özet üretme aracı |
 | `requirements.txt` | Telegram ve Excel bağımlılıkları |
 | `BASLAT.bat` | Windows başlatıcısı |
 | `hitbet_bot.ps1` | PowerShell başlatıcısı |
@@ -204,7 +198,7 @@ Kullanıcı yalnızca **TIKLA** yazısını görür ve dokunduğunda bağlantı 
 | Disk veya sunucu yedeği şifrelemesi | Etkin |
 | `admins.txt` içeriği | Yalnızca gerçekten gerekli Telegram ID’leri |
 | Yönetici parolası | Uzun, benzersiz ve başka yerde kullanılmamış |
-| `PASSWORD_HASH` | Dolu |
+| `PASSWORD` (veya `PASSWORD_HASH`) | Dolu |
 | Düz parola alanı | Kullanılmıyor; destek dışı |
 | Bot tokeni | Gizli ve yalnızca çalışma ortamında |
 | İşletim sistemi güncellemeleri | Düzenli |

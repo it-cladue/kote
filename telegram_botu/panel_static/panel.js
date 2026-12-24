@@ -299,6 +299,45 @@
   }
 
   // ---------- 2f) Deneme ekrani: gercek kullanici gozuyle ----------
+  // Hatirlatma: kullanici sayi + birim secer, chip olarak eklenir (deger dayatilmaz)
+  function hatLabel(h) {
+    var m = Math.round(h * 60);
+    if (m % 1440 === 0) return m === 1440 ? "Son gün" : (m / 1440) + " gün";
+    if (m % 60 === 0) return (m / 60) + " saat";
+    return m + " dakika";
+  }
+  function hatFmt(h) { h = Math.round(h * 10000) / 10000; return String(h); }
+  function hatRefresh(body) {
+    var list = body.querySelector(".hat-list"), bos = body.querySelector(".hat-bos");
+    if (bos) bos.hidden = !!list.querySelector(".chip");
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function hatAdd(body) {
+    var deger = body.querySelector(".hat-deger"), birim = body.querySelector(".hat-birim"), list = body.querySelector(".hat-list");
+    var n = parseInt(deger.value, 10);
+    if (!n || n < 1) { deger.focus(); return; }
+    var hours = n * parseInt(birim.value, 10) / 60;
+    if (hours > 24 * 60) { alert("En fazla 60 gün kala olabilir."); return; }
+    if (list.querySelectorAll(".chip").length >= 10) { alert("En fazla 10 hatırlatma."); return; }
+    var v = hatFmt(hours);
+    if (Array.prototype.some.call(list.querySelectorAll("input"), function (i) { return i.value === v; })) { deger.value = ""; return; }
+    var chip = document.createElement("span"); chip.className = "chip sel";
+    var inp = document.createElement("input"); inp.type = "hidden"; inp.name = "hatirlat"; inp.value = v;
+    var sp = document.createElement("span"); sp.textContent = hatLabel(hours) + " kala ";
+    var x = document.createElement("b"); x.className = "chip-x"; x.title = "Kaldır"; x.textContent = "×";
+    sp.appendChild(x); chip.appendChild(inp); chip.appendChild(sp); list.appendChild(chip);
+    deger.value = ""; deger.focus(); hatRefresh(body);
+  }
+  $$(".plan-body").forEach(function (body) {
+    var ekle = body.querySelector(".hat-ekle"); if (!ekle) return;
+    ekle.addEventListener("click", function () { hatAdd(body); });
+    body.querySelector(".hat-deger").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); hatAdd(body); } });
+    body.addEventListener("click", function (e) {
+      var x = e.target.closest(".chip-x"); if (!x) return;
+      x.closest(".chip").remove(); hatRefresh(body);
+    });
+  });
+
   var simChat = $("#simChat");
   if (simChat) {
     var simMsgs = [], simReply = [], busy = false;
@@ -345,7 +384,8 @@
       }
       var rb = e.target.closest(".reply-kb .b"); if (rb) { simSend(rb.textContent.trim()); return; }
     });
-    $$(".chipbtn[data-send]").forEach(function (c) { c.addEventListener("click", function () { simSend(c.getAttribute("data-send")); }); });
+  
+  $$(".chipbtn[data-send]").forEach(function (c) { c.addEventListener("click", function () { simSend(c.getAttribute("data-send")); }); });
     var inp = $("#simText");
     function sendTyped() { var t = inp.value.trim(); if (!t) return; inp.value = ""; simSend(t); }
     $("#simSend").addEventListener("click", sendTyped);

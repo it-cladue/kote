@@ -59,7 +59,24 @@ except Exception as e:
     input("Enter..."); sys.exit(1)
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", config.get("TOKEN", "")).strip()
+
+
+def _plain_to_hash(plain, iterations=600_000):
+    """config.txt'deki duz yazi parolayi bellekte PBKDF2-SHA256 ozetine cevirir (dosyaya yazilmaz)."""
+    import secrets as _secrets
+    salt = _secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", plain.encode("utf-8"), salt, iterations)
+    return "pbkdf2_sha256${}${}${}".format(iterations, base64.b64encode(salt).decode("ascii"),
+                                           base64.b64encode(digest).decode("ascii"))
+
+
 ADMIN_PASSWORD_HASH = os.getenv("TELEGRAM_ADMIN_PASSWORD_HASH", config.get("PASSWORD_HASH", "")).strip()
+if "BURAYA" in ADMIN_PASSWORD_HASH:
+    ADMIN_PASSWORD_HASH = ""
+# Basit kullanim: PASSWORD=duz yazi. Hazir ozet (PASSWORD_HASH) doluysa o oncelikli.
+ADMIN_PASSWORD_PLAIN = os.getenv("TELEGRAM_ADMIN_PASSWORD", config.get("PASSWORD", "")).strip()
+if not ADMIN_PASSWORD_HASH.startswith("pbkdf2_sha256$") and ADMIN_PASSWORD_PLAIN and "BURAYA" not in ADMIN_PASSWORD_PLAIN:
+    ADMIN_PASSWORD_HASH = _plain_to_hash(ADMIN_PASSWORD_PLAIN)
 _valid_password_hash = ADMIN_PASSWORD_HASH.startswith("pbkdf2_sha256$")
 CONFIG_READY = bool(BOT_TOKEN and "BURAYA" not in BOT_TOKEN and _valid_password_hash)
 
@@ -4539,30 +4556,49 @@ def target_label(t):
 # =====================================================================
 # SABITLEME, PLANLI YAYIN ve HATIRLATMA (v9.2)
 # =====================================================================
-REMIND_CHOICES = [(72, "3 gün kala"), (24, "Son gün"), (6, "6 saat kala"), (2, "2 saat kala"), (1, "1 saat kala")]
-REMIND_ALLOWED = {h for h, _ in REMIND_CHOICES}
-DEFAULT_REMIND_HOURS = [24, 2]
+REMIND_MAX_HOURS = 24 * 60   # en fazla 60 gun kala
+REMIND_MAX_COUNT = 10
+
+def _fmt_hours(h):
+    """Saat degerini kanonik metne cevirir: 24 -> '24', 0.5 -> '0.5'."""
+    h = round(float(h), 4)
+    return str(int(h)) if h == int(h) else ("%g" % h)
 
 def parse_remind_hours(raw):
-    """'72,24,2' -> [72, 24, 2]; bos = varsayilan (son gun + 2 saat); 'yok' = hic."""
+    """Kullanicinin sectigi 'bitise su kadar kala' saatleri: '72,2,0.5' -> [72, 2, 0.5].
+    Bos veya 'yok' = hatirlatma yok (deger dayatilmaz; kullanici panelden secer)."""
     raw = str(raw or "").strip()
-    if not raw:
-        return list(DEFAULT_REMIND_HOURS)
-    if raw == "yok":
+    if not raw or raw == "yok":
         return []
-    out = set()
+    out = {}
     for p in raw.split(","):
-        p = p.strip()
-        if p.isdigit() and int(p) in REMIND_ALLOWED:
-            out.add(int(p))
-    return sorted(out, reverse=True)
+        p = p.strip().replace(",", ".")
+        try:
+            h = round(float(p), 4)
+        except ValueError:
+            continue
+        if 0 < h <= REMIND_MAX_HOURS:
+            out[_fmt_hours(h)] = int(h) if h == int(h) else h
+    return sorted(out.values(), reverse=True)[:REMIND_MAX_COUNT]
+
+def remind_label(hours):
+    """0.5 -> '30 dakika', 6 -> '6 saat', 72 -> '3 gün', 24 -> 'Son gün'."""
+    m = int(round(float(hours) * 60))
+    if m % 1440 == 0:
+        return "Son gün" if m == 1440 else f"{m // 1440} gün"
+    if m % 60 == 0:
+        return f"{m // 60} saat"
+    return f"{m} dakika"
 
 def _remind_title(hours):
-    if hours >= 48:
-        return f"📅 SON {hours // 24} GÜN!"
-    if hours == 24:
+    m = int(round(float(hours) * 60))
+    if m == 1440:
         return "📅 SON GÜN!"
-    return f"⏳ SON {hours} SAAT!"
+    if m % 1440 == 0:
+        return f"📅 SON {m // 1440} GÜN!"
+    if m % 60 == 0:
+        return f"⏳ SON {m // 60} SAAT!"
+    return f"⏳ SON {m} DAKİKA!"
 
 async def pin_for_user(tg, chat_id, message_id, source, source_id=0, label=""):
     """Mesaji kullanicinin sohbetinde sessizce sabitler ve kaydeder (kaldirabilmek icin)."""
@@ -8046,13 +8082,13 @@ async def _scheduler_job(context):
                 continue
             kalan = (exp - now).total_seconds()
             saatler = parse_remind_hours(camp.get("remind_hours"))
-            gonderilen = {int(x) for x in str(camp.get("reminded") or "").split(",") if x.strip().isdigit()}
+            gonderilen = set(parse_remind_hours(camp.get("reminded")))
             vadesi_gelen = [h for h in saatler if kalan <= h * 3600 and h not in gonderilen]
             if not vadesi_gelen:
                 continue
             # Bot kapaliyken birikenler tek mesajda gider (en yakin saat basligiyla); ONCE isaretle.
             baslik = _remind_title(min(vadesi_gelen))
-            db.set_plan("kampanya", camp["id"], reminded=",".join(str(x) for x in sorted(gonderilen | set(vadesi_gelen), reverse=True)))
+            db.set_plan("kampanya", camp["id"], reminded=",".join(_fmt_hours(x) for x in sorted(gonderilen | set(vadesi_gelen), reverse=True)))
             level = min(vadesi_gelen)
             text = box_message(baslik,
                 f"<b>{sanitize_input(camp['title'], 120)}</b> bitmek üzere — kaçırma!\n"
@@ -8238,7 +8274,7 @@ site_id_receive = _klavye_korumali(SITE_ID_WAIT_INPUT)(site_id_receive)
 def main():
     print(f"\n{'='*40}\n  {BOT_NAME}\n{'='*40}\n")
     if not CONFIG_READY or not ADMIN_IDS:
-        print("HATA: TELEGRAM_BOT_TOKEN ve TELEGRAM_ADMIN_PASSWORD_HASH ayarlarini yapin.")
+        print("HATA: config.txt icinde TOKEN= ve PASSWORD= satirlarini doldurun.")
         print("Ayrica admins.txt dosyasina kendi Telegram sayisal ID'nizi yazin.")
         print("GUVENLIK: Bu uc kosul birlikte saglanmadan bot baslatilmaz.")
         return

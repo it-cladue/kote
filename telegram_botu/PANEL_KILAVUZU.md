@@ -16,15 +16,8 @@ Bu kılavuz, botun yanında gelen **web yönetim panelini** kurma, güvenli kull
 
 1. Klasörü ZIP'ten çıkarın (örn. `C:\telegram_botu` veya `/opt/telegram_botu`).
 2. `admins.txt` dosyasına yalnızca kendi sayısal Telegram ID'nizi yazın (her satıra bir yönetici).
-3. Yönetici parolası özeti üretin:
-
-```
-py sifre_hash_olustur.py        (Windows)
-python3 sifre_hash_olustur.py   (Linux)
-```
-
-   Çıkan `pbkdf2_sha256$...` değerini `config.txt` içindeki `PASSWORD_HASH=` satırına yapıştırın.
-4. Aynı aracı bir kez daha çalıştırıp **panele özel** ikinci bir parola üretin; değeri `PANEL_PASSWORD_HASH=` satırına yapıştırın. (Boş bırakılırsa bot yönetici parolası kullanılır; panel bunu uyarıyla gösterir.)
+3. `config.txt` içindeki `PASSWORD=` satırına parolanızı **düz yazı** olarak yazın (pakette `htest123` hazır gelir; ilk fırsatta değiştirin). Bu parola hem web paneli girişinde hem Telegram `/admin` parola adımında (açıksa) geçerlidir. Bot açılışta parolayı bellekte şifreler; dosyaya özet yazılmaz, ayrıca bir araç çalıştırmanız gerekmez.
+4. Panele farklı bir parola isterseniz `PANEL_PASSWORD=` satırını doldurun; boşsa yukarıdaki parola kullanılır. Panelden (Güvenlik sayfası) de değiştirebilirsiniz; panelden belirlenen parola config'dekinin yerine geçer.
 5. `config.txt` içindeki `TOKEN=` satırına bot token'ınızı yazın. Linkleri (`REGISTER_LINK`, `LOGIN_LINK`, `ACTIVATE_LINK`, `SUPPORT_LINK`) sitenize göre doldurun.
 6. Başlatın:
 
@@ -96,7 +89,8 @@ Panelde **Güvenlik** sayfasından:
 | `PANEL_HOST` | 127.0.0.1 | Dinlenen adres. |
 | `PANEL_PORT` | 8088 | Port. |
 | `PANEL_USER` | admin | Giriş kullanıcı adı. |
-| `PANEL_PASSWORD_HASH` | (boş) | Panele özel parola özeti. Boşsa bot parolası. |
+| `PANEL_PASSWORD` | (boş) | Panele özel parola (düz yazı). Boşsa `PASSWORD` kullanılır. |
+| `PANEL_PASSWORD_HASH` | (boş) | İsteğe bağlı hazır özet (`sifre_hash_olustur.py`); doluysa `PANEL_PASSWORD` yerine geçer. |
 | `PANEL_2FA_TELEGRAM` | 1 | Telegram kodu ile ikinci adım. |
 | `PANEL_SESSION_MINUTES` | 30 | Boşta kalma süresi. |
 | `PANEL_ALLOWED_IPS` | (boş) | Virgülle IP beyaz listesi. |
@@ -301,7 +295,7 @@ Aynı yazım bildirim metinlerinde, SSS cevaplarında ve duyurularda da geçerli
 Kampanya ve duyuru formunun altındaki çerçeveli bölüm üç soruyu cevaplar:
 
 - **📣 Yayınla**: kayıt menüde her zaman görünür; burada ayrıca hedef kitleye **mesaj olarak** gönderilsin mi? "Kaydedince hemen gönder" ya da "Şu zamanda gönder" (tarih/saat). Planlı yayınlar **Zamanlı & Geçmiş** sayfasında listelenir; oradan "Şimdi yayınla" veya "Planı iptal et" yapılır. Gönderilen mesajda kampanyanın görseli, metni, ödül/şartlar, butonu ve "Kampanyalar / Ana Menü" tuşları bulunur.
-- **⏰ Hatırlat** (yalnızca kampanya, bitiş tarihi gerekir): bitişe **3 gün / son gün / 6 saat / 2 saat / 1 saat** kala "kaçırma" mesajı. İstediklerinizi işaretleyin; varsayılan son gün + 2 saat. Bot kapalıyken birikenler tek mesaj olarak gider.
+- **⏰ Hatırlat** (yalnızca kampanya, bitiş tarihi gerekir): bitişe ne kadar kala "kaçırma" mesajı gideceğini **siz belirlersiniz**: sayı yazın, birimi seçin (dakika / saat / gün), **+ Ekle**. İstediğiniz kadar ekleyin (en fazla 10, en çok 60 gün kala); × ile kaldırın. Hiç eklemezseniz hatırlatma gitmez. Bot kapalıyken birikenler tek mesaj olarak gider.
 - **📌 Sohbette sabitle**: gönderilen mesaj her kullanıcının sohbetinde **üstte sabit** kalır. Kampanya bitince, pasife alınınca veya silinince bot sabiti kendisi kaldırır. Telegram özel sohbette tek sabit gösterir; kullanıcı sabiti kendisi de kaldırabilir.
 
 Aynı 📌 anahtarı **Bildirim Gönder** formunda da vardır. Listede 📌 (sabitlenir), 📣 tarih (planlı) ve 📣✓ (gönderildi) rozetleri görünür.
@@ -418,8 +412,9 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 
 ## 11. Sürüm notları — v9.2
 
+- Basitleştirme: parola artık `config.txt` içine düz yazı yazılır (`PASSWORD=`, isteğe bağlı `PANEL_PASSWORD=`); özet üretme aracı zorunlu olmaktan çıktı. Not: dosyayı yalnızca yöneticinin okuyabildiği bir klasörde tutun.
 - Yeni: **Deneme Ekranı** — botu gerçek kullanıcı gözüyle deneme (tıklanabilir menüler, serbest soru, segment/Site ID bakış açısı); Telegram'a hiçbir şey gitmez.
-- Yeni: kampanya/duyuru **yayın planı** (kaydedince hemen / şu zamanda gönder), kampanya **hatırlatma saatleri** (3 gün, son gün, 6/2/1 saat), **sohbette sabitleme**; planlı yayınlar Zamanlı & Geçmiş sayfasında.
+- Yeni: kampanya/duyuru **yayın planı** (kaydedince hemen / şu zamanda gönder), kampanya **hatırlatma zamanları** (kullanıcı sayı + dakika/saat/gün olarak kendi belirler), **sohbette sabitleme**; planlı yayınlar Zamanlı & Geçmiş sayfasında.
 - Yeni: **Sabitle** sayfası — hızlı sabit mesaj, sabitlenenleri görme/kaldırma; Bildirim Gönder'de 📌 anahtarı; Özet'te 📌 sayacı.
 - Yeni: Gönderim Geçmişi ve bekleyen zamanlı mesajlarda 👁 "nasıl göründü" penceresi.
 - Görsel sadeleştirme: anahtar (switch) ve çip seçimleri, 📍 "nerede görünür" rozetleri, `?` ipuçları, kısa açıklamalar; sürüm etiketi başlıktan kaldırıldı.

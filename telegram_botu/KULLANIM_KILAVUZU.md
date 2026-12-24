@@ -57,7 +57,7 @@ Bu kılavuz iki bölümden oluşur: **Kurulum & Yönetici** (sizin tarafınız) 
 | Ayar | Ne işe yarar |
 |---|---|
 | `TOKEN` | BotFather tokeni |
-| `PASSWORD_HASH` | Yönetici parola özeti (`python sifre_hash_olustur.py` ile üretilir) |
+| `PASSWORD` | Yönetici parolası, düz yazı (Telegram `/admin` ve web paneli için aynı). İsteğe bağlı `PASSWORD_HASH` ile özet de verilebilir |
 | `ADMIN_REQUIRE_PASSWORD` | `0` = sadece ID beyaz listesi ile giriş (varsayılan). `1` = `/admin` sonrası **ayrıca parola** sorulur (önerilen) |
 | `ADMIN_SESSION_MINUTES` | Yönetici oturumunun süresi (varsayılan 15 dk) |
 | `REGISTER_LINK` | "Kayıt Linki" ve "Hemen Üye Ol" butonunun adresi |
@@ -452,8 +452,8 @@ biçiminde girin.
 Kullanıcı `/profil` → **Site ID Değiştir** ile kendisi güncelleyebilir; kayıt
 üzerine yazılır.
 
-**Bot açılmıyor, "TOKEN/PASSWORD_HASH ayarlayin" diyor?**
-`config.txt` içindeki `TOKEN` ve `PASSWORD_HASH` dolu olmalı ve `admins.txt`'te
+**Bot açılmıyor, "TOKEN ve PASSWORD satirlarini doldurun" diyor?**
+`config.txt` içindeki `TOKEN` ve `PASSWORD` dolu olmalı ve `admins.txt`'te
 en az bir sayısal ID bulunmalı. Üçü birden sağlanmadan bot başlamaz.
 
 **Ekran görüntüleri nereye kaydediliyor, adı neden böyle?**
@@ -603,7 +603,7 @@ sınırı, sunucu tarafı oturum (HttpOnly/SameSite=Strict, IP ve tarayıcıya b
 CSP / X-Frame-Options / nosniff başlıkları, IP beyaz listesi, isteğe bağlı TLS, her işlemin denetim kaydı.
 Varsayılan olarak yalnızca 127.0.0.1 dinler; uzaktan erişim için SSH tüneli veya HTTPS ters vekil kullanın.
 
-**v9.2 eklemeleri:** Deneme Ekranı (botu gerçek kullanıcı gözüyle, tıklanabilir menülerle deneme), kampanya/duyuru yayın planı (hemen / zamanlı gönder), hatırlatma saatleri (3 gün, son gün, 6/2/1 saat), sohbette sabitleme ve Sabitle sayfası, gönderim geçmişinde "nasıl göründü" penceresi, daha az yazı ve 📍 "nerede görünür" rozetleri.
+**v9.2 eklemeleri:** Deneme Ekranı (botu gerçek kullanıcı gözüyle, tıklanabilir menülerle deneme), kampanya/duyuru yayın planı (hemen / zamanlı gönder), hatırlatma zamanları (bitişe kaç dakika/saat/gün kala, kendiniz belirlersiniz), sohbette sabitleme ve Sabitle sayfası, gönderim geçmişinde "nasıl göründü" penceresi, daha az yazı ve 📍 "nerede görünür" rozetleri.
 
 **v9.1 eklemeleri:** kampanya/duyuru/SSS formlarında canlı cihaz önizlemesi ve biçimlendirme araç çubuğu (gizli yazı, kopyalanabilir
 `kod`, link); panel kullanıcıları ve 4 rol; Entegrasyonlar sayfası — OpenAI uyumlu yapay zeka asistanı (eğitim talimatı +
