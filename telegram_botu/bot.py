@@ -672,6 +672,9 @@ class Database:
             "ALTER TABLE announcements ADD COLUMN publish_at TEXT DEFAULT ''",
             "ALTER TABLE announcements ADD COLUMN published INTEGER DEFAULT 0",
             "ALTER TABLE announcements ADD COLUMN pin INTEGER DEFAULT 0",
+            "ALTER TABLE panel_users ADD COLUMN totp_secret TEXT DEFAULT ''",
+            "ALTER TABLE panel_users ADD COLUMN totp_last INTEGER DEFAULT 0",
+            "ALTER TABLE panel_users ADD COLUMN totp_required INTEGER DEFAULT 0",
         ]:
             try: conn.execute(col)
             except: pass

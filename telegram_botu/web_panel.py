@@ -142,6 +142,54 @@ def verify_password_hash(stored, entered):
         return False
 
 
+# ---------------------------------------------------------------------
+# Google Authenticator (TOTP, RFC 6238): 30 sn adim, 6 hane, SHA1
+# ---------------------------------------------------------------------
+TOTP_STEP = 30
+
+
+def totp_new_secret():
+    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+
+
+def totp_code(secret, counter):
+    key = base64.b32decode(secret.upper() + "=" * (-len(secret) % 8))
+    mac = hmac.new(key, counter.to_bytes(8, "big"), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    val = (int.from_bytes(mac[off:off + 4], "big") & 0x7FFFFFFF) % 1_000_000
+    return f"{val:06d}"
+
+
+def totp_verify(secret, code, last_counter=0, now=None):
+    """Kod +-1 adim toleransla dogrulanir; daha once kullanilan sayac tekrar kabul edilmez.
+    Dogruysa kullanilan sayaci, degilse None dondurur."""
+    code = re.sub(r"\D", "", str(code or ""))
+    if len(code) != 6 or not secret:
+        return None
+    counter = int((now if now is not None else time.time()) // TOTP_STEP)
+    for c in (counter, counter - 1, counter + 1):
+        if c > int(last_counter or 0) and hmac.compare_digest(totp_code(secret, c), code):
+            return c
+    return None
+
+
+def totp_uri(secret, account, issuer):
+    from urllib.parse import quote
+    return f"otpauth://totp/{quote(issuer)}:{quote(account)}?secret={secret}&issuer={quote(issuer)}&digits=6&period=30"
+
+
+def totp_qr_svg(uri):
+    """QR kodu satir ici SVG olarak dondurur; segno kurulu degilse bos (anahtar elle girilir)."""
+    try:
+        import segno
+    except ImportError:
+        return ""
+    try:
+        return segno.make(uri, error="m").svg_inline(scale=5, dark="#111827", light=None)
+    except Exception:
+        return ""
+
+
 def password_strength_error(pw):
     if len(pw) < 14:
         return "Parola en az 14 karakter olmali."
@@ -397,7 +445,6 @@ class Panel:
         except ValueError:
             self.port = 8088
         self.user = (cfg.get("PANEL_USER", "admin") or "admin").strip()[:40]
-        self.require_2fa = cfg.get("PANEL_2FA_TELEGRAM", "1").strip() != "0"
         try:
             idle = int(cfg.get("PANEL_SESSION_MINUTES", "30"))
         except ValueError:
@@ -422,7 +469,7 @@ class Panel:
             import entegrasyon as _ent
             self.ai = self.ai or _ent.AIBridge(lambda k: self.db.get_setting(k))
             self.webhook = self.webhook or _ent.Webhook(lambda k: self.db.get_setting(k))
-        self.twofa = {}                                       # ip -> {code, until, tries, user}
+        self.twofa = {}                                       # ip -> {until, tries, user, acct, ua, next, setup_secret}
         self._twofa_lock = threading.Lock()
         self.started_at = time.time()
         self.cache_dir = os.path.join(bot_module.BASE_DIR, "panel_cache")
@@ -728,6 +775,8 @@ class Panel:
         add("POST", "/login", self.post_login, auth=False)
         add("GET", "/login/kod", self.page_2fa, auth=False)
         add("POST", "/login/kod", self.post_2fa, auth=False)
+        add("GET", "/login/kurulum", self.page_2fa_setup, auth=False)
+        add("POST", "/login/kurulum", self.post_2fa_setup, auth=False)
         add("POST", "/logout", self.post_logout)
         add("GET", "/", self.page_dashboard)
         add("GET", "/durum", self.api_status)
@@ -901,7 +950,7 @@ class Panel:
 <label>Kullanıcı adı<input name="kullanici" required maxlength="40" autofocus autocomplete="username"></label>
 <label>Parola<input type="password" name="parola" required maxlength="200" autocomplete="current-password"></label>
 <button class="btn primary wide">Giriş</button></form>
-<p class="muted small">{bot_line}{' · 2. adım: Telegram kodu' if self.require_2fa else ''}</p></div>"""
+<p class="muted small">{bot_line}</p></div>"""
         return Response(self.layout(req, "Giriş", body, bare=True))
 
     def page_login(self, req):
@@ -937,19 +986,18 @@ class Panel:
             return self._login_form(req, "Kullanıcı adı veya parola hatalı.", nxt)
         self.login_limit_ip.reset(req.ip)
         self.login_limit_user.reset(user.lower())
-        hedefler = [acct["tg_id"]] if acct.get("tg_id") else list(self.bot.ADMIN_IDS)
-        if self.require_2fa and hedefler:
-            code = f"{secrets.randbelow(900000) + 100000:06d}"
+        secret, _last = self._totp_get(acct)
+        if secret:
+            # Hesapta Google Authenticator kurulu: 2. adim
             with self._twofa_lock:
-                self.twofa[req.ip] = {"code": code, "until": time.time() + 300, "tries": 0,
-                                      "user": user, "acct": acct, "ua": req.ua, "next": nxt}
-            gonderildi = self._send_2fa_code(code, req.ip, hedefler, user)
-            if not gonderildi:
-                with self._twofa_lock:
-                    self.twofa.pop(req.ip, None)
-                return self._login_form(req, "Dogrulama kodu Telegram'a gonderilemedi (bot cevrimdisi olabilir). "
-                                             "config.txt: PANEL_2FA_TELEGRAM=0 ile 2. adimi kapatabilirsiniz.", nxt)
+                self.twofa[req.ip] = {"until": time.time() + 300, "tries": 0, "user": user, "acct": acct, "ua": req.ua, "next": nxt}
             return Response.redirect("/login/kod")
+        if acct.get("totp_required"):
+            # Yonetici zorunlu kilmis ama henuz kurulmamis: ilk giriste kurulum
+            with self._twofa_lock:
+                self.twofa[req.ip] = {"until": time.time() + 600, "tries": 0, "user": user, "acct": acct, "ua": req.ua, "next": nxt,
+                                      "setup_secret": totp_new_secret()}
+            return Response.redirect("/login/kurulum")
         return self._finish_login(req, acct, nxt)
 
     def _user_lookup(self, username):
@@ -965,11 +1013,36 @@ class Panel:
             r = rows[0]
             return {"user": r["username"], "hash": r["password_hash"] or "", "role": r["role"] if r["role"] in ROLES else "izleyici",
                     "active": bool(r["active"]), "tg_id": int(r["tg_id"] or 0), "db": True,
-                    "must_change": bool(r["must_change"]), "id": r["id"]}
+                    "must_change": bool(r["must_change"]), "id": r["id"], "totp_required": bool(r.get("totp_required"))}
         if hmac.compare_digest(username.encode(), self.user.encode()):
             return {"user": self.user, "hash": self.password_hash(), "role": "yonetici", "active": True,
-                    "tg_id": 0, "db": False, "must_change": False, "id": 0}
+                    "tg_id": 0, "db": False, "must_change": False, "id": 0, "totp_required": False}
         return None
+
+    # --- Google Authenticator kayitlari: DB kullanicisi panel_users'ta, config yoneticisi settings'te
+    def _totp_get(self, acct):
+        if acct.get("db"):
+            rows = self.db.exe("SELECT totp_secret, totp_last FROM panel_users WHERE id=?", (acct["id"],))
+            if rows:
+                return (rows[0].get("totp_secret") or "", int(rows[0].get("totp_last") or 0))
+            return ("", 0)
+        return (self.db.get_setting("panel_totp_admin_secret") or "", int(self.db.get_setting("panel_totp_admin_last") or 0))
+
+    def _totp_set(self, acct, secret, last=0):
+        if acct.get("db"):
+            self.db.exe("UPDATE panel_users SET totp_secret=?, totp_last=? WHERE id=?", (secret, int(last), acct["id"]))
+        else:
+            self.set_setting("panel_totp_admin_secret", secret)
+            self.set_setting("panel_totp_admin_last", str(int(last)))
+
+    def _totp_check(self, acct, kod):
+        """Kodu dogrular ve tekrar kullanimi engellemek icin sayaci kaydeder."""
+        secret, last = self._totp_get(acct)
+        c = totp_verify(secret, kod, last)
+        if c is None:
+            return False
+        self._totp_set(acct, secret, c)
+        return True
 
     def list_panel_users(self):
         try:
@@ -985,64 +1058,92 @@ class Panel:
             if not password_strength_error(pw):
                 return pw
 
-    def _send_2fa_code(self, code, ip, hedefler=None, kullanici=""):
-        hedefler = hedefler or list(self.bot.ADMIN_IDS)
-        text = self.bot.box_message("PANEL GIRIS KODU",
-            f"Web paneline giris denemesi.\nKullanici: <code>{_h(kullanici)}</code>\nIP: <code>{_h(ip)}</code>\n\nKod: <code>{code}</code>\n"
-            f"<i>5 dakika gecerli. Bu girisi siz yapmadiysaniz paneli kapatin ve parolayi degistirin.</i>", "\U0001f510")
-
-        async def _gonder():
-            basari = False
-            for aid in hedefler:
-                try:
-                    await self.app.bot.send_message(chat_id=aid, text=text, parse_mode="HTML")
-                    basari = True
-                except Exception as exc:
-                    logger.warning(f"[PANEL 2FA] {aid}: {exc}")
-            return basari
-        try:
-            return self.run(_gonder(), timeout=20)
-        except Exception as exc:
-            logger.warning(f"[PANEL 2FA] gonderilemedi: {exc}")
-            return False
-
-    def page_2fa(self, req, error=""):
+    def _twofa_state(self, req):
         with self._twofa_lock:
             st = self.twofa.get(req.ip)
-        if not st or st["until"] < time.time():
+            if not st or st["until"] < time.time() or st["ua"] != req.ua:
+                self.twofa.pop(req.ip, None)
+                return None
+            return st
+
+    def page_2fa(self, req, error=""):
+        st = self._twofa_state(req)
+        if not st or st.get("setup_secret"):
             return Response.redirect("/login")
         err = f'<div class="flash err">{_h(error)}</div>' if error else ""
-        body = f"""<div class="login-card"><h1>🔐 Doğrulama kodu</h1>
-<p class="muted">Telegram'da yöneticilere 6 haneli bir kod gönderildi.</p>{err}
+        body = f"""<div class="login-card"><h1>🔐 Google Authenticator</h1>
+<p class="muted">Telefonunuzdaki Google Authenticator (veya benzeri) uygulamasında <b>{_h(self.bot.BOT_NAME)}</b> için görünen 6 haneli kodu girin.</p>{err}
 <form method="post" action="/login/kod" autocomplete="off">
-<label>Kod<input name="kod" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" required autofocus></label>
+<label>Kod<input name="kod" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" required autofocus autocomplete="one-time-code"></label>
 <button class="btn primary wide">Doğrula</button></form>
 <p class="small"><a href="/login">Vazgeç</a></p></div>"""
         return Response(self.layout(req, "Doğrulama", body, bare=True))
 
     def post_2fa(self, req):
-        with self._twofa_lock:
-            st = self.twofa.get(req.ip)
-            if not st or st["until"] < time.time() or st["ua"] != req.ua:
-                self.twofa.pop(req.ip, None)
-                st = None
-        if not st:
+        st = self._twofa_state(req)
+        if not st or st.get("setup_secret"):
             return Response.redirect("/login")
-        kod = re.sub(r"\D", "", req.f("kod", ""))[:6]
-        if not hmac.compare_digest(kod, st["code"]):
+        acct = st.get("acct") or self._user_lookup(st["user"])
+        if acct is None or not acct["active"]:
+            with self._twofa_lock:
+                self.twofa.pop(req.ip, None)
+            return self._login_form(req, "Hesap bulunamadi veya pasif.")
+        if not self._totp_check(acct, req.f("kod", "")):
             st["tries"] += 1
             self.security_event("2fa_hatali", req)
-            if st["tries"] >= 3:
+            if st["tries"] >= 5:
                 with self._twofa_lock:
                     self.twofa.pop(req.ip, None)
                 self.login_limit_ip.hit(req.ip)
-                return self._login_form(req, "Kod 3 kez hatali girildi. Bastan baslayin.")
-            return self.page_2fa(req, "Kod hatalı.")
+                return self._login_form(req, "Kod 5 kez hatali girildi. Bastan baslayin.")
+            return self.page_2fa(req, "Kod hatalı. Telefonun saati doğru mu?")
         with self._twofa_lock:
             self.twofa.pop(req.ip, None)
+        return self._finish_login(req, acct, st.get("next") or "/")
+
+    def _totp_setup_html(self, secret, account, action, csrf="", islem_hidden="", cancel_html=""):
+        """QR + elle giris anahtari + dogrulama kutusu (giris kurulumu ve Guvenlik sayfasi ortak)."""
+        uri = totp_uri(secret, account, self.bot.BOT_NAME)
+        qr = totp_qr_svg(uri)
+        qr_html = f'<div class="qr">{qr}</div>' if qr else '<p class="hint">QR üretilemedi (segno paketi yok); anahtarı uygulamaya elle girin.</p>'
+        grup = " ".join(secret[i:i + 4] for i in range(0, len(secret), 4))
+        return f"""<ol class="steps"><li>Telefona <b>Google Authenticator</b> (ya da Microsoft Authenticator / Authy) kurun.</li>
+<li>Uygulamada <b>+</b> → <b>QR kodu tara</b> deyip bu kareyi okutun:</li></ol>
+{qr_html}
+<p class="small muted">Tarayamıyorsanız "Kurulum anahtarı gir" seçin ve şunu yazın:<br><code class="key">{grup}</code></p>
+<form method="post" action="{action}" autocomplete="off" class="form">{csrf}{islem_hidden}
+<label>3. Uygulamada görünen 6 haneli kod<input name="kod" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" required autofocus autocomplete="one-time-code"></label>
+<div class="btnrow"><button class="btn primary">Doğrula ve etkinleştir</button> {cancel_html}</div></form>"""
+
+    def page_2fa_setup(self, req, error=""):
+        st = self._twofa_state(req)
+        if not st or not st.get("setup_secret"):
+            return Response.redirect("/login")
+        err = f'<div class="flash err">{_h(error)}</div>' if error else ""
+        body = f"""<div class="login-card wide"><h1>🔐 Google Authenticator kurulumu</h1>
+<p class="muted">Yönetici bu hesap için ikinci adımı zorunlu kıldı. Bir kez kurulur; sonraki girişlerde yalnızca kod sorulur.</p>{err}
+{self._totp_setup_html(st["setup_secret"], st["user"], "/login/kurulum", cancel_html='<a class="btn" href="/login">Vazgeç</a>')}</div>"""
+        return Response(self.layout(req, "2FA kurulumu", body, bare=True))
+
+    def post_2fa_setup(self, req):
+        st = self._twofa_state(req)
+        if not st or not st.get("setup_secret"):
+            return Response.redirect("/login")
         acct = st.get("acct") or self._user_lookup(st["user"])
         if acct is None or not acct["active"]:
             return self._login_form(req, "Hesap bulunamadi veya pasif.")
+        c = totp_verify(st["setup_secret"], req.f("kod", ""), 0)
+        if c is None:
+            st["tries"] += 1
+            if st["tries"] >= 5:
+                with self._twofa_lock:
+                    self.twofa.pop(req.ip, None)
+                return self._login_form(req, "Kod 5 kez hatali girildi. Bastan baslayin.")
+            return self.page_2fa_setup(req, "Kod eşleşmedi. QR'ı yeniden okutup uygulamadaki güncel kodu girin.")
+        self._totp_set(acct, st["setup_secret"], c)
+        with self._twofa_lock:
+            self.twofa.pop(req.ip, None)
+        self.db.admin_log(0, "panel:2fa_kuruldu", acct["user"])
         return self._finish_login(req, acct, st.get("next") or "/")
 
     def _finish_login(self, req, acct, nxt):
@@ -2792,7 +2893,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         durum = [
             ("Dinlenen adres", f"{self.host}:{self.port}" + (" (yalnızca bu bilgisayar)" if self.host.startswith("127.") else " (ağdan erişilebilir!)")),
             ("HTTPS", "açık (TLS)" if self.tls else ("ters vekil varsayılıyor" if self.trust_proxy else "kapalı")),
-            ("Telegram 2. adım doğrulama", "açık" if self.require_2fa else "KAPALI"),
+            ("Google Authenticator (bu hesap)", "açık" if self._totp_get(self._user_lookup(req.session["user"]) or {"db": False})[0] else "kapalı"),
             ("IP beyaz listesi", ", ".join(self.allowed_ips) or "yok"),
             ("Oturum boşta kalma süresi", f"{self.sessions.idle // 60} dk (mutlak {self.sessions.absolute // 3600} saat)"),
             ("Panel parolası", "panele özel" if not self.uses_bot_password() else "bot yönetici parolasıyla aynı (config.txt PASSWORD)"),
@@ -2801,7 +2902,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         dl = "".join(f"<tr><th>{_h(k)}</th><td>{_h(v)}</td></tr>" for k, v in durum)
         kullanicilar = self._users_card(req) if self.can(req, "guvenlik_yonetim") else ""
         token_karti = self._token_card(req) if self.can(req, "guvenlik_yonetim") else ""
-        body = kullanicilar + token_karti + f"""<div class="grid2"><div class="card"><h3>Parolamı değiştir</h3>
+        body = kullanicilar + token_karti + self._totp_card(req) + f"""<div class="grid2"><div class="card"><h3>Parolamı değiştir</h3>
 <form method="post" action="/guvenlik" class="form" autocomplete="off">{csrf}<input type="hidden" name="islem" value="parola">
 <label>Mevcut parola<input type="password" name="eski" required autocomplete="current-password"></label>
 <label>Yeni parola (en az 14 karakter, 3 karakter sınıfı)<input type="password" name="yeni" required minlength="14" autocomplete="new-password"></label>
@@ -2814,7 +2915,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <div class="card"><h3>Öneriler</h3><ul>
 <li>Paneli internete doğrudan açmayın. Uzaktan erişim için SSH tüneli (<code>ssh -L 8088:127.0.0.1:8088 sunucu</code>) veya HTTPS ters vekil (nginx/Caddy) + <code>PANEL_TRUST_PROXY=1</code> kullanın.</li>
 <li>Ağdan erişim zorunluysa <code>PANEL_ALLOWED_IPS</code> ile IP'leri sınırlayın ve <code>PANEL_TLS_CERT/KEY</code> ile HTTPS açın.</li>
-<li>Telegram 2. adım doğrulamasını (<code>PANEL_2FA_TELEGRAM=1</code>) açık tutun; giriş kodları admins.txt'deki yöneticilere gider.</li>
+<li>Her panel hesabında <b>Google Authenticator</b> açık olsun; yeni kullanıcı eklerken "zorunlu" işaretleyin.</li>
 <li>Bot klasörü yalnızca botu çalıştıran işletim sistemi kullanıcısına açık olmalı; <code>hitbet_bot.db</code>, <code>config.txt</code> ve yedekler paylaşılmamalı.</li>
 <li>Şüpheli giriş denemelerini <a href="/loglar?s=guvenlik">Güvenlik olayları</a> sayfasından izleyin.</li></ul></div>"""
         return Response(self.layout(req, "Güvenlik", body, active="/guvenlik"))
@@ -2823,27 +2924,36 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         csrf = self.csrf_field(req)
         rows = self.list_panel_users()
         rol_ops = lambda sel: "".join(f'<option value="{k}"{" selected" if k == sel else ""}>{_h(v.split(" — ")[0])}</option>' for k, v in ROLES.items())
-        tr = f"""<tr><td><b>{_h(self.user)}</b> <span class="muted small">(config.txt)</span></td><td>Yönetici</td><td>-</td><td>-</td><td>✅</td>
-<td class="muted small">Ana yönetici; config.txt / PANEL_USER ile tanımlı, buradan değiştirilemez.</td></tr>"""
+        ana_2fa = "✅ kurulu" if self.db.get_setting("panel_totp_admin_secret") else "—"
+        tr = f"""<tr><td><b>{_h(self.user)}</b> <span class="muted small">(config.txt)</span></td><td>Yönetici</td><td>{ana_2fa}</td><td>-</td><td>✅</td>
+<td class="muted small">Ana yönetici; config.txt / PANEL_USER ile tanımlı. 2FA'sını aşağıdaki karttan kendisi kurar.</td></tr>"""
         for u in rows:
             ben = u["username"] == req.session["user"]
             islemler = "" if ben else f"""<form method="post" action="/guvenlik" class="inline">{csrf}<input type="hidden" name="id" value="{u['id']}">
 <select name="rol">{rol_ops(u['role'])}</select><button class="btn small" name="islem" value="kullanici_rol">Rol</button>
 <button class="btn small" name="islem" value="kullanici_sifirla" data-confirm="Yeni geçici parola üretilsin mi?">Parola sıfırla</button>
 <button class="btn small" name="islem" value="kullanici_durum">{'Pasife al' if u['active'] else 'Aktif et'}</button>
+<button class="btn small" name="islem" value="kullanici_2fa_zorunlu" title="Zorunluysa kullanıcı ilk girişte Google Authenticator kurar">{'2FA isteğe bağlı yap' if u.get('totp_required') else '2FA zorunlu kıl'}</button>
+{'<button class="btn small" name="islem" value="kullanici_2fa_sifirla" data-confirm="2FA sıfırlansın mı? Kullanıcı bir sonraki girişte yeniden kurar.">2FA sıfırla</button>' if u.get('totp_secret') else ''}
 <button class="btn small danger" name="islem" value="kullanici_sil" data-confirm="Kullanıcı silinsin mi?">Sil</button></form>"""
+            if u.get("totp_secret"):
+                tfa = "✅ kurulu"
+            elif u.get("totp_required"):
+                tfa = "⏳ ilk girişte kurulacak"
+            else:
+                tfa = "—"
             tr += (f"<tr><td>{_h(u['username'])}{' <span class=\"muted small\">(siz)</span>' if ben else ''}</td><td>{_h(ROLES.get(u['role'], u['role']).split(' — ')[0])}</td>"
-                   f"<td>{u['tg_id'] or '-'}</td><td>{_h(str(u['last_login'] or '-')[:16].replace('T', ' '))}</td>"
+                   f"<td>{tfa}</td><td>{_h(str(u['last_login'] or '-')[:16].replace('T', ' '))}</td>"
                    f"<td>{'✅' if u['active'] else '⏸'}{' 🔑' if u['must_change'] else ''}</td><td class='actions'>{islemler}</td></tr>")
         rol_aciklama = "".join(f"<li><b>{_h(v.split(' — ')[0])}:</b> {_h(v.split(' — ', 1)[1])}</li>" for v in ROLES.values())
         return f"""<div class="card"><h3>Panel kullanıcıları ve yetkiler</h3>
-<table class="tbl"><thead><tr><th>Kullanıcı</th><th>Rol</th><th>Telegram ID (2FA)</th><th>Son giriş</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>{tr}</tbody></table>
+<table class="tbl"><thead><tr><th>Kullanıcı</th><th>Rol</th><th>Google Auth.</th><th>Son giriş</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>{tr}</tbody></table>
 <div class="grid2"><form method="post" action="/guvenlik" class="form" autocomplete="off">{csrf}<input type="hidden" name="islem" value="kullanici_ekle">
 <h4>Yeni panel kullanıcısı</h4>
 <div class="row2"><label>Kullanıcı adı <span class="hint">3-32 karakter: küçük harf, rakam, . _ -</span><input name="kullanici" maxlength="32" required pattern="[a-z0-9_.-]{{3,32}}"></label>
 <label>Rol<select name="rol">{rol_ops('editor')}</select></label></div>
-<div class="row2"><label>Telegram ID <span class="hint">boş = kod admins.txt'deki yöneticilere gider</span><input name="tg_id" maxlength="15" inputmode="numeric" placeholder="örn. 123456789"></label>
-<label>Parola <span class="hint">boş bırakılırsa geçici parola üretilir</span><input type="password" name="parola" maxlength="200" autocomplete="new-password"></label></div>
+<div class="row2"><label>Parola <span class="hint">boş bırakılırsa geçici parola üretilir</span><input type="password" name="parola" maxlength="200" autocomplete="new-password"></label>
+<label class="switch-row"><span class="sw-ico">🔐</span><span class="sw-text">Google Authenticator zorunlu<small>Kullanıcı ilk girişte QR okutup kurar</small></span><span class="switch"><input type="checkbox" name="totp_zorunlu" value="1" checked><i></i></span></label></div>
 <div class="btnrow"><button class="btn primary">Kullanıcı ekle</button></div>
 <p class="hint">Geçici parola bir kez gösterilir; kullanıcı ilk girişte parolasını değiştirmeye yönlendirilir. 🔑 = geçici parola ile bekliyor.</p></form>
 <div><h4>Roller</h4><ul class="small">{rol_aciklama}</ul><p class="hint">Tüm roller sayfaları görüntüleyebilir (Entegrasyonlar hariç); yalnızca yetkili olduğu işlemleri yapabilir. Rol değişince o kullanıcının açık oturumları kapanır.</p></div></div></div>"""
@@ -2963,6 +3073,8 @@ ve bot yeniden başlatılır; Telegram token'ı yalnızca başlangıçta okuduğ
             return self._post_token(req, islem)
         if islem.startswith("kullanici_"):
             return self._post_user_admin(req, islem)
+        if islem.startswith("totp_"):
+            return self._post_totp(req, islem)
         if islem == "digerlerini_kapat":
             self.sessions.destroy_user(req.session["user"], keep=req.sid)
             self.audit(req, "oturumlar_kapat")
@@ -2993,12 +3105,70 @@ ve bot yeniden başlatılır; Telegram token'ı yalnızca başlangıçta okuduğ
             return Response.redirect("/guvenlik")
         raise ValueError("islem")
 
+    def _totp_card(self, req):
+        """Guvenlik sayfasi: giris yapan kullanicinin kendi Google Authenticator karti."""
+        csrf = self.csrf_field(req)
+        acct = self._user_lookup(req.session["user"])
+        if not acct:
+            return ""
+        secret, _ = self._totp_get(acct)
+        pending = req.session.get("totp_pending")
+        if pending and not secret:
+            ic = self._totp_setup_html(pending, acct["user"], "/guvenlik", csrf, '<input type="hidden" name="islem" value="totp_dogrula">',
+                                       '<button class="btn" name="islem" value="totp_iptal" formnovalidate>Vazgeç</button>')
+            return f'<div class="card"><h3>🔐 Google Authenticator kurulumu</h3>{ic}</div>'
+        if secret:
+            ic = f"""<p>✅ <b>Açık.</b> Girişte parola sonrası uygulamadaki 6 haneli kod sorulur.</p>
+<form method="post" action="/guvenlik" class="form-inline" autocomplete="off">{csrf}<input type="hidden" name="islem" value="totp_kaldir">
+<label>Kaldırmak için parolanız<input type="password" name="parola" required autocomplete="current-password"></label>
+<button class="btn danger" data-confirm="Google Authenticator kaldırılsın mı? Girişte yalnızca parola sorulur.">Kaldır</button></form>
+<p class="hint">Telefon değiştiyse: Kaldır → yeniden Kur. Uygulamaya erişimi kaybettiyseniz başka bir yönetici Güvenlik sayfasından sıfırlayabilir.</p>"""
+        else:
+            ic = f"""<p>Kapalı. Parola çalınsa bile telefonunuzdaki uygulama olmadan giriş yapılamaz; <b>açmanız önerilir.</b></p>
+<form method="post" action="/guvenlik">{csrf}<button class="btn primary" name="islem" value="totp_baslat">Google Authenticator kur</button></form>"""
+        return f'<div class="card"><h3>🔐 Google Authenticator (bu hesap)</h3>{ic}</div>'
+
+    def _post_totp(self, req, islem):
+        acct = self._user_lookup(req.session["user"])
+        if not acct:
+            raise ValueError("hesap")
+        if islem == "totp_baslat":
+            req.session["totp_pending"] = totp_new_secret()
+            return Response.redirect("/guvenlik")
+        if islem == "totp_iptal":
+            req.session.pop("totp_pending", None)
+            return Response.redirect("/guvenlik")
+        if islem == "totp_dogrula":
+            pending = req.session.get("totp_pending")
+            if not pending:
+                return Response.redirect("/guvenlik")
+            c = totp_verify(pending, req.f("kod", ""), 0)
+            if c is None:
+                self.flash(req, "Kod eslesmedi. Uygulamadaki guncel kodu girin (telefon saati dogru olmali).", "err")
+                return Response.redirect("/guvenlik")
+            self._totp_set(acct, pending, c)
+            req.session.pop("totp_pending", None)
+            self.audit(req, "2fa_kuruldu")
+            self.flash(req, "Google Authenticator etkin. Bundan sonra girişte uygulamadaki kod sorulacak.")
+            return Response.redirect("/guvenlik")
+        if islem == "totp_kaldir":
+            if not verify_password_hash(acct["hash"], req.f("parola", "")):
+                self.security_event("2fa_kaldir_hatali", req)
+                self.flash(req, "Parola hatali.", "err")
+                return Response.redirect("/guvenlik")
+            self._totp_set(acct, "", 0)
+            self.audit(req, "2fa_kaldirildi")
+            self.flash(req, "Google Authenticator kaldırıldı; girişte yalnızca parola sorulur.", "warn")
+            return Response.redirect("/guvenlik")
+        raise ValueError("islem")
+
     def _post_user_admin(self, req, islem):
-        """Yonetici: panel kullanicisi ekle / rol / parola sifirla / durum / sil."""
+        """Yonetici: panel kullanicisi ekle / rol / parola sifirla / durum / 2FA / sil."""
         if islem == "kullanici_ekle":
             ad = req.f("kullanici", "").strip().lower()
             rol = req.f("rol", "izleyici")
-            tg = re.sub(r"\D", "", req.f("tg_id", ""))[:15]
+            tg = ""
+            zorunlu = 1 if req.f("totp_zorunlu", "") == "1" else 0
             pw = req.f("parola", "")[:200]
             if not USERNAME_RE.match(ad):
                 self.flash(req, "Kullanici adi 3-32 karakter olmali: kucuk harf, rakam, . _ -", "err")
@@ -3019,9 +3189,9 @@ ve bot yeniden başlatılır; Telegram token'ı yalnızca başlangıçta okuduğ
                     return Response.redirect("/guvenlik")
             else:
                 pw, gecici = self.generate_password(), True
-            self.db.exe_id("INSERT INTO panel_users(username,password_hash,role,active,tg_id,must_change,created_by,created_at) VALUES(?,?,?,1,?,?,?,?)",
+            self.db.exe_id("INSERT INTO panel_users(username,password_hash,role,active,tg_id,must_change,created_by,created_at,totp_required) VALUES(?,?,?,1,?,?,?,?,?)",
                            (ad, make_password_hash(pw), rol, int(tg or 0), 1 if gecici else 0, req.session["user"],
-                            datetime.now().isoformat(timespec="seconds")))
+                            datetime.now().isoformat(timespec="seconds"), zorunlu))
             self.audit(req, "kullanici_ekle", f"{ad} rol={rol}")
             if gecici:
                 self.flash(req, f"{ad} eklendi. Gecici parola (bir kez gosterilir): {pw}", "key")
@@ -3060,6 +3230,16 @@ ve bot yeniden başlatılır; Telegram token'ı yalnızca başlangıçta okuduğ
                 self.sessions.destroy_user(u["username"])
             self.audit(req, "kullanici_durum", f"{u['username']} aktif={yeni}")
             self.flash(req, f"{u['username']} {'aktif edildi' if yeni else 'pasife alindi'}.")
+        elif islem == "kullanici_2fa_zorunlu":
+            yeni = 0 if u.get("totp_required") else 1
+            self.db.exe("UPDATE panel_users SET totp_required=? WHERE id=?", (yeni, u["id"]))
+            self.audit(req, "kullanici_2fa_zorunlu", f"{u['username']} zorunlu={yeni}")
+            self.flash(req, f"{u['username']} icin Google Authenticator {'zorunlu kilindi; ilk giriste kuracak' if yeni else 'istege bagli yapildi'}.")
+        elif islem == "kullanici_2fa_sifirla":
+            self.db.exe("UPDATE panel_users SET totp_secret='', totp_last=0 WHERE id=?", (u["id"],))
+            self.sessions.destroy_user(u["username"])
+            self.audit(req, "kullanici_2fa_sifirla", u["username"])
+            self.flash(req, f"{u['username']} 2FA sifirlandi; {'bir sonraki giriste yeniden kuracak' if u.get('totp_required') else 'isterse Guvenlik sayfasindan yeniden kurar'}.")
         elif islem == "kullanici_sil":
             self.db.exe("DELETE FROM panel_users WHERE id=?", (u["id"],))
             self.sessions.destroy_user(u["username"])
@@ -3535,5 +3715,5 @@ def start_in_thread(bot_module, app):
     t.start()
     panel.server = server
     _panel_singleton = panel
-    logger.info(f"[PANEL] {panel.url} dinleniyor (2FA={'acik' if panel.require_2fa else 'kapali'}, TLS={'acik' if panel.tls else 'kapali'})")
+    logger.info(f"[PANEL] {panel.url} dinleniyor (TLS={'acik' if panel.tls else 'kapali'})")
     return panel.url

@@ -122,7 +122,7 @@ def main():
     PW = "Test-Parola-123456"
     bot.config.update({"PANEL_ENABLED": "1", "PANEL_HOST": "127.0.0.1", "PANEL_PORT": "0",
                        "PANEL_USER": "admin", "PANEL_PASSWORD_HASH": web_panel.make_password_hash(PW, 200_000),
-                       "PANEL_2FA_TELEGRAM": "0", "PANEL_SESSION_MINUTES": "30"})
+                       "PANEL_SESSION_MINUTES": "30"})
     bot.ADMIN_IDS[:] = [777001]
     bot.db.set_setting("panel_password_hash", "")
     fake = FakeTgBot()
@@ -558,10 +558,11 @@ def main():
     fake.calls.clear()
     st, body, h = c.req("POST", "/sabitle", {"csrf": csrf, "islem": "sabitle", "metin": "**Bakım** 02:00-03:00", "hedef": "all"})
     assert st == 303
-    for _ in range(100):
-        if bot.db.count_pins() >= 2:
+    for _ in range(200):
+        if bot.db.count_pins() >= 4:   # 900001, 900002, 5001 ve admin: gonderim tamamen bitsin (sonraki bolumlere sizmasin)
             break
         time.sleep(0.05)
+    time.sleep(0.2)
     assert bot.db.count_pins() >= 2 and bot.db.pin_groups()[0]["source"] == "sabit"
     assert any("<b>Bakım</b>" in kw.get("text", "") for k, kw in fake.calls if k == "message")
     # pasife alinca kampanya sabiti cozulur
@@ -792,25 +793,75 @@ def main():
         bot.db.set_setting(k, "")
     bot.db.exe("DELETE FROM panel_users"); bot.db.exe("DELETE FROM api_keys"); bot.db.exe("DELETE FROM ai_logs")
 
-    # 14) 2FA akisi: kod Telegram'a gider, yanlis kod reddedilir, dogru kod oturum acar
-    panel.require_2fa = True
+    # 14) Google Authenticator (TOTP): RFC 6238 test vektoru, pencere, tekrar kullanim
+    import time as _t
+    assert web_panel.totp_code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59 // 30) == "287082"   # RFC 6238 SHA1 (T=59)
+    _sec = web_panel.totp_new_secret(); _now = _t.time(); _ctr = int(_now // 30)
+    assert web_panel.totp_verify(_sec, web_panel.totp_code(_sec, _ctr), 0, now=_now) == _ctr
+    assert web_panel.totp_verify(_sec, web_panel.totp_code(_sec, _ctr - 1), 0, now=_now) == _ctr - 1   # 1 adim tolerans
+    assert web_panel.totp_verify(_sec, web_panel.totp_code(_sec, _ctr), _ctr, now=_now) is None         # ayni kod ikinci kez olmaz
+    assert web_panel.totp_verify(_sec, "12345", 0, now=_now) is None
+    # Kurulum: Guvenlik sayfasindan kur -> QR + anahtar -> kodla dogrula
+    st, body, h = c.req("GET", "/guvenlik")
+    assert "Google Authenticator kur" in body and "totp_baslat" in body
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "totp_baslat"})
+    st, body, h = c.req("GET", "/guvenlik")
+    assert "Google Authenticator kurulumu" in body and 'class="qr"' in body and "<svg" in body and 'name="kod"' in body
+    _key = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', body).group(1).replace(" ", "")
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "totp_dogrula", "kod": "000000"})
+    st, body, h = c.req("GET", "/guvenlik"); assert "eslesmedi" in body
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "totp_dogrula", "kod": web_panel.totp_code(_key, int(_t.time() // 30))})
+    st, body, h = c.req("GET", "/guvenlik"); assert "Google Authenticator etkin" in body and "✅ <b>Açık.</b>" in body
+    assert bot.db.get_setting("panel_totp_admin_secret") == _key
+    # Giris: parola -> /login/kod -> yanlis kod reddedilir -> dogru kod oturum acar; ayni kod tekrar kabul edilmez
     c2 = Client(port)
-    fake.calls.clear()
     st, body, h = c2.req("POST", "/login", {"kullanici": "admin", "parola": YENI, "sonraki": "/"})
     assert st == 303 and h["location"] == "/login/kod", (st, h)
-    kod_msg = [kw for k, kw in fake.calls if k == "message" and "PANEL GIRIS KODU" in kw.get("text", "")]
-    assert kod_msg and kw_chat(kod_msg) == 777001
-    kod = re.search(r"Kod: <code>(\d{6})</code>", kod_msg[0]["text"]).group(1)
+    st, body, h = c2.req("GET", "/login/kod"); assert st == 200 and "Google Authenticator" in body
     st, body, h = c2.req("POST", "/login/kod", {"kod": "000000"})
     assert st == 200 and "hatalı" in body
-    st, body, h = c2.req("POST", "/login/kod", {"kod": kod})
+    _kod = web_panel.totp_code(_key, int(_t.time() // 30) + 1)   # bir sonraki adim (henuz kullanilmadi)
+    st, body, h = c2.req("POST", "/login/kod", {"kod": _kod})
     assert st == 303 and "set-cookie" in h, (st, h)
     st, body, h = c2.req("GET", "/guvenlik")
     assert st == 200 and "panele özel" in body
-    # oturum baska istemciden (farkli UA) kullanilamaz
     st, body, h = c2.req("GET", "/", headers={"User-Agent": "baska"})
-    assert st == 303
-    panel.require_2fa = False
+    assert st == 303   # oturum baska istemciden kullanilamaz
+    c3 = Client(port)
+    st, body, h = c3.req("POST", "/login", {"kullanici": "admin", "parola": YENI, "sonraki": "/"})
+    st, body, h = c3.req("POST", "/login/kod", {"kod": _kod})
+    assert st == 200 and "hatalı" in body   # tekrar kullanim
+    # Kaldir: yanlis parola reddedilir, dogru parola kaldirir; giris tek adima doner
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "totp_kaldir", "parola": "yanlis"})
+    assert bot.db.get_setting("panel_totp_admin_secret") == _key
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "totp_kaldir", "parola": YENI})
+    assert not bot.db.get_setting("panel_totp_admin_secret")
+    c4 = Client(port)
+    st, body, h = c4.req("POST", "/login", {"kullanici": "admin", "parola": YENI, "sonraki": "/"})
+    assert st == 303 and "set-cookie" in h and h["location"] == "/"
+    # Yeni kullanici: 2FA zorunlu -> ilk giriste kurulum sayfasi -> kod -> oturum; yonetici sifirlar
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_ekle", "kullanici": "zorunlu.kisi", "rol": "editor",
+                                              "parola": "Zorunlu-Kisi-Parola-1", "totp_zorunlu": "1"})
+    st, body, h = c.req("GET", "/guvenlik"); assert "⏳ ilk girişte kurulacak" in body
+    c5 = Client(port)
+    st, body, h = c5.req("POST", "/login", {"kullanici": "zorunlu.kisi", "parola": "Zorunlu-Kisi-Parola-1", "sonraki": "/"})
+    assert st == 303 and h["location"] == "/login/kurulum", (st, h)
+    st, body, h = c5.req("GET", "/login/kurulum")
+    assert st == 200 and "Google Authenticator kurulumu" in body and "<svg" in body
+    _key2 = re.search(r'<code class="key">([A-Z2-7 ]+)</code>', body).group(1).replace(" ", "")
+    st, body, h = c5.req("POST", "/login/kurulum", {"kod": web_panel.totp_code(_key2, int(_t.time() // 30))})
+    assert st == 303 and "set-cookie" in h, (st, h)
+    assert bot.db.exe("SELECT totp_secret FROM panel_users WHERE username='zorunlu.kisi'")[0]["totp_secret"] == _key2
+    _uid = bot.db.exe("SELECT id FROM panel_users WHERE username='zorunlu.kisi'")[0]["id"]
+    st, body, h = c.req("GET", "/guvenlik"); assert "✅ kurulu" in body and "kullanici_2fa_sifirla" in body
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_2fa_sifirla", "id": str(_uid)})
+    assert bot.db.exe("SELECT totp_secret FROM panel_users WHERE id=?", (_uid,))[0]["totp_secret"] == ""
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_2fa_zorunlu", "id": str(_uid)})
+    assert bot.db.exe("SELECT totp_required FROM panel_users WHERE id=?", (_uid,))[0]["totp_required"] == 0
+    c6 = Client(port)
+    st, body, h = c6.req("POST", "/login", {"kullanici": "zorunlu.kisi", "parola": "Zorunlu-Kisi-Parola-1", "sonraki": "/"})
+    assert st == 303 and h["location"] == "/" and "set-cookie" in h   # istege bagli + kurulu degil = tek adim
+    bot.db.exe("DELETE FROM panel_users WHERE username='zorunlu.kisi'")
 
     # Temizlik: testin yazdigi ayarlar bot testlerini etkilemesin
     for k in ("menu_button_mode", "menu_button_text", "reply_menu_buttons", "reply_menu_prompt", "user_commands",

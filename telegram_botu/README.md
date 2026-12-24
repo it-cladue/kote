@@ -68,10 +68,10 @@ Bot başlatıldığında `config.txt` içinde `PANEL_ENABLED=1` ise aynı süre�
 | Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme; canlı telefon/tablet/PC önizlemesi ve biçimlendirme araç çubuğu; yayın planı (hemen / zamanlı), kendi belirlediğiniz hatırlatma zamanları, sohbette sabitleme |
 | Sabitle | Hızlı sabit mesaj; sabitlenmiş kampanya/duyuru/bildirimleri görme ve kaldırma |
 | Entegrasyonlar | OpenAI uyumlu yapay zeka asistanı (SSS'de bulunamayan sorulara eğitilmiş cevap), HMAC imzalı giden webhook, yetki kapsamlı REST API anahtarları |
-| Güvenlik | Panel kullanıcıları ve roller (yönetici / editör / destek / izleyici), kişiye özel 2FA, parola yönetimi, bot token'ını değiştirme (doğrula → kaydet → yeniden başlat) |
+| Güvenlik | Panel kullanıcıları ve roller (yönetici / editör / destek / izleyici), isteğe bağlı Google Authenticator (panelden kur / zorunlu kıl / sıfırla), parola yönetimi, bot token'ını değiştirme (doğrula → kaydet → yeniden başlat) |
 | Linkler & Metinler, Medya, Kullanıcılar, Site ID, Şikayetler, Ekran Görüntüleri, Loglar, Yedekler, Güvenlik | Telegram `/admin` panelindeki yönetim işlerinin tarayıcı karşılığı |
 
-Güvenlik: PBKDF2 parola + Telegram'a gönderilen 6 haneli doğrulama kodu, deneme kilidi, oturum bağlama,
+Güvenlik: PBKDF2 parola + isteğe bağlı Google Authenticator ikinci adımı, deneme kilidi, oturum bağlama,
 CSRF belirteci, CSP ve diğer tarayıcı başlıkları, IP beyaz listesi, isteğe bağlı TLS, denetim izi.
 Uzaktan erişim için SSH tüneli veya HTTPS ters vekil önerilir; ayrıntılar **PANEL_KILAVUZU.md** içindedir.
 

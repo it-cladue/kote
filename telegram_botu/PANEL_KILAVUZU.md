@@ -27,7 +27,7 @@ BASLAT.bat        (Windows — çift tıklayın)
 ```
 
 7. Konsolda şu satırı görürsünüz: `🌐 Web paneli açık: http://127.0.0.1:8088/`. Tarayıcıda bu adresi açın.
-8. Kullanıcı adı `admin` (config `PANEL_USER`), parola: panel parolanız. Ardından Telegram'da yöneticilere gelen **6 haneli kodu** girin.
+8. Kullanıcı adı `admin` (config `PANEL_USER`), parola: `config.txt` içindeki `PASSWORD`. Başka bir adım yoktur. İsterseniz girişten sonra **Güvenlik → Google Authenticator kur** ile ikinci adımı açarsınız (bkz. 2.7).
 
 > Not: Bu klasör daha önce ZIP olarak paylaşıldıysa BotFather'dan `/revoke` ile yeni token alın. Eski token başkalarının elinde olabilir.
 
@@ -39,7 +39,7 @@ BASLAT.bat        (Windows — çift tıklayın)
 | `web_panel.py` | Web paneli (yalnızca Python standart kütüphanesi; ek paket gerekmez). |
 | `panel_static/` | Panelin CSS ve JavaScript dosyaları (harici kaynak kullanılmaz). |
 | `config.txt` | Token, parola özetleri, linkler, panel ayarları. |
-| `admins.txt` | Yönetici Telegram ID beyaz listesi. 2FA kodları buradaki kişilere gider. |
+| `admins.txt` | Telegram'da `/admin` yazabilecek yöneticilerin sayısal ID listesi. |
 | `hitbet_bot.db` | Veritabanı (kullanıcılar, ayarlar, kampanyalar, gönderim geçmişi). |
 | `panel_cache/` | Panelde önizleme için Telegram'dan indirilen medya kopyaları. |
 | `backups/` | Haftalık ve elle alınan yedekler. |
@@ -54,7 +54,7 @@ Panel varsayılan ayarlarıyla **yalnızca botun çalıştığı bilgisayardan**
 | Katman | Davranış |
 |---|---|
 | Parola | PBKDF2-SHA256 (600.000 tur) özet; düz parola hiçbir yerde saklanmaz. |
-| Telegram 2. adım | Parola doğruysa 6 haneli kod `admins.txt` yöneticilerine gönderilir; 5 dk geçerli, 3 yanlış denemede baştan. |
+| İkinci adım (isteğe bağlı) | Google Authenticator kodu; panelden kurulur, yeni kullanıcıda zorunlu kılınabilir (bkz. 2.7). Telegram'a kod gönderilmez. |
 | Deneme sınırı | 5 hatalı giriş / 15 dk → IP 15 dk kilitlenir; kullanıcı adı başına 8 deneme → 30 dk. Her hatalı deneme güvenlik logundadır. |
 | İstek hız sınırı | IP başına 240 istek/dk; aşımda 429. |
 | Oturum | Sunucu tarafında tutulur. HttpOnly + SameSite=Strict çerez (HTTPS'de Secure). 30 dk boşta kalma, 12 saat mutlak süre. Çerez başka tarayıcıdan/IP'den kullanılırsa oturum düşer. |
@@ -78,7 +78,7 @@ Panelde **Güvenlik** sayfasından:
 
 - Panel parolasını değiştirebilirsiniz (yeni parola en az 14 karakter, 3 karakter sınıfı). Değişince diğer oturumlar kapanır.
 - Açık oturumlarınızı görür, diğerlerini tek tıkla kapatırsınız.
-- Dinlenen adres, HTTPS, 2FA, IP listesi gibi güvenlik durumunu özet tabloda görürsünüz.
+- Dinlenen adres, HTTPS, Google Authenticator durumu, IP listesi gibi güvenlik durumunu özet tabloda görürsünüz.
 
 ### 2.4 config.txt panel ayarları
 
@@ -91,7 +91,7 @@ Panelde **Güvenlik** sayfasından:
 | `PANEL_USER` | admin | Giriş kullanıcı adı. |
 | `PANEL_PASSWORD` | (boş) | Panele özel parola (düz yazı). Boşsa `PASSWORD` kullanılır. |
 | `PANEL_PASSWORD_HASH` | (boş) | İsteğe bağlı hazır özet (`sifre_hash_olustur.py`); doluysa `PANEL_PASSWORD` yerine geçer. |
-| `PANEL_2FA_TELEGRAM` | 1 | Telegram kodu ile ikinci adım. |
+| `PANEL_2FA_TELEGRAM` | — | Kaldırıldı (Telegram kodu yok). İkinci adım: Google Authenticator, panelden kurulur. |
 | `PANEL_SESSION_MINUTES` | 30 | Boşta kalma süresi. |
 | `PANEL_ALLOWED_IPS` | (boş) | Virgülle IP beyaz listesi. |
 | `PANEL_TLS_CERT` / `PANEL_TLS_KEY` | (boş) | PEM sertifika + anahtar → HTTPS. |
@@ -114,7 +114,7 @@ Kurallar:
 - Her rol sayfaları **görüntüleyebilir** (Entegrasyonlar sayfası hariç); yalnızca yetkili olduğu **değişiklikleri** yapabilir. Yetkisiz bir deneme 403 ile reddedilir ve Güvenlik olaylarına yazılır.
 - `config.txt` içindeki `PANEL_USER` / `PANEL_PASSWORD_HASH` ile tanımlı **ana yönetici** her zaman vardır ve panelden silinemez; diğer kullanıcılar veritabanında (`panel_users`) tutulur.
 - Kullanıcı eklerken parola boş bırakılırsa **geçici parola** üretilir ve bir kez gösterilir. Kullanıcı ilk girişte parolasını değiştirmeye yönlendirilir (🔑 işareti).
-- Her kullanıcıya **Telegram ID** verilirse 2. adım doğrulama kodu yalnızca ona gider; boşsa admins.txt'deki yöneticilere gider.
+- Yeni kullanıcıda **Google Authenticator zorunlu** anahtarı açıksa kullanıcı ilk girişte QR okutup kurar (bkz. 2.7).
 - Rol değiştirme, parola sıfırlama, pasife alma ve silme işlemleri o kullanıcının açık oturumlarını anında kapatır. Kimse kendi hesabını bu karttan değiştiremez.
 - Denetim izinde (Loglar → Yönetici işlemleri) her kayıt `kullanıcı:rol@IP` biçiminde kimin yaptığını gösterir.
 
@@ -136,7 +136,18 @@ Notlar:
 - Ortam değişkeni `TELEGRAM_BOT_TOKEN` tanımlıysa bot onu `config.txt`'ye tercih eder; panel bu durumda uyarı gösterir.
 - Aynı karttaki **Botu yeniden başlat** düğmesi, token değişmeden de yeniden başlatır (örn. `config.txt`'yi elle düzenledikten sonra).
 
-## 2.7 Deneme Ekranı (gerçek kullanıcı gözüyle test)
+## 2.7 Google Authenticator ile ikinci adım (isteğe bağlı, panelden)
+
+Girişte Telegram'a kod gönderilmez. İkinci adım, telefondaki **Google Authenticator** (Microsoft Authenticator / Authy de olur) uygulamasıyla çalışır ve tamamen panel içinden yönetilir:
+
+- **Kendi hesabınız için açmak:** Güvenlik → "Google Authenticator kur" → ekrandaki **QR'ı** uygulamayla okutun (okutamıyorsanız altındaki anahtarı elle girin) → uygulamada görünen 6 haneli kodu yazıp "Doğrula ve etkinleştir". Sonraki girişlerde parola → kod sorulur.
+- **Kaldırmak:** aynı kartta parolanızı yazıp "Kaldır". Telefon değiştiyse kaldırıp yeniden kurun.
+- **Yeni kullanıcıya eklemek:** kullanıcı eklerken **"Google Authenticator zorunlu"** anahtarı açık gelir. Kullanıcı ilk girişinde QR ekranını görür, okutur, kodu yazar ve içeri girer; siz hiçbir şey paylaşmazsınız.
+- **Sıfırlamak:** kullanıcı telefonunu kaybettiyse tablodaki **"2FA sıfırla"** → kurulum silinir; zorunluysa bir sonraki girişte yeniden kurar. **"2FA zorunlu kıl / isteğe bağlı yap"** ile kuralı değiştirirsiniz.
+- Kodlar 30 saniyede bir değişir; telefon saati otomatik ayarlı olmalı. Aynı kod iki kez kullanılamaz; 5 hatalı kodda giriş baştan başlar.
+- `admin` (config.txt) hesabı için de aynı kart geçerlidir; kaybolursa `hitbet_bot.db` içindeki `panel_totp_admin_secret` ayarını silmek kurulumu sıfırlar.
+
+## 2.8 Deneme Ekranı (gerçek kullanıcı gözüyle test)
 
 Sol menüde **🧪 Deneme Ekranı**: sağdaki telefon, botun gerçek bir kullanıcıya göstereceği ekrandır. Gerçek kullanıcılara hiçbir şey gitmez, hiçbir kayıt tutulmaz; cevaplar botun kendi metin ve menü üreticilerinden anlık hesaplanır (gecikmesiz).
 
@@ -380,7 +391,7 @@ Yanıtlar `{"ok": true, ...}` veya `{"ok": false, "hata": "..."}`; kodlar 401 (a
 | Belirti | Çözüm |
 |---|---|
 | Panel adresi açılmıyor | Konsolda "Web paneli açık" satırı var mı? `PANEL_ENABLED=1` mi? Port başka programda kullanılıyorsa `PANEL_PORT` değiştirin. |
-| "Doğrulama kodu gönderilemedi" | Bot Telegram'a bağlı değil (token, internet) ya da yönetici bota hiç /start yazmamış. Geçici olarak `PANEL_2FA_TELEGRAM=0` yapıp botu yeniden başlatabilirsiniz. |
+| Google Authenticator kodu kabul edilmiyor | Telefon saati otomatik olmalı; kod 30 sn'de bir değişir, aynı kod iki kez kullanılamaz. Kurulum kaybolduysa başka bir yönetici "2FA sıfırla" yapar. |
 | Kod gelmiyor | Kod `admins.txt` içindeki ID'lere gider; her yönetici bota en az bir kez /start yazmış olmalı. |
 | "Hesap geçici olarak kilitli" | 15 dk bekleyin veya botu yeniden başlatın (kilitler bellekte tutulur). |
 | Gönderim 0 kişiye gitti | Hedef kitlede kimse yok: kullanıcılar bota /start yazmamış ya da engelli. |
@@ -412,6 +423,7 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 
 ## 11. Sürüm notları — v9.2
 
+- Güvenlik: Telegram'a kod gönderen 2. adım kaldırıldı; yerine **Google Authenticator** (panelden kur / kaldır, yeni kullanıcıda zorunlu, yönetici sıfırlar). `segno` paketi QR üretir.
 - Basitleştirme: parola artık `config.txt` içine düz yazı yazılır (`PASSWORD=`, isteğe bağlı `PANEL_PASSWORD=`); özet üretme aracı zorunlu olmaktan çıktı. Not: dosyayı yalnızca yöneticinin okuyabildiği bir klasörde tutun.
 - Yeni: **Deneme Ekranı** — botu gerçek kullanıcı gözüyle deneme (tıklanabilir menüler, serbest soru, segment/Site ID bakış açısı); Telegram'a hiçbir şey gitmez.
 - Yeni: kampanya/duyuru **yayın planı** (kaydedince hemen / şu zamanda gönder), kampanya **hatırlatma zamanları** (kullanıcı sayı + dakika/saat/gün olarak kendi belirler), **sohbette sabitleme**; planlı yayınlar Zamanlı & Geçmiş sayfasında.
@@ -425,7 +437,7 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 ## 12. Sürüm notları — v9.1
 
 - Yeni: kampanya / duyuru / SSS formlarında canlı cihaz önizlemesi ve biçimlendirme araç çubuğu; `` `kopyalanabilir` `` tokeni.
-- Yeni: panel kullanıcıları ve rol tabanlı yetkilendirme; kişiye özel 2FA; geçici parola akışı.
+- Yeni: panel kullanıcıları ve rol tabanlı yetkilendirme; Telegram 2FA (v9.2'de Google Authenticator ile değiştirildi); geçici parola akışı.
 - Yeni: Entegrasyonlar sayfası — OpenAI uyumlu yapay zeka asistanı, HMAC imzalı webhook, REST API anahtarları (`/api/v1`).
 - Yeni: Güvenlik sayfasından bot token'ı değiştirme (Telegram'da doğrulama → config.txt yazımı → otomatik yeniden başlatma); başlatma betiklerine yeniden başlatma döngüsü.
 - Yeni: `entegrasyon.py` modülü; `panel_users`, `api_keys`, `ai_logs` tabloları (yedeklere dahil).
@@ -440,6 +452,6 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 - Yeni: Telefon menüsü editörü — sol alt buton, alt klavye, "/" komutları ve ana menü ızgarası sürükle-bırak benzeri düzenleme.
 - Bot: menü, komut, açılış ve tanıtım ayarları artık veritabanından canlı okunur; yeniden başlatma gerekmez. `main_menu_layout`, `user_commands`, `reply_menu_buttons`, `menu_button_mode`, `bot_name/description` ayarları eklendi.
 - Bot: toplu gönderimde `tgids:` hedefi (Telegram ID listesi) ve `get_users_by_ids`.
-- Güvenlik: panel için Telegram 2FA, deneme kilidi, CSRF, CSP, oturum bağlama, denetim izi; `config.txt`'ye `PANEL_*` anahtarları.
+- Güvenlik: panel için ikinci adım doğrulama, deneme kilidi, CSRF, CSP, oturum bağlama, denetim izi; `config.txt`'ye `PANEL_*` anahtarları.
 - Yeni: Kampanya / Duyuru / SSS sayfasında web formuyla oluşturma ve düzenleme (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş). Telegram sihirbazlarıyla aynı veritabanı alanları kullanılır.
 - Testler: `test_panel.py` (kimlik doğrulama, CSRF, hız sınırı, ayar kaydı, gönderim, medya yükleme, içerik oluşturma/düzenleme, 2FA akışı). Mevcut `test_bot.py` korunuyor.

@@ -162,9 +162,8 @@ PANEL_USER=admin
 PANEL_PASSWORD=
 # Istege bagli: hazir ozet (py sifre_hash_olustur.py). Doluysa PANEL_PASSWORD yerine kullanilir.
 PANEL_PASSWORD_HASH=
-# 1 = parola sonrasi 6 haneli dogrulama kodu Telegram'dan admins.txt'deki
-#     yoneticilere gonderilir (ONERILEN). 0 = yalnizca parola.
-PANEL_2FA_TELEGRAM=1
+# Ikinci adim dogrulama: Telegram kodu YOK. Isteyen kullanici panelde Guvenlik
+# sayfasindan Google Authenticator kurar; yonetici yeni kullanicida zorunlu kilabilir.
 # Bosta kalan oturum kac dakika sonra kapansin (mutlak sure 12 saat)
 PANEL_SESSION_MINUTES=30
 # Virgulle ayrilmis izinli IP listesi (bos = siniri yok). Orn: 85.1.2.3,10.0.0.5

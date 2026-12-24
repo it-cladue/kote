@@ -598,7 +598,7 @@ Bot artık `config.txt` içinde `PANEL_ENABLED=1` iken tarayıcıdan yönetilebi
 - Linkler & metinler, medya kütüphanesi (yükleme dahil), kampanya/duyuru/SSS oluşturma ve düzenleme, kullanıcılar (ban, segment),
   Site ID (CSV/Excel), şikayetler, ekran görüntüleri, loglar, yedekler, güvenlik sayfaları.
 
-**Güvenlik:** panele özel PBKDF2 parola, Telegram'a gönderilen 6 haneli ikinci adım kodu, deneme kilidi ve hız
+**Güvenlik:** panele özel PBKDF2 parola, isteğe bağlı Google Authenticator ikinci adımı (panelden kurulur), deneme kilidi ve hız
 sınırı, sunucu tarafı oturum (HttpOnly/SameSite=Strict, IP ve tarayıcıya bağlı), CSRF belirteci + Origin denetimi,
 CSP / X-Frame-Options / nosniff başlıkları, IP beyaz listesi, isteğe bağlı TLS, her işlemin denetim kaydı.
 Varsayılan olarak yalnızca 127.0.0.1 dinler; uzaktan erişim için SSH tüneli veya HTTPS ters vekil kullanın.
