@@ -64,7 +64,7 @@ Bot başlatıldığında `config.txt` içinde `PANEL_ENABLED=1` ise aynı süre�
 | Deneme Ekranı | Botu gerçek kullanıcı gözüyle deneme: /start, tıklanabilir menüler, serbest soru; kimseye bir şey gitmez |
 | Bildirim Gönder | Toplu mesaj / duyuru: canlı önizleme (telefon / tablet / PC, koyu tema), sohbette sabitleme, test gönderimi, zamanlama, şablonlar, geçmiş ve 👁 "nasıl göründü" |
 | Açılış Ekranı | START'a basmadan önce görünen bot profili (ad, kısa tanıtım, "bu bot ne yapabilir") + /start karşılaması, kampanya vitrini |
-| Telefon Menüsü | Sol alt buton (PLAY / ⌘), alt klavye, "/" komut listesi, ana menü ızgarası — satır/buton ekle-çıkar-sırala |
+| Telefon Menüsü | Sol alt buton (PLAY / ⌘), alt klavye (davranış: katlanır / hep açık / kapalı), "/" komut listesi, ana menü ızgarası — satır/buton ekle-çıkar-sırala |
 | Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme; canlı telefon/tablet/PC önizlemesi ve biçimlendirme araç çubuğu; yayın planı (hemen / zamanlı), kendi belirlediğiniz hatırlatma zamanları, sohbette sabitleme |
 | Sabitle | Hızlı sabit mesaj; sabitlenmiş kampanya/duyuru/bildirimleri görme ve kaldırma |
 | Entegrasyonlar | OpenAI uyumlu yapay zeka asistanı (SSS'de bulunamayan sorulara eğitilmiş cevap), HMAC imzalı giden webhook, yetki kapsamlı REST API anahtarları |

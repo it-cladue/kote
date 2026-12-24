@@ -261,7 +261,15 @@ Metin ve link değişiklikleri **anında** geçerlidir; bot yeniden başlatılma
 - **⌘ Komut menüsü:** Telegram'ın standart komut simgesi; komut listesi her istemcide görünür.
 - **🎮 PLAY:** yazı alanının yanında büyük bir web-app butonu. Yazısı ve açacağı https link ayarlanır (boşsa güncel giriş linki). Dikkat: PLAY modunda Telegram ⌘ simgesini gizler; komutlar "/" yazınca yine açılır.
 
-### B) Alt klavye (kalıcı buton menüsü)
+### B) Alt klavye (buton menüsü)
+
+**Davranış** seçimi en üsttedir:
+
+- **Katlanır (önerilen, varsayılan):** `/start` sonrası ayrı bir "menü hazır" mesajı gitmez; klavye kanal mesajına iliştirilir. Kullanıcı bir butona dokununca klavye kapanır, yazı alanının sağındaki klavye simgesine dokununca yeniden açılır. Sohbet kapanmaz. (Telegram, yeni gelen bir klavyeyi ilk seferde kendisi açar; bunu engellemenin yolu yoktur.)
+- **Hep açık:** eski davranış. Kısa mesajla gönderilir ve ekranda açık kalır.
+- **Kapalı:** alt klavye hiç gönderilmez; kullanıcı ☰ komutlarını ve mesaj altındaki Ana Menü butonlarını kullanır. Daha önce klavye almış kullanıcılarda `/start` klavyeyi kaldırır.
+
+Önizlemede sağ alttaki klavye simgesine dokunarak açılır/kapanır halini görebilirsiniz; Deneme Ekranı'nda da aynı davranış vardır.
 
 Satır ekleyin, satıra buton ekleyin, yazıyı değiştirin, ok tuşlarıyla sırayı değiştirin, ✕ ile kaldırın. Bir satırda en fazla 4 buton, en fazla 12 satır. Buton yazısı serbesttir ama botun o butonu tanıması için bilinen kelimelerden biri geçmelidir (menü, giriş, bonus, slot, spor, para yatır, para çek, duyuru, sss, destek, profil, ekran görüntüsü…). Tanınmayan bir yazı kaydedilirken sarı uyarı verilir.
 
@@ -423,6 +431,7 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 
 ## 11. Sürüm notları — v9.2
 
+- Alt klavye davranışı: katlanır (varsayılan) / hep açık / kapalı; `/start` sonrası klavyenin ekranı kaplaması ve ek "menü hazır" mesajı kalktı (`REPLY_MENU_MODE`).
 - Güvenlik: Telegram'a kod gönderen 2. adım kaldırıldı; yerine **Google Authenticator** (panelden kur / kaldır, yeni kullanıcıda zorunlu, yönetici sıfırlar). `segno` paketi QR üretir.
 - Basitleştirme: parola artık `config.txt` içine düz yazı yazılır (`PASSWORD=`, isteğe bağlı `PANEL_PASSWORD=`); özet üretme aracı zorunlu olmaktan çıktı. Not: dosyayı yalnızca yöneticinin okuyabildiği bir klasörde tutun.
 - Yeni: **Deneme Ekranı** — botu gerçek kullanıcı gözüyle deneme (tıklanabilir menüler, serbest soru, segment/Site ID bakış açısı); Telegram'a hiçbir şey gitmez.

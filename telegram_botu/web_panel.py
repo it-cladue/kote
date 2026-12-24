@@ -1696,6 +1696,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             "screenshots_enabled": b.screenshots_enabled(),
             "reply_menu": [[x.strip()[:40] for x in row.split("|") if x.strip()] for row in reply_raw.split(",") if row.strip()],
             "reply_menu_prompt": b._live("reply_menu_prompt", b.REPLY_MENU_PROMPT),
+            "reply_menu_mode": b._reply_menu_mode(),
             "menu_button_mode": b._menu_button_mode(),
             "menu_button_text": g("menu_button_text") or b.PLAY_MENU_TEXT,
             "commands": cmds,
@@ -1866,11 +1867,16 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <label>PLAY linki (https; boş = giriş linki)<input name="play_link" maxlength="300" value="{_h(self.db.get_setting('play_link') or '')}"></label></div>
 <p class="hint">PLAY modunda Telegram ⌘ komut simgesini gizler; komutlar “/” yazınca yine açılır.</p>
 
-<h3>B) Alt klavye (kalıcı buton menüsü)</h3>
+<h3>B) Alt klavye (buton menüsü)</h3>
+<label>Alt klavye davranışı <span class="help" data-tip="Telegram, gönderilen bir alt klavyeyi ilk seferde kendisi açar. 'Katlanır' modda klavye kanal mesajına iliştirilir (ayrı mesaj gitmez), ilk dokunuştan sonra kapanır ve yazı alanındaki klavye simgesine dokununca geri gelir.">?</span>
+<select name="reply_menu_mode" id="replyMenuMode" data-prev="reply_menu_mode">
+<option value="katlanir"{' selected' if st['reply_menu_mode'] == 'katlanir' else ''}>⌨ Katlanır — ilk dokunuştan sonra kapanır, simgeyle açılır (önerilen)</option>
+<option value="acik"{' selected' if st['reply_menu_mode'] == 'acik' else ''}>⬆ Hep açık — /start sonrası ekranda açık kalır</option>
+<option value="kapali"{' selected' if st['reply_menu_mode'] == 'kapali' else ''}>✕ Kapalı — alt klavye gönderilmez; ☰ komutlar ve Ana Menü butonları kullanılır</option></select></label>
 <div id="replyEditor" class="kb-editor" data-prev="reply_menu"></div>
 <div class="btnrow"><button type="button" class="btn small" id="addRow">+ Satır ekle</button></div>
 <input type="hidden" name="reply_menu_buttons" id="replyMenuRaw" value="{_h(b._live('reply_menu_buttons', b.REPLY_MENU_BUTTONS))}">
-<label>Alt klavye ile gönderilen kısa mesaj<input name="reply_menu_prompt" maxlength="120" value="{_h(st['reply_menu_prompt'])}" data-prev="reply_menu_prompt"></label>
+<label>Klavyeyle giden kısa mesaj <span class="hint">"hep açık" modda her /start'ta; "katlanır" modda yalnızca kanal linki boşsa</span><input name="reply_menu_prompt" maxlength="120" value="{_h(st['reply_menu_prompt'])}" data-prev="reply_menu_prompt"></label>
 <details><summary class="hint">Buton yazısı serbesttir; botun tanıması için şu kelimelerden biri geçmeli (tıkla)</summary><p class="small muted">{_h(', '.join(taninan))}</p></details>
 
 <h3>C) Komut menüsü (“/” listesi ve ⌘)</h3>
@@ -1898,7 +1904,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
     def post_menu(self, req):
         b = self.bot
         if req.f("varsayilan") == "1":
-            for k in ("menu_button_mode", "menu_button_text", "reply_menu_buttons", "reply_menu_prompt",
+            for k in ("menu_button_mode", "menu_button_text", "reply_menu_buttons", "reply_menu_prompt", "reply_menu_mode",
                       "user_commands", "main_menu_title", "main_menu_text", "main_menu_layout"):
                 self.set_setting(k, "")
             self.audit(req, "menu_varsayilan")
@@ -1930,6 +1936,10 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
                 raise ValueError("Alt klavye en fazla 12 satir olabilir.")
             self.set_setting("reply_menu_buttons", ",".join("|".join(r) for r in rows))
             self.set_setting("reply_menu_prompt", self.clean_text(req.f("reply_menu_prompt"), 120))
+            rk_mode = req.f("reply_menu_mode", "katlanir")
+            if rk_mode not in b.REPLY_MENU_MODES:
+                raise ValueError("Gecersiz alt klavye davranisi.")
+            self.set_setting("reply_menu_mode", rk_mode)
             # Komutlar
             cmd_raw = b._CTRL_CHARS.sub("", req.f("user_commands", "")).strip()
             parcalar = []
@@ -2443,6 +2453,8 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
                  "media": self._media_url(m.get("media_id") or ""), "media_type": m.get("media_type") or "photo"}
             if "reply_kb" in m:
                 d["reply_kb"] = m["reply_kb"]
+                if m.get("reply_collapsed"):
+                    d["reply_collapsed"] = True
             out.append(d)
         return Response.json({"ok": True, "mesajlar": out})
 

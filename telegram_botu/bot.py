@@ -220,8 +220,25 @@ REPLY_MENU_BUTTONS = config.get("REPLY_MENU_BUTTONS",
     "\U0001f4f8 Ekran Görüntüsü|\U0001f3e0 Ana Menü")
 REPLY_MENU_PROMPT = config.get("REPLY_MENU_PROMPT",
     "Alt menü her zaman hazır \U0001f447").replace("\\n", "\n")
+# Alt klavye davranisi:
+#   katlanir = ilk dokunustan sonra kapanir, yazi alanindaki klavye simgesiyle acilir;
+#              /start'ta ayri mesaj gitmez (kanal mesajina ilistirilir)      (VARSAYILAN)
+#   acik     = /start sonrasi ekranda acik kalir (kisa mesajla gonderilir)
+#   kapali   = alt klavye hic gonderilmez; menu icin ☰ komutlar ve Ana Menü butonlari
+REPLY_MENU_MODES = ("katlanir", "acik", "kapali")
+REPLY_MENU_MODE = config.get("REPLY_MENU_MODE", "katlanir").strip().lower()
+if REPLY_MENU_MODE not in REPLY_MENU_MODES:
+    REPLY_MENU_MODE = "katlanir"
+
+def _reply_menu_mode():
+    val = (db.get_setting("reply_menu_mode") or "").strip().lower()
+    return val if val in REPLY_MENU_MODES else REPLY_MENU_MODE
 
 def _build_reply_menu():
+    """Kullanici alt klavyesi. Kapali modda None (mesajlar klavyesiz gider)."""
+    mode = _reply_menu_mode()
+    if mode == "kapali":
+        return None
     rows = []
     for row in (_live("reply_menu_buttons", REPLY_MENU_BUTTONS) or "").split(","):
         btns = [KeyboardButton(b.strip()[:40]) for b in row.split("|") if b.strip()]
@@ -229,6 +246,9 @@ def _build_reply_menu():
             rows.append(btns)
     if not rows:
         return None
+    if mode == "katlanir":
+        # one_time: butona basinca katlanir; Telegram yazi alaninda simgeyi birakir, dokununca acilir.
+        return ReplyKeyboardMarkup(rows, resize_keyboard=True, one_time_keyboard=True)
     return ReplyKeyboardMarkup(rows, resize_keyboard=True, is_persistent=True)
 
 # Sol alt menu butonu modu:
@@ -1650,14 +1670,17 @@ async def _send_giris_chat(context, chat_id):
 SITE_ID_WAIT_INPUT = 200
 SITE_ID_WAIT_CONFIRM = 201
 
-async def _send_channel_message(context, chat_id):
-    """Kanal linki tanimliysa tiklanabilir kanal mesajini gonderir."""
+async def _send_channel_message(context, chat_id, reply_markup=None):
+    """Kanal linki tanimliysa tiklanabilir kanal mesajini gonderir; gonderdiyse True.
+    reply_markup: alt klavye bu mesaja ilistirilebilir (ayri 'menu hazir' mesaji gitmesin)."""
     channel_link = (db.get_setting("channel_link") or DEFAULT_CHANNEL_LINK).strip()
     channel_text = _safe_setting_text("channel_text", DEFAULT_CHANNEL_TEXT, 120)
     if is_valid_url(channel_link):
         await context.bot.send_message(chat_id=chat_id,
             text=f'<a href="{channel_link}">{channel_text}</a>',
-            parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+            parse_mode=ParseMode.HTML, disable_web_page_preview=True, reply_markup=reply_markup)
+        return True
+    return False
 
 
 async def _send_registered_start(context, user, chat_id):
@@ -1676,8 +1699,18 @@ async def _send_registered_start(context, user, chat_id):
                 reply_markup=kb)
     except Exception as exc:
         logger.warning(f"[KARSILAMA] gonderilemedi: {exc}")
+    # Alt klavye: katlanir modda kanal mesajina ilistirilir (ayri mesaj yok); kapali modda
+    # eski kullanicida kalmis klavye kanal mesajiyla kaldirilir.
+    rk_mode = _reply_menu_mode()
+    menu_kb = _build_reply_menu()
+    kanal_eki = None
+    if rk_mode == "katlanir" and menu_kb:
+        kanal_eki = menu_kb
+    elif rk_mode == "kapali":
+        kanal_eki = ReplyKeyboardRemove()
+    kanal_gitti = False
     try:
-        await _send_channel_message(context, chat_id)
+        kanal_gitti = await _send_channel_message(context, chat_id, reply_markup=kanal_eki)
     except Exception as exc:
         logger.warning(f"[KANAL] gonderilemedi: {exc}")
     await asyncio.sleep(0.5)
@@ -1693,11 +1726,11 @@ async def _send_registered_start(context, user, chat_id):
             await send_main_menu(context, chat_id)
         except Exception as exc:
             logger.warning(f"[ANA MENU] gonderilemedi: {exc}")
-    # Kalici alt klavye menusu: yazi alanindaki ⌘ simgesini olusturur.
-    menu_kb = _build_reply_menu()
-    if menu_kb:
+    # Alt klavye: 'acik' modda kisa mesajla; 'katlanir' modda yalnizca kanal mesaji yoksa
+    # (klavyeyi tasiyacak baska mesaj kalmadigindan). 'kapali' modda hic gitmez.
+    if menu_kb and (rk_mode == "acik" or (rk_mode == "katlanir" and not kanal_gitti)):
         try:
-            await context.bot.send_message(chat_id=chat_id, text=_live("reply_menu_prompt", REPLY_MENU_PROMPT), reply_markup=menu_kb)
+            await context.bot.send_message(chat_id=chat_id, text=_live("reply_menu_prompt", REPLY_MENU_PROMPT) or "\u2328\ufe0f", reply_markup=menu_kb)
         except Exception as exc:
             logger.warning(f"[REPLY MENU] gonderilemedi: {exc}")
     logger.info(f"[START] {user.id} - {user_name}")
@@ -2408,10 +2441,12 @@ def _sim_kb(markup):
         rows.append(satir)
     return rows
 
-def _sim_msg(text, kb=None, media_id="", media_type="", reply_kb=None):
+def _sim_msg(text, kb=None, media_id="", media_type="", reply_kb=None, collapsed=False):
     m = {"html": text, "kb": _sim_kb(kb), "media_id": media_id or "", "media_type": media_type or ""}
     if reply_kb is not None:
-        m["reply_kb"] = [[b.text for b in r] for r in reply_kb.keyboard] if reply_kb else []
+        m["reply_kb"] = [[b.text for b in r] for r in reply_kb.keyboard if r] if reply_kb else []
+        if collapsed:
+            m["reply_collapsed"] = True
     return m
 
 _SIM_NOTE = "🧪 <i>Deneme ekranı: bu adım gerçek Telegram'da {} — burada yalnızca gösterilir.</i>"
@@ -2509,8 +2544,15 @@ def simulate_step(girdi, persona=None):
             out.append(_sim_msg(_SIM_NOTE.format("Site ID yazmanı bekler; yazınca onay sorulur ve kaydedilir")))
             return out
         out.append(_sim_msg(welcome, _build_start_inline(), wm_id, wm_type))
+        rk_mode = _reply_menu_mode()
+        rk = _build_reply_menu()
         if kanal:
-            out.append(_sim_msg(kanal))
+            if rk_mode == "katlanir" and rk:
+                out.append(_sim_msg(kanal, reply_kb=rk, collapsed=True))
+            elif rk_mode == "kapali":
+                out.append(_sim_msg(kanal, reply_kb=ReplyKeyboardMarkup([[]])))  # klavye kaldirilir
+            else:
+                out.append(_sim_msg(kanal))
         cm_pk = db.get_setting("active_campaign_media_library_id") or ""
         cm_row = db.get_campaign_media(int(cm_pk)) if str(cm_pk).isdigit() else None
         out.append(_sim_msg(build_campaign_caption(), build_campaign_keyboard(),
@@ -2518,9 +2560,8 @@ def simulate_step(girdi, persona=None):
                             (cm_row or {}).get("media_type") or db.get_setting("campaign_media_type") or "photo"))
         if _flag("send_main_menu_on_start", SEND_MAIN_MENU_ON_START):
             out.append(_sim_msg(_main_menu_text(), build_main_menu()))
-        rk = _build_reply_menu()
-        if rk:
-            out.append(_sim_msg(_live("reply_menu_prompt", REPLY_MENU_PROMPT), None, reply_kb=rk))
+        if rk and (rk_mode == "acik" or (rk_mode == "katlanir" and not kanal)):
+            out.append(_sim_msg(_live("reply_menu_prompt", REPLY_MENU_PROMPT) or "\u2328\ufe0f", None, reply_kb=rk, collapsed=(rk_mode == "katlanir")))
         return out
     if aksiyon == "menu":
         out.append(_sim_msg(_main_menu_text(), build_main_menu())); return out

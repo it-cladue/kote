@@ -198,6 +198,17 @@ def main():
     assert st == 303, (st, body[:300])
     kb = bot._build_reply_menu()
     assert [len(r) for r in kb.keyboard] == [2, 1] and kb.keyboard[0][1].text == "🤴 Profil"
+    # Alt klavye davranisi: varsayilan katlanir (one_time), acik = kalici, kapali = klavye yok
+    assert bot._reply_menu_mode() == "katlanir" and kb.one_time_keyboard is True and not kb.is_persistent
+    bot.db.set_setting("reply_menu_mode", "acik")
+    kb2 = bot._build_reply_menu(); assert kb2.is_persistent is True and not kb2.one_time_keyboard
+    bot.db.set_setting("reply_menu_mode", "kapali"); assert bot._build_reply_menu() is None
+    bot.db.set_setting("reply_menu_mode", "katlanir")
+    st, body, h = c.req("GET", "/menu"); assert 'id="replyMenuMode"' in body and "Katlanır" in body
+    st, body, h = c.req("POST", "/menu", {"csrf": csrf, "menu_button_mode": "play", "menu_button_text": "🎮 OYNA",
+                                           "reply_menu_buttons": "🏠 Siteye Giriş|🤴 Profil,💬 Canlı Destek", "reply_menu_prompt": "Menü hazır",
+                                           "reply_menu_mode": "yanlis", "user_commands": "start:🚀 Başla", "main_menu_title": "MENÜ", "main_menu_text": "Seç", "main_menu_layout": layout})
+    assert bot.db.get_setting("reply_menu_mode") == "katlanir"   # gecersiz deger kaydedilmez
     cmds = bot._parse_user_commands()
     assert [x.command for x in cmds] == ["start", "profil", "destek"], [x.command for x in cmds]
     assert bot._menu_button_mode() == "play"
@@ -634,6 +645,22 @@ def main():
     st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="/menu"))
     d = json.loads(body); assert "ANA MENÜ" in d["mesajlar"][0]["html"] and d["mesajlar"][0]["kb"]
     assert not fake.calls  # deneme ekrani Telegram'a dokunmaz
+    # Deneme: katlanir modda /start klavyeyi katlanmis isaretler; kanal linki yoksa kisa mesajla tasinir
+    bot.db.set_setting("channel_link", "")
+    st, body, h = c.req("POST", "/deneme/adim", {"csrf": csrf, "girdi": "/start", "ad": "Veli", "segment": "", "site_id": "1"})
+    msgs = json.loads(body)["mesajlar"]
+    kbm = [m for m in msgs if m.get("reply_kb")]
+    assert kbm and kbm[-1].get("reply_collapsed") is True and kbm[-1]["html"] == bot._live("reply_menu_prompt", bot.REPLY_MENU_PROMPT)
+    bot.db.set_setting("channel_link", "https://t.me/ornekkanal")
+    st, body, h = c.req("POST", "/deneme/adim", {"csrf": csrf, "girdi": "/start", "ad": "Veli", "segment": "", "site_id": "1"})
+    msgs = json.loads(body)["mesajlar"]
+    kbm = [m for m in msgs if m.get("reply_kb")]
+    assert kbm and "ornekkanal" in kbm[-1]["html"] and kbm[-1].get("reply_collapsed") is True and len(kbm) == 1   # ayri mesaj yok
+    bot.db.set_setting("reply_menu_mode", "kapali")
+    st, body, h = c.req("POST", "/deneme/adim", {"csrf": csrf, "girdi": "/start", "ad": "Veli", "segment": "", "site_id": "1"})
+    msgs = json.loads(body)["mesajlar"]
+    assert all(not m.get("reply_kb") for m in msgs) and any(m.get("reply_kb") == [] for m in msgs)   # klavye kaldirilir
+    bot.db.set_setting("reply_menu_mode", ""); bot.db.set_setting("channel_link", "")
     # segment disi kampanya gorunmez
     bot.db.update_campaign_field(camp["id"], "segment", "vip")
     st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="cb:um_cat_bonus"))

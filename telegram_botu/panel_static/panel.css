@@ -195,3 +195,4 @@ pre.code{background:#0f172a;color:#e2e8f0;padding:12px 14px;border-radius:9px;fo
 .qr{display:flex;justify-content:center;margin:10px 0}.qr svg{background:#fff;padding:10px;border:1px solid var(--line);border-radius:12px;max-width:240px;height:auto}
 .key{font-size:15px;letter-spacing:1px;user-select:all;background:#f1f5f9;padding:4px 8px;border-radius:6px;display:inline-block;margin-top:4px}
 .steps{padding-left:20px;margin:8px 0}.steps li{margin:4px 0}.login-card.wide{max-width:520px}
+.tg-input .kb-ico.toggle{cursor:pointer}.tg-input .kb-ico.toggle:hover{color:var(--tg-link,#2b7fff)}

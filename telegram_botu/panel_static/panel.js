@@ -72,12 +72,21 @@
   }
   function foot(state, showKb) {
     var mb = state.menu_button_mode === "play" ? '<div class="menu-btn">' + esc(state.menu_button_text || "🎮 PLAY") + "</div>" : '<div class="menu-btn cmd">☰</div>';
-    var kb = "";
-    if (showKb && state.reply_menu && state.reply_menu.length) {
-      kb = '<div class="reply-kb">' + state.reply_menu.map(function (r) { return '<div class="r">' + r.map(function (b) { return '<div class="b">' + esc(b) + "</div>"; }).join("") + "</div>"; }).join("") + "</div>";
+    var kb = "", ico = "";
+    var hasKb = showKb && state.reply_menu && state.reply_menu.length;
+    if (hasKb) {
+      var collapsed = !!state.reply_collapsed;
+      kb = '<div class="reply-kb"' + (collapsed ? " hidden" : "") + ">" + state.reply_menu.map(function (r) { return '<div class="r">' + r.map(function (b) { return '<div class="b">' + esc(b) + "</div>"; }).join("") + "</div>"; }).join("") + "</div>";
+      ico = '<span class="kb-ico toggle" data-toggle="1" title="Alt klavyeyi aç / kapat">' + (collapsed ? "▦" : "⌨") + "</span>";
     }
-    return '<div class="tg-foot"><div class="tg-input">' + mb + '<div class="field">Mesaj</div><span class="kb-ico">' + (showKb ? "⌨" : "▦") + "</span></div>" + kb + "</div>";
+    return '<div class="tg-foot"><div class="tg-input">' + mb + '<div class="field">Mesaj</div>' + ico + "</div>" + kb + "</div>";
   }
+  // Onizlemelerde klavye simgesi: alt klavyeyi ac / kapat (Telegram'daki gibi)
+  document.addEventListener("click", function (e) {
+    var ico = e.target.closest(".kb-ico[data-toggle]"); if (!ico) return;
+    var kb = ico.closest(".tg-foot").querySelector(".reply-kb"); if (!kb) return;
+    kb.hidden = !kb.hidden; ico.textContent = kb.hidden ? "▦" : "⌨";
+  });
   function pinnedBar(txt) { return txt ? '<div class="tg-pinned">📌 <div><b>Sabitlenmiş mesaj</b><div class="ptxt">' + txt + "</div></div></div>" : ""; }
   function shell(name, bodyHtml, footHtml, pinned) { return head(name) + pinnedBar(pinned) + '<div class="tg-body">' + bodyHtml + "</div>" + (footHtml || ""); }
   function plain(html) { var d = document.createElement("div"); d.innerHTML = html; return (d.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60); }
@@ -199,9 +208,11 @@
         if (st.channel_link) b += bubble('<span class="tg-link">' + esc(st.channel_text) + "</span>");
         b += bubble(campaignCaption(st), { media: st.campaign_media, mediaType: st.campaign_media_type, mediaPh: st.campaign_media ? "" : "🖼 kampanya görseli (images/promo.jpg)" }) + (st.bonus_link ? inlineKb([[st.bonus_btn]]) : "");
         if (st.send_main_menu_on_start) b += bubble("<b>" + esc(st.main_menu_title) + "</b>\n\n" + esc(st.main_menu_text)) + mainMenuKb(st);
-        b += bubble(esc(st.reply_menu_prompt));
+        var rkm = st.reply_menu_mode || "katlanir";
+        if (rkm === "acik" || (rkm === "katlanir" && !st.channel_link)) b += bubble(esc(st.reply_menu_prompt || "⌨️"));
+        st.reply_collapsed = rkm === "katlanir";
       }
-      html = shell(st.bot_name, b, foot(st, !st.site_id_on_start));
+      html = shell(st.bot_name, b, foot(st, !st.site_id_on_start && (st.reply_menu_mode || "katlanir") !== "kapali"));
     }
     startPrev.innerHTML = html;
     var body = $(".tg-body", startPrev); if (body) body.scrollTop = body.scrollHeight;
@@ -340,7 +351,7 @@
 
   var simChat = $("#simChat");
   if (simChat) {
-    var simMsgs = [], simReply = [], busy = false;
+    var simMsgs = [], simReply = [], simCollapsed = false, busy = false;
     function simRender() {
       var html = "";
       simMsgs.forEach(function (m) {
@@ -351,7 +362,7 @@
       });
       if (busy) html += '<div class="typing">yazıyor…</div>';
       var dev = $("#onizleme");
-      simChat.innerHTML = shell(dev.getAttribute("data-botname"), html, foot({ menu_button_mode: "menu", reply_menu: simReply }, simReply.length > 0));
+      simChat.innerHTML = shell(dev.getAttribute("data-botname"), html, foot({ menu_button_mode: "menu", reply_menu: simReply, reply_collapsed: simCollapsed }, simReply.length > 0));
       var body = $(".tg-body", simChat); if (body) body.scrollTop = body.scrollHeight;
     }
     function simSend(girdi, shown) {
@@ -367,7 +378,7 @@
         .then(function (d) {
           busy = false;
           if (!d.ok) { simMsgs.push({ note: "⚠️ " + esc(d.hata || "hata") }); simRender(); return; }
-          (d.mesajlar || []).forEach(function (m) { simMsgs.push(m); if (m.reply_kb) simReply = m.reply_kb; });
+          (d.mesajlar || []).forEach(function (m) { simMsgs.push(m); if (m.reply_kb) { simReply = m.reply_kb; simCollapsed = !!m.reply_collapsed; } });
           if (!d.mesajlar || !d.mesajlar.length) simMsgs.push({ note: "Bot bu girdiye cevap vermez (sessiz)." });
           simRender();
         }).catch(function () { busy = false; simMsgs.push({ note: "⚠️ Bağlantı hatası" }); simRender(); });
@@ -382,7 +393,7 @@
         else if (b.getAttribute("data-url")) { simMsgs.push({ note: "🔗 Telegram'da açılır: " + esc(b.getAttribute("data-url")) }); simRender(); }
         return;
       }
-      var rb = e.target.closest(".reply-kb .b"); if (rb) { simSend(rb.textContent.trim()); return; }
+      var rb = e.target.closest(".reply-kb .b"); if (rb) { if (simCollapsed) simRender(); simSend(rb.textContent.trim()); return; }
     });
   
   $$(".chipbtn[data-send]").forEach(function (c) { c.addEventListener("click", function () { simSend(c.getAttribute("data-send")); }); });
@@ -390,7 +401,7 @@
     function sendTyped() { var t = inp.value.trim(); if (!t) return; inp.value = ""; simSend(t); }
     $("#simSend").addEventListener("click", sendTyped);
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); sendTyped(); } });
-    $("#simClear").addEventListener("click", function () { simMsgs = []; simReply = []; simRender(); });
+    $("#simClear").addEventListener("click", function () { simMsgs = []; simReply = []; simCollapsed = false; simRender(); });
     ["#simSeg", "#simSite", "#simName"].forEach(function (s) { var el = $(s); if (el) el.addEventListener("change", function () { simMsgs.push({ note: "👤 Bakış açısı değişti; /start ile yeniden deneyin." }); simRender(); }); });
     simMsgs.push({ note: "👋 /start yazarak başlayın ya da üstteki hızlı butonlardan birine dokunun." });
     simRender();
@@ -479,8 +490,18 @@
       body = bubble("/menu", { me: true }) + bubble("<b>" + esc(st.main_menu_title) + "</b>\n\n" + esc(st.main_menu_text)) + mainMenuKb(st);
       ft = foot(st, false);
     } else {
-      body = bubble("/start", { me: true }) + bubble(esc(st.reply_menu_prompt || ""));
-      ft = foot(st, true);
+      var rkm = st.reply_menu_mode || "katlanir";
+      body = bubble("/start", { me: true });
+      if (rkm === "kapali") {
+        body += bubble("<i>Alt klavye kapalı: kullanıcı ☰ komutlarını ve mesaj altındaki Ana Menü butonlarını kullanır.</i>");
+      } else if (rkm === "acik") {
+        body += bubble(esc(st.reply_menu_prompt || "")) + bubble("<i>Klavye /start sonrası açık kalır.</i>");
+      } else {
+        body += (st.channel_link ? bubble('<span class="tg-link">' + esc(st.channel_text || "Kanal") + "</span>") : bubble(esc(st.reply_menu_prompt || "⌨️")));
+        body += bubble("<i>Klavye ilk dokunuştan sonra kapanır; sağ alttaki simgeye dokununca açılır (önizlemede de deneyin).</i>");
+      }
+      st.reply_collapsed = rkm === "katlanir";
+      ft = foot(st, rkm !== "kapali");
     }
     menuPrev.innerHTML = shell(st.bot_name, body, ft);
   }

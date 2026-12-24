@@ -82,6 +82,9 @@ MAIN_MENU_TEXT=İstediğin bölüme tek dokunuşla ulaş 👇
 # menu, kampanya, profil, destek, giris, bonus, duyuru, sss, para yatir, para cek...
 REPLY_MENU_BUTTONS=🏠 Siteye Giriş|📱 Mini App,🎁 Bonuslar|🆕 Yeni Üye,🎰 Slot|⚽ Spor,⭐ Bana Özel|🏆 Turnuvalar,💰 Para Yatır|💸 Para Çek,📢 Duyurular|❓ SSS,💬 Canlı Destek|🤴 Profil,📸 Ekran Görüntüsü|🏠 Ana Menü
 REPLY_MENU_PROMPT=Alt menü her zaman hazır 👇
+# Alt klavye davranisi: katlanir (ilk dokunustan sonra kapanir, simgeyle acilir; /start'ta
+# ayri mesaj gitmez) | acik (ekranda acik kalir) | kapali (hic gonderilmez). Panelden de secilir.
+REPLY_MENU_MODE=katlanir
 
 # --- KOMUT MENUSU (⌘ simgesi / "/" listesi) ---------------------------------
 # Bicim: komut:aciklama, virgulle. Sira burada nasil ise menude oyle gorunur.

@@ -722,7 +722,12 @@ async def test_smart_support_routing():
 
 def test_reply_menu_build():
     kb = bot._build_reply_menu()
-    assert kb is not None and kb.is_persistent and kb.resize_keyboard
+    # Varsayilan davranis 'katlanir': butona basinca kapanir, simgeyle acilir (one_time); 'acik' kalici
+    assert kb is not None and kb.one_time_keyboard and not kb.is_persistent and kb.resize_keyboard
+    bot.db.set_setting("reply_menu_mode", "acik")
+    kb_acik = bot._build_reply_menu(); assert kb_acik.is_persistent and not kb_acik.one_time_keyboard
+    bot.db.set_setting("reply_menu_mode", "kapali"); assert bot._build_reply_menu() is None
+    bot.db.set_setting("reply_menu_mode", "")
     rows = kb.keyboard
     # Varsayilan: kompakt tam menu — 8 satir x 2 buton (son satir: Ekran Görüntüsü | Ana Menü)
     assert [len(r) for r in rows] == [2, 2, 2, 2, 2, 2, 2, 2], [len(r) for r in rows]
