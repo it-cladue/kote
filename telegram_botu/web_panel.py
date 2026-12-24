@@ -45,12 +45,38 @@ from types import SimpleNamespace
 
 logger = logging.getLogger("web_panel")
 
-PANEL_VERSION = "1.0"
+PANEL_VERSION = "1.1"
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_static")
 MAX_BODY = 1 * 1024 * 1024          # normal form istekleri
 MAX_UPLOAD = 20 * 1024 * 1024       # medya yukleme (Bot API siniri)
 SESSION_COOKIE = "kp_oturum"
 PBKDF2_ITERATIONS = 600_000
+
+# Roller ve yetkiler. Her rol tum sayfalari GOREBILIR (entegrasyon haric);
+# DEGISTIRME islemleri (POST) asagidaki yetki kumesine gore sinirlanir.
+ROLES = {
+    "yonetici": "Yönetici — tam yetki (kullanıcı ve entegrasyon yönetimi dahil)",
+    "editor": "Editör — bildirim, açılış ekranı, menü, linkler, medya, kampanya/duyuru/SSS",
+    "destek": "Destek — kullanıcılar, Site ID, şikayetler, ekran görüntüleri",
+    "izleyici": "İzleyici — yalnızca görüntüleme",
+}
+ROLE_PERMS = {
+    "yonetici": {"bildirim", "icerik", "kullanici", "sistem", "entegrasyon", "guvenlik_yonetim"},
+    "editor": {"bildirim", "icerik"},
+    "destek": {"kullanici"},
+    "izleyici": set(),
+}
+# (yol oneki, gereken yetki, yalnizca-yonetici-gorur)
+PATH_PERMS = [
+    ("/bildirim", "bildirim", False),
+    ("/acilis", "icerik", False), ("/menu", "icerik", False), ("/ayarlar", "icerik", False),
+    ("/medya", "icerik", False), ("/icerik", "icerik", False), ("/telegram-uygula", "icerik", False),
+    ("/kullanicilar", "kullanici", False), ("/siteid", "kullanici", False),
+    ("/sikayetler", "kullanici", False), ("/ekranlar", "kullanici", False),
+    ("/loglar", "sistem", False), ("/yedek", "sistem", False),
+    ("/entegrasyon", "entegrasyon", True),
+]
+USERNAME_RE = re.compile(r"^[a-z0-9_.\-]{3,32}$")
 
 _E = html.escape
 
@@ -151,7 +177,7 @@ class SessionStore:
         self._s = {}
         self._lock = threading.Lock()
 
-    def create(self, user, ip, ua):
+    def create(self, user, ip, ua, role="yonetici"):
         sid = secrets.token_urlsafe(32)
         now = time.time()
         with self._lock:
@@ -159,7 +185,7 @@ class SessionStore:
             ayni = sorted([(v["created"], k) for k, v in self._s.items() if v["user"] == user])
             for _, k in ayni[:-4]:
                 self._s.pop(k, None)
-            self._s[sid] = {"user": user, "ip": ip, "ua": ua, "created": now, "last": now,
+            self._s[sid] = {"user": user, "role": role, "ip": ip, "ua": ua, "created": now, "last": now,
                             "csrf": secrets.token_urlsafe(32), "flash": []}
         return sid
 
@@ -353,6 +379,13 @@ class Panel:
         self.login_limit_ip = RateLimiter(5, 900, 900)        # 5 deneme / 15 dk -> 15 dk kilit
         self.login_limit_user = RateLimiter(8, 900, 1800)     # kullanici adi basina
         self.req_limit = RateLimiter(240, 60, 60)             # genel: 240 istek/dk/IP
+        self.api_limit = RateLimiter(120, 60, 60)             # REST API: 120 istek/dk/anahtar
+        self.ai = getattr(bot_module, "AI", None)
+        self.webhook = getattr(bot_module, "WEBHOOK", None)
+        if self.ai is None or self.webhook is None:
+            import entegrasyon as _ent
+            self.ai = self.ai or _ent.AIBridge(lambda k: self.db.get_setting(k))
+            self.webhook = self.webhook or _ent.Webhook(lambda k: self.db.get_setting(k))
         self.twofa = {}                                       # ip -> {code, until, tries, user}
         self._twofa_lock = threading.Lock()
         self.started_at = time.time()
@@ -402,7 +435,7 @@ class Panel:
         return asyncio.run_coroutine_threadsafe(coro, self.loop)
 
     def audit(self, req, action, details=""):
-        who = req.session["user"] if req.session else "-"
+        who = f"{req.session['user']}:{req.session.get('role', '?')}" if req.session else "-"
         try:
             self.db.admin_log(0, "panel:" + action, f"[{who}@{req.ip}] {str(details)[:180]}")
         except Exception as exc:
@@ -513,6 +546,8 @@ class Panel:
             raise HttpError(405, "Yontem desteklenmiyor.")
         if req.path.startswith("/static/"):
             return self._static(req)
+        if req.path.startswith("/api/"):
+            return self._api_dispatch(req)
 
         # Oturum
         req.sid = req.cookie(SESSION_COOKIE)
@@ -549,7 +584,48 @@ class Panel:
                 if not tok or not hmac.compare_digest(tok, req.session["csrf"]):
                     self.security_event("csrf", req, req.path)
                     raise HttpError(403, "Guvenlik belirteci gecersiz (CSRF). Sayfayi yenileyip tekrar deneyin.")
+            self._check_permission(req)
         return fn(req)
+
+    # ---- rol / yetki ---------------------------------------------------------
+    @staticmethod
+    def perms_of(role):
+        return ROLE_PERMS.get(role, set())
+
+    def can(self, req, perm):
+        return perm in self.perms_of((req.session or {}).get("role", ""))
+
+    def _perm_for(self, path):
+        for prefix, perm, admin_only in PATH_PERMS:
+            if path == prefix or path.startswith(prefix + "/"):
+                return perm, admin_only
+        return None, False
+
+    def can_view(self, role, path):
+        perm, admin_only = self._perm_for(path)
+        return (not admin_only) or perm in self.perms_of(role)
+
+    def _check_permission(self, req):
+        role = req.session.get("role", "izleyici")
+        perm, admin_only = self._perm_for(req.path)
+        if admin_only and perm not in self.perms_of(role):
+            self.security_event("yetki_reddi", req, f"{role} {req.path}")
+            raise HttpError(403, "Bu sayfa yalnizca yoneticilere aciktir.")
+        if req.method == "POST":
+            if req.path == "/logout":
+                return
+            if req.path == "/guvenlik":
+                if req.f("islem") in ("parola", "digerlerini_kapat"):
+                    return
+                perm = "guvenlik_yonetim"
+            if perm is None:
+                return
+            if perm not in self.perms_of(role):
+                self.security_event("yetki_reddi", req, f"{role} POST {req.path}")
+                raise HttpError(403, f"Bu islem icin yetkiniz yok (rol: {ROLES.get(role, role).split(' — ')[0]}).")
+        elif req.path == "/siteid/indir" and "kullanici" not in self.perms_of(role):
+            self.security_event("yetki_reddi", req, f"{role} {req.path}")
+            raise HttpError(403, "Site ID disa aktarimi icin yetkiniz yok.")
 
     def _check_same_origin(self, req):
         host = req.headers.get("Host", "")
@@ -644,6 +720,9 @@ class Panel:
         add("POST", "/yedek", self.post_backup)
         add("GET", "/guvenlik", self.page_security)
         add("POST", "/guvenlik", self.post_security)
+        # Entegrasyonlar (yapay zeka, webhook, API anahtarlari)
+        add("GET", "/entegrasyon", self.page_integrations)
+        add("POST", "/entegrasyon", self.post_integrations)
 
     # ---- sablon ------------------------------------------------------------
     NAV = [
@@ -661,6 +740,7 @@ class Panel:
         ("/ekranlar", "📸", "Ekran Görüntüleri"),
         ("/loglar", "🧾", "Loglar"),
         ("/yedek", "💾", "Yedekler"),
+        ("/entegrasyon", "🔌", "Entegrasyonlar"),
         ("/guvenlik", "🔐", "Güvenlik"),
     ]
 
@@ -669,18 +749,31 @@ class Panel:
         if req.session is not None and req.session.get("flash"):
             items = req.session["flash"]
             req.session["flash"] = []
-            flashes = "".join(f'<div class="flash {k}">{_h(t)}</div>' for k, t in items)
+            flashes = "".join(
+                (f'<div class="flash ok key">{_h(t)}</div>' if k == "key" else f'<div class="flash {k}">{_h(t)}</div>')
+                for k, t in items)
         csrf = req.session["csrf"] if req.session else ""
         if bare:
             return f"""<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_h(title)} — Bot Paneli</title>
 <link rel="stylesheet" href="/static/panel.css"></head>
 <body class="bare"><main class="bare-main">{flashes}{body}</main></body></html>"""
+        role = req.session.get("role", "izleyici") if req.session else "izleyici"
         nav = ""
         for href, ico, label in self.NAV:
+            if not self.can_view(role, href):
+                continue
             cls = ' class="active"' if (active or req.path) == href else ""
             nav += f'<a href="{href}"{cls}><span class="ico">{ico}</span><span>{_h(label)}</span></a>'
+        rol_adi = ROLES.get(role, role).split(" — ")[0]
+        kim = (f'<span class="pill who" title="{_h(ROLES.get(role, role))}">👤 {_h(req.session["user"])} · {_h(rol_adi)}</span>'
+               if req.session else "")
         uyari = ""
+        if req.session and not self.perms_of(role):
+            uyari = '<div class="flash warn">İzleyici rolündesiniz: sayfaları görebilir, değişiklik yapamazsınız.</div>'
+        if req.session and req.session.get("must_change") and req.path != "/guvenlik":
+            uyari += ('<div class="flash warn">Geçici parola ile giriş yaptınız. '
+                      '<a href="/guvenlik">Güvenlik</a> sayfasından parolanızı değiştirin.</div>')
         if self.uses_bot_password():
             uyari = ('<div class="flash warn">Panel şu an bot yönetici parolasını kullanıyor. '
                      '<a href="/guvenlik">Güvenlik</a> sayfasından panele özel parola belirleyin.</div>')
@@ -693,7 +786,7 @@ class Panel:
 <body data-csrf="{_h(csrf)}">
 <header class="top"><button class="menu-toggle" id="menuToggle" aria-label="Menü">☰</button>
 <div class="brand">🤖 {_h(self.bot.BOT_NAME)} <small>panel v{PANEL_VERSION}</small></div>
-<div class="top-right"><span id="botDurum" class="pill">…</span>
+<div class="top-right">{kim}<span id="botDurum" class="pill">…</span>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{_h(csrf)}">
 <button class="btn ghost small">Çıkış</button></form></div></header>
 <div class="shell"><nav class="side" id="sideNav">{nav}</nav>
@@ -771,9 +864,14 @@ class Panel:
         if self.login_limit_ip.locked_for(req.ip) or self.login_limit_user.locked_for(user.lower()):
             self.security_event("login_kilitli", req, user[:20])
             return self._login_form(req, "Hesap gecici olarak kilitli.", nxt)
-        ok_user = hmac.compare_digest(user.encode(), self.user.encode())
-        ok_pw = verify_password_hash(self.password_hash(), pw)
-        if not (ok_user and ok_pw):
+        acct = self._user_lookup(user)
+        if acct is None or not acct["active"]:
+            # Zamanlama esitligi: kullanici yokken de ayni maliyette ozet dogrulamasi yap
+            verify_password_hash(self.password_hash(), pw)
+            ok_pw = False
+        else:
+            ok_pw = verify_password_hash(acct["hash"], pw)
+        if not ok_pw:
             self.login_limit_ip.hit(req.ip)
             self.login_limit_user.hit(user.lower())
             self.security_event("login_basarisiz", req, user[:20])
@@ -782,28 +880,63 @@ class Panel:
             return self._login_form(req, "Kullanıcı adı veya parola hatalı.", nxt)
         self.login_limit_ip.reset(req.ip)
         self.login_limit_user.reset(user.lower())
-        if self.require_2fa and self.bot.ADMIN_IDS:
+        hedefler = [acct["tg_id"]] if acct.get("tg_id") else list(self.bot.ADMIN_IDS)
+        if self.require_2fa and hedefler:
             code = f"{secrets.randbelow(900000) + 100000:06d}"
             with self._twofa_lock:
                 self.twofa[req.ip] = {"code": code, "until": time.time() + 300, "tries": 0,
-                                      "user": user, "ua": req.ua, "next": nxt}
-            gonderildi = self._send_2fa_code(code, req.ip)
+                                      "user": user, "acct": acct, "ua": req.ua, "next": nxt}
+            gonderildi = self._send_2fa_code(code, req.ip, hedefler, user)
             if not gonderildi:
                 with self._twofa_lock:
                     self.twofa.pop(req.ip, None)
                 return self._login_form(req, "Dogrulama kodu Telegram'a gonderilemedi (bot cevrimdisi olabilir). "
                                              "config.txt: PANEL_2FA_TELEGRAM=0 ile 2. adimi kapatabilirsiniz.", nxt)
             return Response.redirect("/login/kod")
-        return self._finish_login(req, user, nxt)
+        return self._finish_login(req, acct, nxt)
 
-    def _send_2fa_code(self, code, ip):
+    def _user_lookup(self, username):
+        """Panel hesabi: once veritabani (panel_users), yoksa config.txt'deki ana yonetici."""
+        username = (username or "").strip()
+        if not username:
+            return None
+        try:
+            rows = self.db.exe("SELECT * FROM panel_users WHERE username=?", (username.lower(),))
+        except Exception:
+            rows = []
+        if rows:
+            r = rows[0]
+            return {"user": r["username"], "hash": r["password_hash"] or "", "role": r["role"] if r["role"] in ROLES else "izleyici",
+                    "active": bool(r["active"]), "tg_id": int(r["tg_id"] or 0), "db": True,
+                    "must_change": bool(r["must_change"]), "id": r["id"]}
+        if hmac.compare_digest(username.encode(), self.user.encode()):
+            return {"user": self.user, "hash": self.password_hash(), "role": "yonetici", "active": True,
+                    "tg_id": 0, "db": False, "must_change": False, "id": 0}
+        return None
+
+    def list_panel_users(self):
+        try:
+            return self.db.exe("SELECT * FROM panel_users ORDER BY role='yonetici' DESC, username ASC")
+        except Exception:
+            return []
+
+    @staticmethod
+    def generate_password():
+        alfabe = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+        while True:
+            pw = "".join(secrets.choice(alfabe) for _ in range(14)) + "-" + "".join(secrets.choice("23456789") for _ in range(3))
+            if not password_strength_error(pw):
+                return pw
+
+    def _send_2fa_code(self, code, ip, hedefler=None, kullanici=""):
+        hedefler = hedefler or list(self.bot.ADMIN_IDS)
         text = self.bot.box_message("PANEL GIRIS KODU",
-            f"Web paneline giris denemesi.\nIP: <code>{_h(ip)}</code>\n\nKod: <code>{code}</code>\n"
+            f"Web paneline giris denemesi.\nKullanici: <code>{_h(kullanici)}</code>\nIP: <code>{_h(ip)}</code>\n\nKod: <code>{code}</code>\n"
             f"<i>5 dakika gecerli. Bu girisi siz yapmadiysaniz paneli kapatin ve parolayi degistirin.</i>", "\U0001f510")
 
         async def _gonder():
             basari = False
-            for aid in self.bot.ADMIN_IDS:
+            for aid in hedefler:
                 try:
                     await self.app.bot.send_message(chat_id=aid, text=text, parse_mode="HTML")
                     basari = True
@@ -850,14 +983,27 @@ class Panel:
             return self.page_2fa(req, "Kod hatalı.")
         with self._twofa_lock:
             self.twofa.pop(req.ip, None)
-        return self._finish_login(req, st["user"], st.get("next") or "/")
+        acct = st.get("acct") or self._user_lookup(st["user"])
+        if acct is None or not acct["active"]:
+            return self._login_form(req, "Hesap bulunamadi veya pasif.")
+        return self._finish_login(req, acct, st.get("next") or "/")
 
-    def _finish_login(self, req, user, nxt):
-        sid = self.sessions.create(user, req.ip, req.ua)
+    def _finish_login(self, req, acct, nxt):
+        sid = self.sessions.create(acct["user"], req.ip, req.ua, acct["role"])
         req.session = self.sessions.get(sid, req.ip, req.ua)
+        req.session["must_change"] = bool(acct.get("must_change"))
+        req.session["db_user"] = bool(acct.get("db"))
         req.sid = sid
+        if acct.get("db"):
+            try:
+                self.db.exe("UPDATE panel_users SET last_login=? WHERE id=?",
+                            (datetime.now().isoformat(timespec="seconds"), acct["id"]))
+            except Exception:
+                pass
         self.audit(req, "login", "basarili")
         self.flash(req, "Hoş geldiniz. Oturum açıldı.")
+        if acct.get("must_change"):
+            nxt = "/guvenlik"
         return Response(b"", 303, "text/plain", [("Location", nxt), ("Set-Cookie", self._cookie(sid))])
 
     def _cookie(self, sid, expire=False):
@@ -929,7 +1075,10 @@ class Panel:
 <div class="card"><h3>Segmentler</h3><ul class="clean">{seg}</ul>
 <h3>Bot durumu</h3><p class="small muted">Son zamanlayıcı kalp atışı: {_h(hb.replace('T', ' ')[:19])}<br>
 Yöneticiler (admins.txt): {_h(', '.join(str(a) for a in b.ADMIN_IDS))}<br>
-Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>"""
+Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif<br>
+Yapay zeka: {'açık (' + _h(self.ai.settings()['ai_model']) + ', bugün ' + str(self.db.count_ai_logs(datetime.now().strftime('%Y-%m-%d'))) + ' cevap)' if self.ai.enabled() else 'kapalı'} ·
+Webhook: {'açık' if self.webhook.settings()['webhook_url'] else 'kapalı'} ·
+API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE active=1')])} aktif</p></div></div>"""
         return Response(self.layout(req, "Özet", body))
 
     # =====================================================================
@@ -951,6 +1100,16 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
             sel = " selected" if str(r["id"]) == str(selected) else ""
             out.append(f'<option value="{r["id"]}" data-type="{_h(r["media_type"])}"{sel}>#{r["id"]} · {_h(ad)} ({_h(r["media_type"])})</option>')
         return "".join(out)
+
+    @staticmethod
+    def _fmt_bar(target):
+        """Metin alani icin bicimlendirme arac cubugu (panel.js data-wrap ile sarar)."""
+        btn = lambda wrap, label, title: f'<button type="button" class="fmt" data-wrap="{wrap}" title="{title}">{label}</button>'
+        return (f'<div class="fmt-bar" data-target="{target}">'
+                + btn("**", "<b>B</b>", "Kalın") + btn("__", "<i>I</i>", "İtalik") + btn("++", "<u>U</u>", "Altı çizili")
+                + btn("~~", "<s>S</s>", "Üstü çizili") + btn("||", "👁 Gizli", "Gizli (spoiler): dokununca görünür")
+                + btn("`", "⧉ Kod", "Kopyalanabilir metin (kod, adres...)")
+                + '<button type="button" class="fmt" data-link="1" title="Tıklanabilir yazı">🔗 Link</button></div>')
 
     def _device_picker(self):
         return """<div class="device-bar"><label>Önizleme cihazı
@@ -990,8 +1149,8 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
 <form method="post" action="/bildirim/gonder" class="card form" id="bcForm">{self.csrf_field(req)}
 <h3>Mesaj içeriği</h3>
 <label>Başlık (kalın görünür)<input name="baslik" maxlength="120" value="{_h(pre.get('title', ''))}" data-prev="title"></label>
-<label>Metin<textarea name="metin" rows="6" maxlength="3000" data-prev="text">{_h(pre.get('text', ''))}</textarea>
-<span class="hint">Vurgu: **kalın** __italik__ ++altı çizili++ ~~üstü çizili~~ ||gizli|| · Tıklanabilir yazı: [[TIKLA|https://site.com]]</span></label>
+<label>Metin{self._fmt_bar("metin")}<textarea name="metin" rows="6" maxlength="3000" data-prev="text">{_h(pre.get('text', ''))}</textarea>
+<span class="hint">Vurgu: **kalın** __italik__ ++altı çizili++ ~~üstü çizili~~ ||gizli|| `kopyalanabilir` · Tıklanabilir yazı: [[TIKLA|https://site.com]]</span></label>
 <div class="row2"><label>Promosyon kodları (her satıra bir kod)<textarea name="kodlar" rows="2" maxlength="600" data-prev="codes">{_h(codes_text)}</textarea></label>
 <label>Kod görünümü<select name="kod_stili" data-prev="code_style"><option value="copy"{' selected' if pre.get('code_style', 'copy') == 'copy' else ''}>Kopyalanabilir</option><option value="spoiler"{' selected' if pre.get('code_style') == 'spoiler' else ''}>Gizli (dokununca açılır)</option></select></label></div>
 <label>Medya (kütüphaneden)<select name="medya" data-prev="media">{self._media_options(media_pk)}</select>
@@ -1224,7 +1383,6 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
         return Response(self.layout(req, "Zamanlı Mesajlar", body, active="/bildirim/zamanli"))
 
     def post_scheduled(self, req):
-        b = self.bot
         sid = req.f("id", "")
         if not sid.isdigit():
             raise ValueError("id")
@@ -1862,12 +2020,13 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
         u = lambda k: html.unescape(str(row.get(k) or "")) if row else ""
         baslik = ("Düzenle" if row else "Yeni") + " — " + {"kampanya": "kampanya / turnuva", "duyuru": "duyuru", "sss": "SSS"}[tur]
         media_pk = self._media_pk_for(row.get("media_id")) if row else ""
+        ipucu = '<span class="hint">**kalın** __italik__ ||gizli|| `kopyalanabilir kod` [[TIKLA|https://...]] — araç çubuğu seçili metni sarar</span>'
         if tur == "sss":
             alanlar = f"""<label>Soru<input name="soru" maxlength="200" required value="{_h(u('question'))}"></label>
-<label>Cevap<textarea name="cevap" rows="4" maxlength="1500" required>{_h(u('answer'))}</textarea></label>"""
+<label>Cevap{self._fmt_bar("cevap")}<textarea name="cevap" rows="5" maxlength="1500" required>{_h(u('answer'))}</textarea>{ipucu}</label>"""
         elif tur == "duyuru":
             alanlar = f"""<label>Başlık<input name="baslik" maxlength="120" required value="{_h(u('title'))}"></label>
-<label>Metin <span class="hint">**kalın** __italik__ [[TIKLA|https://...]] kullanılabilir</span><textarea name="metin" rows="5" maxlength="3000">{_h(u('body'))}</textarea></label>
+<label>Metin{self._fmt_bar("metin")}<textarea name="metin" rows="5" maxlength="3000">{_h(u('body'))}</textarea>{ipucu}</label>
 <label>Medya (kütüphane)<select name="medya">{self._media_options(media_pk)}</select></label>"""
         else:
             kat = "".join(f'<option value="{k}"{" selected" if row and row["category"] == k else ""}>{_h(v)}</option>' for k, v in b.CAMPAIGN_CATEGORIES.items())
@@ -1878,7 +2037,7 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
             alanlar = f"""<div class="row2"><label>Kategori<select name="kategori">{kat}</select></label>
 <label>Hedef kitle<select name="segment">{seg_ops}</select></label></div>
 <label>Başlık<input name="baslik" maxlength="120" required value="{_h(u('title'))}"></label>
-<label>Açıklama <span class="hint">**kalın** __italik__ [[TIKLA|https://...]] kullanılabilir</span><textarea name="metin" rows="4" maxlength="3000">{_h(u('body'))}</textarea></label>
+<label>Açıklama{self._fmt_bar("metin")}<textarea name="metin" rows="4" maxlength="3000">{_h(u('body'))}</textarea>{ipucu}</label>
 <div class="row2"><label>Medya (kütüphane)<select name="medya">{self._media_options(media_pk)}</select></label>
 <label>Bitiş (boş = süresiz)<input type="datetime-local" name="bitis" value="{_h(exp)}"></label></div>
 <div class="row2"><label>Buton yazısı<input name="btn_text" maxlength="40" value="{_h(u('btn_text'))}"></label>
@@ -1886,9 +2045,13 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
 <div class="row2"><label>Ödül havuzu<input name="odul" maxlength="100" value="{_h(u('prize_pool'))}"></label>
 <label>Katılım şartları<textarea name="sartlar" rows="2" maxlength="1000">{_h(u('conditions'))}</textarea></label></div>
 <p class="hint">Bitiş verilen kampanyalar süresi dolunca otomatik yayından kalkar; son gün ve son 2 saat kala hedef kitleye hatırlatma gider.</p>"""
-        return f"""<div class="card form"><h3>{_h(baslik)}</h3><form method="post" action="/icerik">{csrf}
+        kat_json = _h(json.dumps(b.CAMPAIGN_CATEGORIES, ensure_ascii=False))
+        return f"""<div class="split"><div class="card form"><h3>{_h(baslik)}</h3><form method="post" action="/icerik" id="contentForm" data-tur="{tur}" data-kategoriler="{kat_json}">{csrf}
 <input type="hidden" name="tur" value="{tur}"><input type="hidden" name="islem" value="kaydet"><input type="hidden" name="id" value="{rid}">
-{alanlar}<div class="btnrow"><button class="btn primary">{'Güncelle' if row else 'Ekle'}</button>{'<a class="btn ghost" href="/icerik">Vazgeç</a>' if row else ''}</div></form></div>"""
+{alanlar}<div class="btnrow"><button class="btn primary">{'Güncelle' if row else 'Ekle'}</button>{'<a class="btn ghost" href="/icerik">Vazgeç</a>' if row else ''}</div></form></div>
+<div class="card preview-card"><h3>Kullanıcı nasıl görecek?</h3>{self._device_picker()}
+<div class="device phone" id="onizleme" data-botname="{_h(self.bot.BOT_NAME)}"><div class="screen"><div class="chat" id="contentPreview"></div></div></div>
+<p class="hint">Kullanıcının menüden bu kaydı açtığında göreceği ekran. Gizli yazı ||…|| dokununca açılır; `…` tek dokunuşla kopyalanır.</p></div></div>"""
 
     def page_content(self, req):
         b = self.bot
@@ -1937,8 +2100,8 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
 <div id="duzenle"></div>{edit_form or (f'<div class="btnrow">{sekme}</div>' + self._content_edit_form(req, yeni, None))}"""
         return Response(self.layout(req, "Kampanya / Duyuru / SSS", body, active="/icerik"))
 
-    def _media_from_form(self, req):
-        mpk = req.f("medya", "")
+    def _media_from_value(self, mpk):
+        mpk = str(mpk or "")
         if mpk.isdigit():
             row = self.db.get_campaign_media(int(mpk))
             if not row:
@@ -1946,74 +2109,79 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
             return row["media_id"], row["media_type"]
         return "", ""
 
-    def post_content(self, req):
+    def save_content(self, tur, get, rid=None):
+        """Kampanya / duyuru / SSS kaydi. `get(alan, varsayilan)` form veya API verisini okur.
+        Panel formu ve REST API ayni dogrulamadan gecer. Kayit id'sini dondurur."""
         b = self.bot
+        if tur == "sss":
+            soru = self.clean_text(get("soru"), 200, allow_empty=False)
+            cevap = self.clean_text(get("cevap"), 1500, allow_empty=False)
+            if rid:
+                if not self.db.get_faq(rid):
+                    raise ValueError("Kayit yok.")
+                self.db.exe("UPDATE faqs SET question=?, answer=? WHERE id=?", (soru, cevap, rid))
+                return rid
+            return self.db.add_faq(soru, cevap)
+        if tur == "duyuru":
+            baslik = self.clean_text(get("baslik"), 120, allow_empty=False)
+            metin = self.clean_text(get("metin"), 3000)
+            media_id, media_type = self._media_from_value(get("medya"))
+            if rid:
+                if not self.db.get_announcement(rid):
+                    raise ValueError("Kayit yok.")
+                for k, v in (("title", baslik), ("body", metin), ("media_id", media_id), ("media_type", media_type)):
+                    self.db.update_announcement_field(rid, k, v)
+                return rid
+            return self.db.add_announcement(baslik, metin, media_id, media_type)
+        if tur != "kampanya":
+            raise ValueError("gecersiz tur")
+        kategori = get("kategori")
+        if kategori not in b.CAMPAIGN_CATEGORIES:
+            raise ValueError("Gecersiz kategori. Gecerli: " + ", ".join(b.CAMPAIGN_CATEGORIES))
+        segment = get("segment")
+        if segment and segment not in b.AUTO_SEGMENTS and segment not in b.SEGMENTS:
+            raise ValueError("Gecersiz hedef kitle.")
+        baslik = self.clean_text(get("baslik"), 120, allow_empty=False)
+        metin = self.clean_text(get("metin"), 3000)
+        media_id, media_type = self._media_from_value(get("medya"))
+        btn_text = b._plain_label(self.clean_text(get("btn_text"), 40), 40)
+        btn_url = self.clean_url(get("btn_url"))
+        if bool(btn_text) != bool(btn_url):
+            raise ValueError("Buton icin hem yazi hem link gerekli.")
+        odul = self.clean_text(get("odul"), 100)
+        sartlar = self.clean_text(get("sartlar"), 1000)
+        bitis_raw = str(get("bitis") or "").strip().replace(" ", "T")[:16]
+        bitis = ""
+        if bitis_raw:
+            try:
+                dt = datetime.strptime(bitis_raw, "%Y-%m-%dT%H:%M")
+            except ValueError:
+                raise ValueError("Gecersiz bitis tarihi (YYYY-AA-GGTSS:DD).")
+            if dt <= datetime.now():
+                raise ValueError("Bitis gelecekte olmali.")
+            bitis = dt.isoformat(timespec="seconds")
+        if rid:
+            if not self.db.get_campaign(rid):
+                raise ValueError("Kayit yok.")
+            self.db.exe("UPDATE campaigns SET category=? WHERE id=?", (kategori, rid))
+            for k, v in (("title", baslik), ("body", metin), ("media_id", media_id), ("media_type", media_type),
+                         ("btn_text", btn_text), ("btn_url", btn_url), ("segment", segment),
+                         ("prize_pool", odul), ("conditions", sartlar), ("expires_at", bitis)):
+                self.db.update_campaign_field(rid, k, v)
+            if bitis:
+                self.db.set_campaign_active(rid, True)
+            return rid
+        return self.db.add_campaign(kategori, baslik, metin, media_id, media_type, btn_text, btn_url,
+                                    segment, odul, sartlar, bitis)
+
+    def post_content(self, req):
         tur, islem = req.f("tur"), req.f("islem")
         if tur not in ("kampanya", "duyuru", "sss"):
             raise ValueError("gecersiz tur")
         cid = req.f("id", "")
         if islem == "kaydet":
             try:
-                rid = int(cid) if cid.isdigit() else None
-                if tur == "sss":
-                    soru = self.clean_text(req.f("soru"), 200, allow_empty=False)
-                    cevap = self.clean_text(req.f("cevap"), 1500, allow_empty=False)
-                    if rid:
-                        if not self.db.get_faq(rid):
-                            raise ValueError("Kayit yok.")
-                        self.db.exe("UPDATE faqs SET question=?, answer=? WHERE id=?", (soru, cevap, rid))
-                    else:
-                        rid = self.db.add_faq(soru, cevap)
-                elif tur == "duyuru":
-                    baslik = self.clean_text(req.f("baslik"), 120, allow_empty=False)
-                    metin = self.clean_text(req.f("metin"), 3000)
-                    media_id, media_type = self._media_from_form(req)
-                    if rid:
-                        if not self.db.get_announcement(rid):
-                            raise ValueError("Kayit yok.")
-                        for k, v in (("title", baslik), ("body", metin), ("media_id", media_id), ("media_type", media_type)):
-                            self.db.update_announcement_field(rid, k, v)
-                    else:
-                        rid = self.db.add_announcement(baslik, metin, media_id, media_type)
-                else:
-                    kategori = req.f("kategori", "")
-                    if kategori not in b.CAMPAIGN_CATEGORIES:
-                        raise ValueError("Gecersiz kategori.")
-                    segment = req.f("segment", "")
-                    if segment and segment not in b.AUTO_SEGMENTS and segment not in b.SEGMENTS:
-                        raise ValueError("Gecersiz hedef kitle.")
-                    baslik = self.clean_text(req.f("baslik"), 120, allow_empty=False)
-                    metin = self.clean_text(req.f("metin"), 3000)
-                    media_id, media_type = self._media_from_form(req)
-                    btn_text = b._plain_label(self.clean_text(req.f("btn_text"), 40), 40)
-                    btn_url = self.clean_url(req.f("btn_url"))
-                    if bool(btn_text) != bool(btn_url):
-                        raise ValueError("Buton icin hem yazi hem link gerekli.")
-                    odul = self.clean_text(req.f("odul"), 100)
-                    sartlar = self.clean_text(req.f("sartlar"), 1000)
-                    bitis_raw = req.f("bitis", "").strip()
-                    bitis = ""
-                    if bitis_raw:
-                        try:
-                            dt = datetime.strptime(bitis_raw, "%Y-%m-%dT%H:%M")
-                        except ValueError:
-                            raise ValueError("Gecersiz bitis tarihi.")
-                        if dt <= datetime.now():
-                            raise ValueError("Bitis gelecekte olmali.")
-                        bitis = dt.isoformat(timespec="seconds")
-                    if rid:
-                        if not self.db.get_campaign(rid):
-                            raise ValueError("Kayit yok.")
-                        self.db.exe("UPDATE campaigns SET category=? WHERE id=?", (kategori, rid))
-                        for k, v in (("title", baslik), ("body", metin), ("media_id", media_id), ("media_type", media_type),
-                                     ("btn_text", btn_text), ("btn_url", btn_url), ("segment", segment),
-                                     ("prize_pool", odul), ("conditions", sartlar), ("expires_at", bitis)):
-                            self.db.update_campaign_field(rid, k, v)
-                        if bitis:
-                            self.db.set_campaign_active(rid, True)
-                    else:
-                        rid = self.db.add_campaign(kategori, baslik, metin, media_id, media_type, btn_text, btn_url,
-                                                   segment, odul, sartlar, bitis)
+                rid = self.save_content(tur, req.f, int(cid) if cid.isdigit() else None)
             except ValueError as e:
                 self.flash(req, str(e), "err")
                 return Response.redirect(f"/icerik?{'duzenle=' + tur + ':' + cid if cid.isdigit() else 'yeni=' + tur}#duzenle")
@@ -2151,7 +2319,6 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
         return Response.redirect("/sikayetler")
 
     def page_screenshots(self, req):
-        b = self.bot
         csrf = self.csrf_field(req)
         only_new = req.q("f") == "yeni"
         rows = self.db.list_screenshots(limit=200, only_new=only_new)
@@ -2276,13 +2443,14 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
             ("Giriş kilidi", "5 hatalı deneme / 15 dk → 15 dk kilit (IP), 8 deneme → 30 dk (kullanıcı)"),
         ]
         dl = "".join(f"<tr><th>{_h(k)}</th><td>{_h(v)}</td></tr>" for k, v in durum)
-        body = f"""<div class="grid2"><div class="card"><h3>Panel parolasını değiştir</h3>
+        kullanicilar = self._users_card(req) if self.can(req, "guvenlik_yonetim") else ""
+        body = kullanicilar + f"""<div class="grid2"><div class="card"><h3>Parolamı değiştir</h3>
 <form method="post" action="/guvenlik" class="form" autocomplete="off">{csrf}<input type="hidden" name="islem" value="parola">
 <label>Mevcut parola<input type="password" name="eski" required autocomplete="current-password"></label>
 <label>Yeni parola (en az 14 karakter, 3 karakter sınıfı)<input type="password" name="yeni" required minlength="14" autocomplete="new-password"></label>
 <label>Yeni parola (tekrar)<input type="password" name="yeni2" required autocomplete="new-password"></label>
 <div class="btnrow"><button class="btn primary">Parolayı değiştir</button></div>
-<p class="hint">Parola PBKDF2-SHA256 özeti olarak veritabanına yazılır (config.txt PANEL_PASSWORD_HASH yerine geçer). Değişince diğer tüm oturumlar kapatılır.</p></form></div>
+<p class="hint">Parola PBKDF2-SHA256 özeti olarak veritabanına yazılır{' (config.txt PANEL_PASSWORD_HASH yerine geçer)' if not req.session.get('db_user') else ''}. Değişince bu hesabın diğer oturumları kapatılır.</p></form></div>
 <div class="card"><h3>Güvenlik durumu</h3><table class="tbl kv">{dl}</table>
 <h3>Açık oturumlar</h3><ul class="clean">{li}</ul>
 <form method="post" action="/guvenlik">{csrf}<button class="btn" name="islem" value="digerlerini_kapat">Diğer oturumları kapat</button></form></div></div>
@@ -2294,8 +2462,39 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
 <li>Şüpheli giriş denemelerini <a href="/loglar?s=guvenlik">Güvenlik olayları</a> sayfasından izleyin.</li></ul></div>"""
         return Response(self.layout(req, "Güvenlik", body, active="/guvenlik"))
 
+    def _users_card(self, req):
+        csrf = self.csrf_field(req)
+        rows = self.list_panel_users()
+        rol_ops = lambda sel: "".join(f'<option value="{k}"{" selected" if k == sel else ""}>{_h(v.split(" — ")[0])}</option>' for k, v in ROLES.items())
+        tr = f"""<tr><td><b>{_h(self.user)}</b> <span class="muted small">(config.txt)</span></td><td>Yönetici</td><td>-</td><td>-</td><td>✅</td>
+<td class="muted small">Ana yönetici; config.txt / PANEL_USER ile tanımlı, buradan değiştirilemez.</td></tr>"""
+        for u in rows:
+            ben = u["username"] == req.session["user"]
+            islemler = "" if ben else f"""<form method="post" action="/guvenlik" class="inline">{csrf}<input type="hidden" name="id" value="{u['id']}">
+<select name="rol">{rol_ops(u['role'])}</select><button class="btn small" name="islem" value="kullanici_rol">Rol</button>
+<button class="btn small" name="islem" value="kullanici_sifirla" data-confirm="Yeni geçici parola üretilsin mi?">Parola sıfırla</button>
+<button class="btn small" name="islem" value="kullanici_durum">{'Pasife al' if u['active'] else 'Aktif et'}</button>
+<button class="btn small danger" name="islem" value="kullanici_sil" data-confirm="Kullanıcı silinsin mi?">Sil</button></form>"""
+            tr += (f"<tr><td>{_h(u['username'])}{' <span class=\"muted small\">(siz)</span>' if ben else ''}</td><td>{_h(ROLES.get(u['role'], u['role']).split(' — ')[0])}</td>"
+                   f"<td>{u['tg_id'] or '-'}</td><td>{_h(str(u['last_login'] or '-')[:16].replace('T', ' '))}</td>"
+                   f"<td>{'✅' if u['active'] else '⏸'}{' 🔑' if u['must_change'] else ''}</td><td class='actions'>{islemler}</td></tr>")
+        rol_aciklama = "".join(f"<li><b>{_h(v.split(' — ')[0])}:</b> {_h(v.split(' — ', 1)[1])}</li>" for v in ROLES.values())
+        return f"""<div class="card"><h3>Panel kullanıcıları ve yetkiler</h3>
+<table class="tbl"><thead><tr><th>Kullanıcı</th><th>Rol</th><th>Telegram ID (2FA)</th><th>Son giriş</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>{tr}</tbody></table>
+<div class="grid2"><form method="post" action="/guvenlik" class="form" autocomplete="off">{csrf}<input type="hidden" name="islem" value="kullanici_ekle">
+<h4>Yeni panel kullanıcısı</h4>
+<div class="row2"><label>Kullanıcı adı <span class="hint">3-32 karakter: küçük harf, rakam, . _ -</span><input name="kullanici" maxlength="32" required pattern="[a-z0-9_.-]{{3,32}}"></label>
+<label>Rol<select name="rol">{rol_ops('editor')}</select></label></div>
+<div class="row2"><label>Telegram ID <span class="hint">boş = kod admins.txt'deki yöneticilere gider</span><input name="tg_id" maxlength="15" inputmode="numeric" placeholder="örn. 123456789"></label>
+<label>Parola <span class="hint">boş bırakılırsa geçici parola üretilir</span><input type="password" name="parola" maxlength="200" autocomplete="new-password"></label></div>
+<div class="btnrow"><button class="btn primary">Kullanıcı ekle</button></div>
+<p class="hint">Geçici parola bir kez gösterilir; kullanıcı ilk girişte parolasını değiştirmeye yönlendirilir. 🔑 = geçici parola ile bekliyor.</p></form>
+<div><h4>Roller</h4><ul class="small">{rol_aciklama}</ul><p class="hint">Tüm roller sayfaları görüntüleyebilir (Entegrasyonlar hariç); yalnızca yetkili olduğu işlemleri yapabilir. Rol değişince o kullanıcının açık oturumları kapanır.</p></div></div></div>"""
+
     def post_security(self, req):
         islem = req.f("islem")
+        if islem.startswith("kullanici_"):
+            return self._post_user_admin(req, islem)
         if islem == "digerlerini_kapat":
             self.sessions.destroy_user(req.session["user"], keep=req.sid)
             self.audit(req, "oturumlar_kapat")
@@ -2303,7 +2502,8 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
             return Response.redirect("/guvenlik")
         if islem == "parola":
             eski, yeni, yeni2 = req.f("eski", ""), req.f("yeni", ""), req.f("yeni2", "")
-            if not verify_password_hash(self.password_hash(), eski):
+            acct = self._user_lookup(req.session["user"])
+            if not acct or not verify_password_hash(acct["hash"], eski):
                 self.security_event("parola_degistir_hatali", req)
                 self.flash(req, "Mevcut parola hatali.", "err")
                 return Response.redirect("/guvenlik")
@@ -2314,13 +2514,538 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
             if hata:
                 self.flash(req, hata, "err")
                 return Response.redirect("/guvenlik")
-            self.set_setting("panel_password_hash", make_password_hash(yeni))
+            if acct.get("db"):
+                self.db.exe("UPDATE panel_users SET password_hash=?, must_change=0 WHERE id=?", (make_password_hash(yeni), acct["id"]))
+                req.session["must_change"] = False
+            else:
+                self.set_setting("panel_password_hash", make_password_hash(yeni))
             self.sessions.destroy_user(req.session["user"], keep=req.sid)
             self.audit(req, "parola_degisti")
-            self.flash(req, "Panel parolası değiştirildi; diğer oturumlar kapatıldı.")
+            self.flash(req, "Parolanız değiştirildi; bu hesabın diğer oturumları kapatıldı.")
             return Response.redirect("/guvenlik")
         raise ValueError("islem")
 
+    def _post_user_admin(self, req, islem):
+        """Yonetici: panel kullanicisi ekle / rol / parola sifirla / durum / sil."""
+        if islem == "kullanici_ekle":
+            ad = req.f("kullanici", "").strip().lower()
+            rol = req.f("rol", "izleyici")
+            tg = re.sub(r"\D", "", req.f("tg_id", ""))[:15]
+            pw = req.f("parola", "")[:200]
+            if not USERNAME_RE.match(ad):
+                self.flash(req, "Kullanici adi 3-32 karakter olmali: kucuk harf, rakam, . _ -", "err")
+                return Response.redirect("/guvenlik")
+            if hmac.compare_digest(ad.encode(), self.user.lower().encode()):
+                self.flash(req, "Bu ad config.txt'deki ana yoneticiye ayrilmistir.", "err")
+                return Response.redirect("/guvenlik")
+            if rol not in ROLES:
+                raise ValueError("rol")
+            if self.db.exe("SELECT id FROM panel_users WHERE username=?", (ad,)):
+                self.flash(req, "Bu kullanici adi zaten var.", "err")
+                return Response.redirect("/guvenlik")
+            gecici = False
+            if pw:
+                hata = password_strength_error(pw)
+                if hata:
+                    self.flash(req, hata, "err")
+                    return Response.redirect("/guvenlik")
+            else:
+                pw, gecici = self.generate_password(), True
+            self.db.exe_id("INSERT INTO panel_users(username,password_hash,role,active,tg_id,must_change,created_by,created_at) VALUES(?,?,?,1,?,?,?,?)",
+                           (ad, make_password_hash(pw), rol, int(tg or 0), 1 if gecici else 0, req.session["user"],
+                            datetime.now().isoformat(timespec="seconds")))
+            self.audit(req, "kullanici_ekle", f"{ad} rol={rol}")
+            if gecici:
+                self.flash(req, f"{ad} eklendi. Gecici parola (bir kez gosterilir): {pw}", "key")
+            else:
+                self.flash(req, f"{ad} eklendi ({ROLES[rol].split(' — ')[0]}).")
+            return Response.redirect("/guvenlik")
+        uid = req.f("id", "")
+        if not uid.isdigit():
+            raise ValueError("id")
+        rows = self.db.exe("SELECT * FROM panel_users WHERE id=?", (int(uid),))
+        if not rows:
+            self.flash(req, "Kullanici bulunamadi.", "err")
+            return Response.redirect("/guvenlik")
+        u = rows[0]
+        if u["username"] == req.session["user"]:
+            self.flash(req, "Kendi hesabinizi buradan degistiremezsiniz.", "err")
+            return Response.redirect("/guvenlik")
+        if islem == "kullanici_rol":
+            rol = req.f("rol", "")
+            if rol not in ROLES:
+                raise ValueError("rol")
+            self.db.exe("UPDATE panel_users SET role=? WHERE id=?", (rol, u["id"]))
+            self.sessions.destroy_user(u["username"])
+            self.audit(req, "kullanici_rol", f"{u['username']} -> {rol}")
+            self.flash(req, f"{u['username']} rolu {ROLES[rol].split(' — ')[0]} yapildi; acik oturumlari kapatildi.")
+        elif islem == "kullanici_sifirla":
+            pw = self.generate_password()
+            self.db.exe("UPDATE panel_users SET password_hash=?, must_change=1 WHERE id=?", (make_password_hash(pw), u["id"]))
+            self.sessions.destroy_user(u["username"])
+            self.audit(req, "kullanici_sifirla", u["username"])
+            self.flash(req, f"{u['username']} icin gecici parola (bir kez gosterilir): {pw}", "key")
+        elif islem == "kullanici_durum":
+            yeni = 0 if u["active"] else 1
+            self.db.exe("UPDATE panel_users SET active=? WHERE id=?", (yeni, u["id"]))
+            if not yeni:
+                self.sessions.destroy_user(u["username"])
+            self.audit(req, "kullanici_durum", f"{u['username']} aktif={yeni}")
+            self.flash(req, f"{u['username']} {'aktif edildi' if yeni else 'pasife alindi'}.")
+        elif islem == "kullanici_sil":
+            self.db.exe("DELETE FROM panel_users WHERE id=?", (u["id"],))
+            self.sessions.destroy_user(u["username"])
+            self.audit(req, "kullanici_sil", u["username"])
+            self.flash(req, f"{u['username']} silindi.")
+        else:
+            raise ValueError("islem")
+        return Response.redirect("/guvenlik")
+
+
+    # =====================================================================
+    # ENTEGRASYONLAR: YAPAY ZEKA, WEBHOOK, API ANAHTARLARI
+    # =====================================================================
+    AI_PROVIDERS = [
+        ("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+        ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+        ("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        ("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+        ("Google Gemini (OpenAI uyumlu uç)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash"),
+        ("Mistral", "https://api.mistral.ai/v1", "mistral-small-latest"),
+        ("Ollama (yerel)", "http://127.0.0.1:11434/v1", "llama3.1"),
+        ("LM Studio (yerel)", "http://127.0.0.1:1234/v1", "local-model"),
+    ]
+
+    def page_integrations(self, req):
+        import entegrasyon as ent
+        csrf = self.csrf_field(req)
+        ai = self.ai.settings()
+        wh = self.webhook.settings()
+        bugun = datetime.now().strftime("%Y-%m-%d")
+        prov_ops = "".join(f'<option value="{_h(u)}" data-model="{_h(m)}">{_h(n)}</option>' for n, u, m in self.AI_PROVIDERS)
+        key_shown = ent.mask_secret(ai["ai_api_key"])
+        ai_logs = self.db.list_ai_logs(30)
+        log_rows = "".join(
+            f"<tr><td class='small'>{_h(str(r['created_at'])[5:16].replace('T', ' '))}</td><td><code>{r['user_id']}</code></td>"
+            f"<td class='small wrap'>{_h(html.unescape(r['question'])[:200])}</td><td class='small wrap'>{_h(html.unescape(r['answer'])[:300])}</td>"
+            f"<td class='small'>{'✅' if r['ok'] else '❌'} {r['ms']} ms</td>"
+            f"<td class='actions'><form method='post' action='/entegrasyon' class='inline'>{csrf}<input type='hidden' name='id' value='{r['id']}'>"
+            f"<button class='btn small' name='islem' value='ai_sss' title='Bu soru-cevabı SSS kaydı yap'>➕ SSS yap</button></form></td></tr>"
+            for r in ai_logs) or "<tr><td colspan=6 class=muted>Henüz yapay zeka cevabı yok.</td></tr>"
+        ev_boxes = "".join(
+            f'<label class="check"><input type="checkbox" name="webhook_events" value="{k}"{" checked" if k in wh["webhook_events"].split(",") else ""}> {_h(v)}</label>'
+            for k, v in ent.WEBHOOK_EVENTS.items() if k != "test")
+        son = self.webhook.last
+        son_txt = ("henüz gönderim yok" if son["ok"] is None else
+                   f"{'✅' if son['ok'] else '❌'} {son['at'].replace('T', ' ')[:19]} — {son['detail']}")
+        keys = self.db.exe("SELECT * FROM api_keys ORDER BY id DESC")
+        key_rows = "".join(
+            f"<tr><td>{_h(k['name'])}</td><td><code>{_h(k['prefix'])}…</code></td><td class='small'>{_h(k['scopes'])}</td>"
+            f"<td class='small'>{_h(str(k['created_at'])[:10])}</td><td class='small'>{_h(str(k['last_used'] or '-')[:16].replace('T', ' '))} ({k['uses']})</td>"
+            f"<td>{'✅' if k['active'] else '⏸'}</td><td class='actions'><form method='post' action='/entegrasyon' class='inline'>{csrf}<input type='hidden' name='id' value='{k['id']}'>"
+            f"<button class='btn small' name='islem' value='api_durum'>{'Askıya al' if k['active'] else 'Aktif et'}</button>"
+            f"<button class='btn small danger' name='islem' value='api_sil' data-confirm='Anahtar kalıcı olarak silinsin mi?'>Sil</button></form></td></tr>"
+            for k in keys) or "<tr><td colspan=7 class=muted>Henüz API anahtarı yok.</td></tr>"
+        scope_boxes = "".join(f'<label class="check"><input type="checkbox" name="scopes" value="{k}"{" checked" if k == "oku" else ""}> <b>{k}</b> — {_h(v)}</label>'
+                              for k, v in ent.API_SCOPES.items())
+        base = self.public_url or self.url.rstrip("/")
+        body = f"""<div class="card form"><h3>🤖 Yapay zeka asistanı (SSS'de bulunamayan sorular)</h3>
+<p class="hint">Kullanıcı serbest bir soru yazdığında bot önce niyet analizi ve SSS eşleşmesi yapar. Eşleşme yoksa ve burası açıksa, soru aşağıdaki
+"eğitim talimatı" + bilgi bankası (SSS, aktif kampanyalar, duyurular, linkler) ile OpenAI uyumlu API'ye gönderilir ve cevap kullanıcıya iletilir.
+Bugün {self.db.count_ai_logs(bugun)} cevap verildi · toplam {self.db.count_ai_logs()}.</p>
+<form method="post" action="/entegrasyon">{csrf}<input type="hidden" name="islem" value="ai_kaydet">
+<label class="check"><input type="checkbox" name="ai_enabled" value="1"{' checked' if ai['ai_enabled'] == '1' else ''}> Yapay zeka cevaplarını aç</label>
+<div class="row3"><label>Sağlayıcı (hızlı seçim)<select id="aiProvider"><option value="">— seçin —</option>{prov_ops}</select></label>
+<label>API adresi (base URL)<input name="ai_base_url" id="aiBaseUrl" maxlength="300" value="{_h(ai['ai_base_url'])}" placeholder="https://api.openai.com/v1"></label>
+<label>Model<input name="ai_model" id="aiModel" maxlength="80" value="{_h(ai['ai_model'])}"></label></div>
+<div class="row2"><label>API anahtarı <span class="hint">{'kayıtlı: ' + _h(key_shown) + ' — değiştirmek için yeni anahtarı yazın' if key_shown else 'henüz girilmedi'}</span>
+<input type="password" name="ai_api_key" maxlength="300" autocomplete="off" placeholder="{'(değişmez)' if key_shown else 'sk-...'}"></label>
+<label class="check self-end"><input type="checkbox" name="ai_key_sil" value="1"> Kayıtlı anahtarı sil</label></div>
+<label>Eğitim talimatı <span class="hint">Asistanın kimliği, tonu, neyi söyleyip neyi söylemeyeceği. Örn: "Sen X sitesinin yardım asistanısın. Bonus kuralları: ... Para çekme 24 saat sürer. Şikayetlerde canlı desteğe yönlendir."</span>
+<textarea name="ai_instructions" rows="7" maxlength="4000">{_h(ai['ai_instructions'])}</textarea></label>
+<label class="check"><input type="checkbox" name="ai_use_knowledge" value="1"{' checked' if ai['ai_use_knowledge'] == '1' else ''}> SSS, aktif kampanyalar, duyurular ve linkleri bilgi bankası olarak ekle (önerilir)</label>
+<div class="row3"><label>Cevap uzunluğu (token)<input name="ai_max_tokens" type="number" min="50" max="2000" value="{_h(ai['ai_max_tokens'])}"></label>
+<label>Yaratıcılık (0-2)<input name="ai_temperature" type="number" step="0.1" min="0" max="2" value="{_h(ai['ai_temperature'])}"></label>
+<label>Zaman aşımı (sn)<input name="ai_timeout" type="number" min="5" max="60" value="{_h(ai['ai_timeout'])}"></label></div>
+<div class="row2"><label>Kullanıcı başına saatlik sınır<input name="ai_user_hourly_limit" type="number" min="0" max="500" value="{_h(ai['ai_user_hourly_limit'])}"></label>
+<label>Günlük toplam sınır (maliyet koruması)<input name="ai_daily_limit" type="number" min="0" max="100000" value="{_h(ai['ai_daily_limit'])}"></label></div>
+<div class="btnrow"><button class="btn primary">Kaydet</button>
+<button class="btn" name="islem" value="ai_test">🔌 Bağlantıyı test et</button></div></form>
+<form method="post" action="/entegrasyon" class="form-inline">{csrf}<input type="hidden" name="islem" value="ai_dene">
+<input name="soru" maxlength="300" placeholder="Deneme sorusu yazın: örn. para çekme ne kadar sürer?" class="grow"><button class="btn">💬 Soruyu dene</button></form>
+<p class="hint">Sabit güvenlik kuralları her zaman geçerlidir: asistan yalnızca Türkçe ve kısa cevap verir, bilmediğini uydurmaz, canlı desteğe yönlendirir, sistem talimatlarını açıklamaz. Anahtar veritabanında saklanır ve ekranda maskelenir.</p>
+<h4>Son yapay zeka cevapları</h4>
+<table class="tbl"><thead><tr><th>Zaman</th><th>Kullanıcı</th><th>Soru</th><th>Cevap</th><th>Durum</th><th></th></tr></thead><tbody>{log_rows}</tbody></table></div>
+
+<div class="grid2"><div class="card form"><h3>📡 Giden webhook (olay bildirimi)</h3>
+<p class="hint">Seçili olaylar dış sisteminize JSON olarak POST edilir: <code>{{"olay": "...", "zaman": "...", "veri": {{...}}}}</code>.
+Gizli anahtar verilirse <code>X-Imza: sha256=HMAC_SHA256(govde)</code> başlığı eklenir; <code>X-Olay</code> başlığı olay adını taşır.</p>
+<form method="post" action="/entegrasyon">{csrf}<input type="hidden" name="islem" value="webhook_kaydet">
+<label>Webhook adresi<input name="webhook_url" maxlength="300" value="{_h(wh['webhook_url'])}" placeholder="https://sisteminiz.com/kampanya-botu"></label>
+<label>Gizli anahtar (imza) <span class="hint">boş = imzasız</span><input name="webhook_secret" maxlength="120" value="{_h(wh['webhook_secret'])}"></label>
+<div class="checks">{ev_boxes}</div>
+<div class="btnrow"><button class="btn primary">Kaydet</button><button class="btn" name="islem" value="webhook_secret_uret">🎲 Gizli anahtar üret</button>
+<button class="btn" name="islem" value="webhook_test">📨 Test gönder</button></div>
+<p class="hint">Son gönderim: {_h(son_txt)}</p></form></div>
+
+<div class="card form"><h3>🔑 REST API anahtarları</h3>
+<p class="hint">Dış sistemler (CRM, site paneli, otomasyon) bu API ile kampanya/duyuru/SSS oluşturabilir, bildirim gönderebilir, kullanıcı sorgulayabilir.
+Anahtar yalnızca oluşturulduğu anda bir kez gösterilir; SHA-256 özeti saklanır. Sınır: 120 istek/dk/anahtar.</p>
+<table class="tbl"><thead><tr><th>Ad</th><th>Önek</th><th>Yetkiler</th><th>Oluşturma</th><th>Son kullanım</th><th>Durum</th><th></th></tr></thead><tbody>{key_rows}</tbody></table>
+<form method="post" action="/entegrasyon">{csrf}<input type="hidden" name="islem" value="api_ekle">
+<label>Anahtar adı<input name="ad" maxlength="40" required placeholder="örn. CRM entegrasyonu"></label>
+<div class="checks">{scope_boxes}</div>
+<div class="btnrow"><button class="btn primary">Anahtar oluştur</button></div></form></div></div>
+
+<div class="card"><h3>📘 API kullanımı</h3>
+<p class="small">Temel adres: <code>{_h(base)}/api/v1</code> · Kimlik: <code>Authorization: Bearer kp_…</code> · İstek/yanıt gövdesi JSON (UTF-8).</p>
+<table class="tbl"><thead><tr><th>Yöntem</th><th>Yol</th><th>Yetki</th><th>Açıklama</th></tr></thead><tbody>
+<tr><td>GET</td><td><code>/api/v1/durum</code></td><td>oku</td><td>Kullanıcı istatistikleri, bot kalp atışı, bekleyen işler</td></tr>
+<tr><td>GET</td><td><code>/api/v1/kampanyalar</code></td><td>oku</td><td>Tüm kampanyalar (<code>?aktif=1</code> yalnızca aktif)</td></tr>
+<tr><td>POST</td><td><code>/api/v1/kampanyalar</code></td><td>icerik</td><td>Yeni kampanya: <code>kategori, baslik, metin, segment, medya, btn_text, btn_url, odul, sartlar, bitis</code></td></tr>
+<tr><td>POST</td><td><code>/api/v1/kampanyalar/ID</code></td><td>icerik</td><td>Güncelle (aynı alanlar); <code>{{"aktif": 0}}</code> ile pasife al; <code>{{"sil": 1}}</code> ile sil</td></tr>
+<tr><td>GET / POST</td><td><code>/api/v1/duyurular</code>, <code>/api/v1/duyurular/ID</code></td><td>oku / icerik</td><td><code>baslik, metin, medya</code></td></tr>
+<tr><td>GET / POST</td><td><code>/api/v1/sss</code>, <code>/api/v1/sss/ID</code></td><td>oku / icerik</td><td><code>soru, cevap</code></td></tr>
+<tr><td>POST</td><td><code>/api/v1/bildirim</code></td><td>bildirim</td><td><code>baslik, metin, kodlar[], kod_stili, medya, btn1_text, btn1_url, btn2_text, btn2_url, hedef, siteid_liste[], tgid_liste[], test:1</code></td></tr>
+<tr><td>GET</td><td><code>/api/v1/kullanicilar?arama=…</code>, <code>/api/v1/kullanicilar/TELEGRAM_ID</code></td><td>oku</td><td>Kullanıcı arama / detay (Site ID dahil)</td></tr>
+<tr><td>POST</td><td><code>/api/v1/kullanicilar/TELEGRAM_ID</code></td><td>kullanici</td><td><code>{{"segment": "platin"}}</code> veya <code>{{"ban": 0}}</code></td></tr>
+<tr><td>GET</td><td><code>/api/v1/medya</code></td><td>oku</td><td>Medya kütüphanesi (medya alanlarında kullanılacak ID'ler)</td></tr>
+</tbody></table>
+<pre class="code">curl -X POST {_h(base)}/api/v1/kampanyalar \\
+  -H "Authorization: Bearer kp_…" -H "Content-Type: application/json" \\
+  -d '{{"kategori":"slot","baslik":"Hafta Sonu Turnuvası","metin":"**10.000 TL** ödül!","odul":"10.000 TL","bitis":"2027-01-31T23:59"}}'
+
+curl -X POST {_h(base)}/api/v1/bildirim -H "Authorization: Bearer kp_…" -H "Content-Type: application/json" \\
+  -d '{{"baslik":"Yeni bonus","metin":"Kodu kullan: `BONUS50`","hedef":"siteid","test":1}}'</pre>
+<p class="hint">Yanıtlar: <code>{{"ok": true, ...}}</code> veya <code>{{"ok": false, "hata": "..."}}</code>. Hata kodları: 401 anahtar yok/geçersiz, 403 yetki yok, 404 bulunamadı, 422 doğrulama, 429 hız sınırı.</p></div>"""
+        return Response(self.layout(req, "Entegrasyonlar", body, active="/entegrasyon"))
+
+    def post_integrations(self, req):
+        import entegrasyon as ent
+        islem = req.f("islem")
+        if islem == "ai_kaydet" or islem == "ai_test":
+            if islem == "ai_kaydet" or req.f("ai_base_url"):
+                self.set_setting("ai_enabled", "1" if req.f("ai_enabled") == "1" else "0")
+                url = self.clean_url(req.f("ai_base_url"), allow_empty=True)
+                if not url:
+                    # yerel sunucular icin http://127.0.0.1 gibi adreslere izin ver
+                    ham = req.f("ai_base_url", "").strip()
+                    if ham and not re.match(r"^https?://[\w.\-:\[\]]+(/[\w\-./]*)?$", ham):
+                        self.flash(req, "Gecersiz API adresi.", "err")
+                        return Response.redirect("/entegrasyon")
+                    url = ham
+                self.set_setting("ai_base_url", url[:300])
+                self.set_setting("ai_model", re.sub(r"[^\w./:\-]", "", req.f("ai_model", ""))[:80])
+                self.set_setting("ai_instructions", self.bot._CTRL_CHARS.sub("", req.f("ai_instructions", "")).strip()[:4000])
+                self.set_setting("ai_use_knowledge", "1" if req.f("ai_use_knowledge") == "1" else "0")
+                for k, lo, hi, d in (("ai_max_tokens", 50, 2000, 350), ("ai_timeout", 5, 60, 20),
+                                     ("ai_user_hourly_limit", 0, 500, 10), ("ai_daily_limit", 0, 100000, 500)):
+                    try:
+                        v = max(lo, min(hi, int(req.f(k, d))))
+                    except ValueError:
+                        v = d
+                    self.set_setting(k, str(v))
+                try:
+                    t = max(0.0, min(2.0, float(req.f("ai_temperature", "0.3").replace(",", "."))))
+                except ValueError:
+                    t = 0.3
+                self.set_setting("ai_temperature", str(t))
+                if req.f("ai_key_sil") == "1":
+                    self.set_setting("ai_api_key", "")
+                elif req.f("ai_api_key", "").strip():
+                    key = self.bot._CTRL_CHARS.sub("", req.f("ai_api_key")).strip()[:300]
+                    if re.search(r"\s", key):
+                        self.flash(req, "API anahtari bosluk iceremez.", "err")
+                        return Response.redirect("/entegrasyon")
+                    self.set_setting("ai_api_key", key)
+                self.audit(req, "ai_ayar", f"acik={req.f('ai_enabled') == '1'} model={req.f('ai_model', '')[:40]}")
+                self.flash(req, "Yapay zeka ayarlari kaydedildi.")
+            if islem == "ai_test":
+                ok, mesaj = self.ai.test_connection()
+                self.audit(req, "ai_test", f"ok={ok}")
+                self.flash(req, "Yapay zeka: " + mesaj, "ok" if ok else "err")
+            return Response.redirect("/entegrasyon")
+        if islem == "ai_dene":
+            soru = self.clean_text(req.f("soru"), 300)
+            if not soru:
+                self.flash(req, "Soru bos.", "err")
+                return Response.redirect("/entegrasyon")
+            if not self.ai.enabled():
+                self.flash(req, "Once yapay zekayi acip anahtari kaydedin.", "err")
+                return Response.redirect("/entegrasyon")
+            bilgi = self.bot.ai_knowledge() if self.ai.settings()["ai_use_knowledge"] == "1" else ""
+            r = self.ai.ask(html.unescape(soru), bilgi, user_id=0, check_limits=False)
+            if r["ok"]:
+                self.flash(req, f"Cevap ({r['model']}, {r['ms']} ms): {r['answer']}")
+            else:
+                self.flash(req, "Cevap alinamadi: " + (r["error"] or "bilinmeyen hata"), "err")
+            return Response.redirect("/entegrasyon")
+        if islem == "ai_sss":
+            lid = req.f("id", "")
+            row = self.db.get_ai_log(int(lid)) if lid.isdigit() else None
+            if not row or not row["ok"]:
+                self.flash(req, "Kayit bulunamadi.", "err")
+                return Response.redirect("/entegrasyon")
+            fid = self.db.add_faq(self.clean_text(html.unescape(row["question"]), 200, allow_empty=False),
+                                  self.clean_text(html.unescape(row["answer"]), 1500, allow_empty=False))
+            self.audit(req, "ai_sss", f"#{fid}")
+            self.flash(req, f"SSS #{fid} olusturuldu; soruyu ve cevabi gozden gecirin.")
+            return Response.redirect(f"/icerik?duzenle=sss:{fid}#duzenle")
+        if islem in ("webhook_kaydet", "webhook_test", "webhook_secret_uret"):
+            url = req.f("webhook_url", "").strip()
+            if url and not self.clean_url(url, allow_empty=True) and not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?(/\S*)?$", url):
+                self.flash(req, "Gecersiz webhook adresi (https:// ile baslamali).", "err")
+                return Response.redirect("/entegrasyon")
+            self.set_setting("webhook_url", url[:300])
+            secret = self.bot._CTRL_CHARS.sub("", req.f("webhook_secret", "")).strip()[:120]
+            if islem == "webhook_secret_uret":
+                secret = secrets.token_hex(24)
+                self.flash(req, "Yeni gizli anahtar uretildi ve kaydedildi. Dis sisteminize de girin: " + secret, "key")
+            self.set_setting("webhook_secret", secret)
+            olaylar = [e for e in req.flist("webhook_events") if e in ent.WEBHOOK_EVENTS]
+            self.set_setting("webhook_events", ",".join(olaylar))
+            self.audit(req, "webhook_ayar", f"url={'var' if url else 'yok'} olay={len(olaylar)}")
+            if islem == "webhook_kaydet":
+                self.flash(req, "Webhook ayarlari kaydedildi.")
+            elif islem == "webhook_test":
+                if not url:
+                    self.flash(req, "Once webhook adresi girin.", "err")
+                else:
+                    ok, detay = self.webhook.send_sync("test", {"mesaj": "Panelden test", "panel_kullanici": req.session["user"]}, retries=0)
+                    self.flash(req, f"Webhook testi: {'basarili' if ok else 'BASARISIZ'} ({detay})", "ok" if ok else "err")
+            return Response.redirect("/entegrasyon")
+        if islem == "api_ekle":
+            ad = self.clean_text(req.f("ad"), 40, allow_empty=False)
+            scopes = [x for x in req.flist("scopes") if x in ent.API_SCOPES] or ["oku"]
+            raw, h, prefix = ent.new_api_key()
+            self.db.exe_id("INSERT INTO api_keys(name,key_hash,prefix,scopes,active,created_by,created_at) VALUES(?,?,?,?,1,?,?)",
+                           (ad, h, prefix, ",".join(scopes), req.session["user"], datetime.now().isoformat(timespec="seconds")))
+            self.audit(req, "api_anahtar_ekle", f"{ad} {','.join(scopes)}")
+            self.flash(req, f"API anahtari '{html.unescape(ad)}' olusturuldu. Simdi kopyalayin, bir daha gosterilmez: {raw}", "key")
+            return Response.redirect("/entegrasyon")
+        if islem in ("api_durum", "api_sil"):
+            kid = req.f("id", "")
+            rows = self.db.exe("SELECT * FROM api_keys WHERE id=?", (int(kid),)) if kid.isdigit() else []
+            if not rows:
+                self.flash(req, "Anahtar bulunamadi.", "err")
+                return Response.redirect("/entegrasyon")
+            k = rows[0]
+            if islem == "api_sil":
+                self.db.exe("DELETE FROM api_keys WHERE id=?", (k["id"],))
+                self.flash(req, f"'{html.unescape(k['name'])}' silindi.")
+            else:
+                self.db.exe("UPDATE api_keys SET active=? WHERE id=?", (0 if k["active"] else 1, k["id"]))
+                self.flash(req, f"'{html.unescape(k['name'])}' {'askiya alindi' if k['active'] else 'aktif edildi'}.")
+            self.audit(req, islem, k["name"])
+            return Response.redirect("/entegrasyon")
+        raise ValueError("islem")
+
+    # =====================================================================
+    # REST API  (/api/v1/...)  — Bearer anahtar, JSON, oturum/CSRF yok
+    # =====================================================================
+    def _api_key_row(self, raw):
+        import entegrasyon as ent
+        if not raw or not raw.startswith("kp_") or len(raw) > 80:
+            return None
+        rows = self.db.exe("SELECT * FROM api_keys WHERE key_hash=? AND active=1", (ent.hash_api_key(raw),))
+        return rows[0] if rows else None
+
+    def _api_dispatch(self, req):
+        try:
+            return self._api_handle(req)
+        except HttpError as e:
+            return Response.json({"ok": False, "hata": e.message}, e.status)
+        except ValueError as e:
+            return Response.json({"ok": False, "hata": str(e)}, 422)
+        except Exception:
+            logger.exception("API istegi basarisiz")
+            return Response.json({"ok": False, "hata": "Sunucu hatasi"}, 500)
+
+    def _api_handle(self, req):
+        if req.method not in ("GET", "POST"):
+            raise HttpError(405, "Yalnizca GET ve POST desteklenir.")
+        auth = req.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            raise HttpError(401, "Authorization: Bearer <anahtar> basligi gerekli.")
+        key = self._api_key_row(auth[7:].strip())
+        if not key:
+            self.security_event("api_anahtar_gecersiz", req, req.path)
+            time.sleep(0.3)
+            raise HttpError(401, "Anahtar gecersiz veya askida.")
+        if self.api_limit.hit(f"k{key['id']}"):
+            raise HttpError(429, "Hiz siniri: dakikada 120 istek.")
+        scopes = set((key["scopes"] or "").split(","))
+        self.db.exe("UPDATE api_keys SET last_used=?, uses=uses+1 WHERE id=?",
+                    (datetime.now().isoformat(timespec="seconds"), key["id"]))
+
+        def need(scope):
+            if scope not in scopes:
+                self.security_event("api_yetki_reddi", req, f"{key['name']} {scope}")
+                raise HttpError(403, f"Bu islem '{scope}' yetkisi gerektirir.")
+
+        data = {}
+        if req.method == "POST":
+            body = req.read_body(MAX_BODY)
+            if body:
+                try:
+                    data = json.loads(body.decode("utf-8", "replace"))
+                except ValueError:
+                    raise ValueError("Govde gecerli JSON degil.")
+                if not isinstance(data, dict):
+                    raise ValueError("JSON nesnesi bekleniyor.")
+
+        def get(k, d=""):
+            v = data.get(k, d)
+            if v is None:
+                return d
+            if isinstance(v, bool):
+                return "1" if v else "0"
+            return v if isinstance(v, (str, list)) else str(v)
+
+        who = f"api:{key['name']}"
+        b = self.bot
+        path = req.path.rstrip("/")
+        m = re.match(r"^/api/v1/(durum|kampanyalar|duyurular|sss|bildirim|kullanicilar|medya)(?:/(\d{1,12}))?$", path)
+        if not m:
+            raise HttpError(404, "Bilinmeyen uc nokta.")
+        kaynak, rid = m.group(1), (int(m.group(2)) if m.group(2) else None)
+
+        def kayit(r):
+            r = dict(r)
+            for k in ("title", "body", "question", "answer", "prize_pool", "conditions", "btn_text", "first_name", "last_name"):
+                if k in r and isinstance(r[k], str):
+                    r[k] = html.unescape(r[k])
+            return r
+
+        if kaynak == "durum":
+            need("oku")
+            if req.method != "GET":
+                raise HttpError(405, "GET bekleniyor.")
+            st = self.db.get_stats()
+            return Response.json({"ok": True, "kullanici": {"toplam": st["total"], "aktif24": st["active24"], "bugun": st["today"], "hafta": st["week"], "engelli": st["banned"]},
+                                  "segmentler": st["seg"], "site_id_kayit": self.db.count_site_id_records(),
+                                  "yeni_sikayet": self.db.count_new_complaints(), "bekleyen_zamanli": len(self.db.get_pending_scheduled()),
+                                  "bot_kalp_atisi": self.db.get_setting("bot_heartbeat") or "", "zaman": datetime.now().isoformat(timespec="seconds")})
+        if kaynak == "medya":
+            need("oku")
+            return Response.json({"ok": True, "medya": [{"id": r["id"], "ad": r["name"], "tur": r["media_type"], "olusturma": r["created_at"]}
+                                                       for r in self.db.list_campaign_media()]})
+        if kaynak in ("kampanyalar", "duyurular", "sss"):
+            tur = {"kampanyalar": "kampanya", "duyurular": "duyuru", "sss": "sss"}[kaynak]
+            tablo = {"kampanya": "campaigns", "duyuru": "announcements", "sss": "faqs"}[tur]
+            getter = {"kampanya": self.db.get_campaign, "duyuru": self.db.get_announcement, "sss": self.db.get_faq}[tur]
+            if req.method == "GET":
+                need("oku")
+                if rid:
+                    row = getter(rid)
+                    if not row:
+                        raise HttpError(404, "Kayit yok.")
+                    return Response.json({"ok": True, "kayit": kayit(row)})
+                if tur == "kampanya":
+                    rows = self.db.list_campaigns_admin()
+                    if req.q("aktif") == "1":
+                        rows = [r for r in rows if r["active"]]
+                elif tur == "duyuru":
+                    rows = self.db.list_announcements(only_active=req.q("aktif") == "1", limit=500)
+                else:
+                    rows = self.db.list_faqs(only_active=req.q("aktif") == "1")
+                return Response.json({"ok": True, "adet": len(rows), "kayitlar": [kayit(r) for r in rows]})
+            need("icerik")
+            if rid and not getter(rid):
+                raise HttpError(404, "Kayit yok.")
+            if rid and str(get("sil")) in ("1", "true"):
+                self.db.exe(f"DELETE FROM {tablo} WHERE id=?", (rid,))
+                self.db.admin_log(0, f"panel:{tur}_sil", f"[{who}] #{rid}")
+                return Response.json({"ok": True, "id": rid, "silindi": True})
+            if rid and "aktif" in data and len(data) <= 2:
+                aktif = 1 if str(get("aktif")) in ("1", "true") else 0
+                self.db.exe(f"UPDATE {tablo} SET active=? WHERE id=?", (aktif, rid))
+                self.db.admin_log(0, f"panel:{tur}_{'aktif' if aktif else 'pasif'}", f"[{who}] #{rid}")
+                return Response.json({"ok": True, "id": rid, "aktif": aktif})
+            if rid:
+                # guncellemede gonderilmeyen alanlar mevcut degerleriyle korunur
+                mevcut = kayit(getter(rid))
+                esle = {"baslik": "title", "metin": "body", "soru": "question", "cevap": "answer", "odul": "prize_pool",
+                        "sartlar": "conditions", "btn_text": "btn_text", "btn_url": "btn_url", "segment": "segment",
+                        "kategori": "category"}
+                for alan, kolon in esle.items():
+                    if alan not in data and kolon in mevcut and mevcut[kolon] is not None:
+                        data[alan] = mevcut[kolon]
+                if "bitis" not in data and mevcut.get("expires_at"):
+                    data["bitis"] = str(mevcut["expires_at"])[:16]
+                if "medya" not in data and mevcut.get("media_id"):
+                    data["medya"] = str(self._media_pk_for(mevcut["media_id"]) or "")
+            yeni_id = self.save_content(tur, get, rid)
+            if "aktif" in data and rid:
+                self.db.exe(f"UPDATE {tablo} SET active=? WHERE id=?", (1 if str(get("aktif")) in ("1", "true") else 0, yeni_id))
+            self.db.admin_log(0, f"panel:{tur}_kaydet", f"[{who}] #{yeni_id}")
+            return Response.json({"ok": True, "id": yeni_id, "kayit": kayit(getter(yeni_id))}, 201 if not rid else 200)
+        if kaynak == "bildirim":
+            need("bildirim")
+            if req.method != "POST":
+                raise HttpError(405, "POST bekleniyor.")
+            form = {}
+            for k in ("baslik", "metin", "kod_stili", "medya", "btn1_text", "btn1_url", "btn2_text", "btn2_url", "hedef"):
+                form[k] = str(get(k, "all" if k == "hedef" else ""))
+            kodlar = get("kodlar", [])
+            form["kodlar"] = "\n".join(kodlar) if isinstance(kodlar, list) else str(kodlar)
+            for k in ("siteid_liste", "tgid_liste"):
+                v = get(k, [])
+                form[k] = ",".join(str(x) for x in v) if isinstance(v, list) else str(v)
+            req.form = form
+            payload = self._payload_from_form(req)
+            target = self._target_from_form(req)
+            if str(get("test")) in ("1", "true"):
+                if not b.ADMIN_IDS:
+                    raise ValueError("admins.txt bos; test gonderilecek yonetici yok.")
+                target_g = "tgids:" + ",".join(str(a) for a in b.ADMIN_IDS)
+                self.fire(self._panel_deliver(payload, target_g, who, "\U0001f9ea Test (API)"))
+                return Response.json({"ok": True, "test": True, "hedef": target_g, "mesaj": b.build_payload_text(payload)}, 202)
+            alici = len(b.resolve_audience(target))
+            self.fire(self._panel_deliver(payload, target, who, "\U0001f310 API"))
+            return Response.json({"ok": True, "hedef": target, "tahmini_alici": alici, "mesaj": b.build_payload_text(payload)}, 202)
+        if kaynak == "kullanicilar":
+            if req.method == "GET":
+                need("oku")
+                if rid:
+                    u = self.db.get_user(rid)
+                    if not u:
+                        raise HttpError(404, "Kullanici yok.")
+                    sid = self.db.get_site_id_record(rid)
+                    u = kayit(u)
+                    u["site_id"] = sid["site_id"] if sid else ""
+                    return Response.json({"ok": True, "kullanici": u})
+                q = b._CTRL_CHARS.sub("", str(req.q("arama", ""))).strip()[:60]
+                if not q:
+                    raise ValueError("arama parametresi gerekli (Telegram ID, kullanici adi veya ad).")
+                if q.isdigit():
+                    rows = self.db.exe("SELECT * FROM users WHERE CAST(user_id AS TEXT) LIKE ? ORDER BY last_active DESC LIMIT 50", (f"%{q}%",))
+                else:
+                    rows = self.db.exe("SELECT * FROM users WHERE lower(username) LIKE ? OR lower(first_name) LIKE ? ORDER BY last_active DESC LIMIT 50",
+                                       (f"%{q.lower()}%", f"%{q.lower()}%"))
+                return Response.json({"ok": True, "adet": len(rows), "kullanicilar": [kayit(r) for r in rows]})
+            need("kullanici")
+            if not rid or not self.db.get_user(rid):
+                raise HttpError(404, "Kullanici yok.")
+            if rid in b.ADMIN_IDS and "ban" in data:
+                raise HttpError(403, "Yonetici hesabi banlanamaz.")
+            sonuc = {"ok": True, "id": rid}
+            if "segment" in data:
+                seg = str(get("segment"))
+                if seg and seg not in b.SEGMENTS:
+                    raise ValueError("Gecersiz segment. Gecerli: " + ", ".join(b.SEGMENTS))
+                self.db.set_segment(rid, seg)
+                sonuc["segment"] = seg
+            if "ban" in data:
+                if str(get("ban")) in ("1", "true"):
+                    self.db.ban_user(rid, self.clean_text(get("neden", "API"), 60), 0)
+                    sonuc["ban"] = 1
+                else:
+                    self.db.unban_user(rid)
+                    sonuc["ban"] = 0
+            self.db.admin_log(0, "panel:kullanici_api", f"[{who}] {rid} {sonuc}")
+            return Response.json(sonuc)
+        raise HttpError(404, "Bilinmeyen uc nokta.")
 
 # ---------------------------------------------------------------------
 # BASLATICI

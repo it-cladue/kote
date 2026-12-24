@@ -587,6 +587,38 @@ class Database:
                 note TEXT DEFAULT '',
                 status TEXT DEFAULT 'yeni',
                 created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS panel_users(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL DEFAULT '',
+                role TEXT NOT NULL DEFAULT 'izleyici',
+                active INTEGER DEFAULT 1,
+                tg_id INTEGER DEFAULT 0,
+                must_change INTEGER DEFAULT 0,
+                created_by TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                last_login TEXT DEFAULT '');
+            CREATE TABLE IF NOT EXISTS api_keys(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                key_hash TEXT NOT NULL UNIQUE,
+                prefix TEXT NOT NULL,
+                scopes TEXT NOT NULL DEFAULT 'oku',
+                active INTEGER DEFAULT 1,
+                created_by TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                last_used TEXT DEFAULT '',
+                uses INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS ai_logs(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                question TEXT NOT NULL,
+                answer TEXT DEFAULT '',
+                model TEXT DEFAULT '',
+                ms INTEGER DEFAULT 0,
+                ok INTEGER DEFAULT 1,
+                created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_ai_logs_created ON ai_logs(created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_screenshots_user ON screenshots(user_id, created_at);
             CREATE INDEX IF NOT EXISTS idx_screenshots_status ON screenshots(status);
             CREATE INDEX IF NOT EXISTS idx_campaigns_cat ON campaigns(category, active);
@@ -830,6 +862,22 @@ class Database:
     def get_faq(self, fid):
         r = self.exe("SELECT * FROM faqs WHERE id=?", (fid,))
         return r[0] if r else None
+    # --- Yapay zeka kayitlari ---
+    def add_ai_log(self, uid, question, answer, model="", ms=0, ok=True):
+        return self.exe_id("INSERT INTO ai_logs(user_id,question,answer,model,ms,ok,created_at) VALUES(?,?,?,?,?,?,?)",
+            (uid, str(question)[:1500], str(answer)[:3000], model[:60], int(ms), 1 if ok else 0,
+             datetime.now().isoformat(timespec="seconds")))
+    def list_ai_logs(self, limit=50):
+        return self.exe("SELECT * FROM ai_logs ORDER BY id DESC LIMIT ?", (limit,))
+    def get_ai_log(self, lid):
+        r = self.exe("SELECT * FROM ai_logs WHERE id=?", (lid,))
+        return r[0] if r else None
+    def count_ai_logs(self, day=None):
+        if day:
+            r = self.exe("SELECT COUNT(*) n FROM ai_logs WHERE created_at LIKE ?", (f"{day}%",))
+        else:
+            r = self.exe("SELECT COUNT(*) n FROM ai_logs")
+        return r[0]["n"] if r else 0
     def delete_faq(self, fid):
         self.exe("DELETE FROM faqs WHERE id=?", (fid,))
     # --- Ayar ---
@@ -1005,6 +1053,32 @@ db = Database()
 # === PANELDEN CANLI AYAR OKUMA ===
 # Web paneli ve /admin, config.txt ile gelen bazi degerleri veritabanina yazar;
 # bot bu degerleri yeniden baslatilmadan kullanir. DB'de yoksa config degeri gecerli.
+import entegrasyon as _entegrasyon
+AI = _entegrasyon.AIBridge(lambda k: db.get_setting(k))
+WEBHOOK = _entegrasyon.Webhook(lambda k: db.get_setting(k))
+
+def ai_knowledge():
+    """Yapay zeka icin bilgi bankasi: SSS, aktif kampanyalar, duyurular, temel linkler."""
+    links = {}
+    for ad, key, varsayilan in (("Giris adresi", "giris_link", DEFAULT_GIRIS_LINK),
+                                ("Canli destek", "support_link", DEFAULT_SUPPORT_LINK),
+                                ("Kayit adresi", "register_link", "")):
+        try:
+            val = (db.get_setting(key) or varsayilan or "").strip()
+        except Exception:
+            val = varsayilan or ""
+        links[ad] = val
+    bot_adi = _live("bot_name", BOT_NAME) if "BOT_NAME" in globals() else ""
+    return _entegrasyon.build_knowledge(db, bot_adi, links)
+
+def webhook_event(event, **data):
+    """Dis sisteme olay bildirimi (ayar kapaliysa sessizce atlanir, asla hata firlatmaz)."""
+    try:
+        return WEBHOOK.fire(event, data)
+    except Exception as exc:
+        logger.debug(f"[WEBHOOK] {event}: {exc}")
+        return False
+
 def _live(key, fallback=""):
     try:
         val = db.get_setting(key)
@@ -1614,9 +1688,12 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     if await guard_flood(update, context, is_command=True, cmd="/start"):
         return ConversationHandler.END
+    _yeni_mi = db.get_user(user.id) is None
     db.add_user(user.id, user.username, user.first_name, user.last_name, getattr(user, "language_code", ""))
     db.inc_msg(user.id)
     db.log(user.id, "start")
+    if _yeni_mi:
+        webhook_event("yeni_kullanici", user_id=user.id, username=user.username or "", ad=user.first_name or "")
     context.user_data.pop("pending_site_id", None)
     # Yarim kalmis ekran goruntusu akisi varsa birak (akis /start'i yutmaz; Site ID
     # kaydi eskisi gibi calisir). Kalan durum, bir sonraki mesajda sessizce kapanir.
@@ -1742,6 +1819,7 @@ async def site_id_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     user = update.effective_user
     db.upsert_site_id(user.id, user.username, user.first_name, user.last_name, site_id)
+    webhook_event("site_id", user_id=user.id, username=user.username or "", site_id=site_id)
     export_error = None
     try:
         await asyncio.to_thread(export_site_id_records)
@@ -4107,6 +4185,8 @@ _RICH_TOKEN_RULES = [
     (re.compile(r"(?<![\w+])\+\+(?!\s)(.+?)(?<!\s)\+\+(?![\w+])", re.S), r"<u>\1</u>"),
     (re.compile(r"~~(.+?)~~", re.S), r"<s>\1</s>"),
     (re.compile(r"\|\|(.+?)\|\|", re.S), r"<tg-spoiler>\1</tg-spoiler>"),
+    # `kod` -> tek dokunusla kopyalanabilir metin (promosyon kodu, adres...)
+    (re.compile(r"`([^`\n]{1,120}?)`"), r"<code>\1</code>"),
 ]
 
 _HTML_TAG_SPLIT = re.compile(r"(<[^>]*>)")
@@ -4128,7 +4208,7 @@ def render_rich_tokens(text):
     return "".join(parts)
 
 RICH_TEXT_HELP = ("Vurgu: <code>**kalin**</code> <code>__italik__</code> <code>++alti cizili++</code> "
-    "<code>~~ustu cizili~~</code> <code>||gizli||</code>\n"
+    "<code>~~ustu cizili~~</code> <code>||gizli||</code> <code>`kopyalanabilir`</code>\n"
     "Tiklanabilir yazi: <code>[[TIKLA|https://site.com]]</code>\n"
     "<i>Not: Telegram yazi rengi ve punto boyutu desteklemez; kalin + emoji kullanin.</i>")
 
@@ -4225,6 +4305,7 @@ def _log_broadcast(kind, target, ok, fail, total, payload=None, admin_id=0):
         db.add_broadcast_log(kind, str(target), ok, fail, total, pj[:8000], admin_id)
     except Exception as e:
         logger.warning(f"[GECMIS] kayit yazilamadi: {e}")
+    webhook_event("bildirim", tur=str(kind)[:40], hedef=str(target)[:60], basarili=ok, basarisiz=fail, toplam=total)
 
 async def deliver_payload(context, payload, target):
     users = resolve_audience(target)
@@ -5690,6 +5771,7 @@ async def _finalize_complaint(update, context):
         except Exception as e:
             logger.warning(f"[COMPLAINT] gorsel: {e}"); image_filename = ""
     cid = db.add_complaint(user.id, user.username, user.first_name, cmp.get("text",""), image_filename)
+    webhook_event("sikayet", id=cid, user_id=user.id, username=user.username or "", metin=str(cmp.get("text",""))[:500], gorsel=bool(image_filename))
     append_complaint_file(cid, user.id, user.username, user.first_name, cmp.get("text",""), image_filename)
     db.log(user.id, "complaint", str(cid))
     await update.message.reply_text(box_message("ALINDI", f"\u2705 Sikayetiniz #{cid} kaydedildi. En kisa surede ilgilenecegiz.","\U0001f64f"), parse_mode=ParseMode.HTML)
@@ -6255,6 +6337,7 @@ async def _ss_save(context, user, chat_id):
     sid = db.add_screenshot(user.id, user.username, user.first_name, cat["key"], cat["label"],
                             fields_json, fname, ss.get("note", ""))
     _ss_append_csv(sid, user, cat, values, fname, when)
+    webhook_event("ekran_goruntusu", id=sid, user_id=user.id, username=user.username or "", kategori=cat["key"], dosya=fname)
     db.log(user.id, "screenshot", f"#{sid} {fname}")
     logger.info(f"[EKRAN] {user.id} -> #{sid} {fname}")
     bilgiler = "\n".join(f"• {sanitize_input(l, 30)}: <code>{sanitize_input(v, 60)}</code>"
@@ -7138,6 +7221,31 @@ async def _assistant_reply(update, context, raw):
         await update.message.reply_text(text, parse_mode=ParseMode.HTML,
             reply_markup=kb, disable_web_page_preview=True)
         return True
+    # Dis yapay zeka (panelden acildiysa): egitim talimati + bilgi bankasiyla cevap
+    if AI.enabled():
+        try:
+            sonuc = await asyncio.to_thread(AI.ask, raw, ai_knowledge(), user.id)
+        except Exception as exc:
+            logger.warning(f"[AI] {exc}")
+            sonuc = {"ok": False, "error": str(exc), "answer": "", "ms": 0, "model": ""}
+        if sonuc.get("ok") and sonuc.get("answer"):
+            cevap = sanitize_input(sonuc["answer"], 3000)
+            try:
+                db.add_ai_log(user.id, raw, sonuc["answer"], sonuc.get("model", ""), sonuc.get("ms", 0), True)
+                db.log(user.id, "smart_route", "ai")
+            except Exception:
+                pass
+            webhook_event("ai_soru", user_id=user.id, soru=raw[:500], cevap=sonuc["answer"][:1000], model=sonuc.get("model", ""))
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("❓ Tüm Sorular", callback_data="um_faq"),
+                                        InlineKeyboardButton("💬 Canlı Destek", callback_data="um_destek")]])
+            await update.message.reply_text(box_message("ASİSTAN 🤖", cevap, "💡"),
+                parse_mode=ParseMode.HTML, reply_markup=kb, disable_web_page_preview=True)
+            return True
+        if sonuc.get("error") not in ("saatlik_sinir", "gunluk_sinir", "kapali", ""):
+            try:
+                db.add_ai_log(user.id, raw, sonuc.get("error", ""), sonuc.get("model", ""), sonuc.get("ms", 0), False)
+            except Exception:
+                pass
     # Hicbir sey eslesmedi: kibar yonlendirme (destek merkezi)
     metin, kb = _destek_screen()
     await update.message.reply_text(

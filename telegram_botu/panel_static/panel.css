@@ -130,3 +130,18 @@ body.bare{display:flex;align-items:center;justify-content:center;min-height:100v
 details summary{cursor:pointer}
 @media (max-width:1100px){.split{grid-template-columns:1fr}.sticky{position:static}.grid2{grid-template-columns:1fr}}
 @media (max-width:860px){.brand small{display:none}.top{gap:8px;padding:0 10px}.menu-toggle{display:inline-block}.side{position:fixed;top:54px;left:0;bottom:0;width:240px;transform:translateX(-100%);transition:transform .2s;z-index:30}.side.open{transform:none}.content{padding:14px}.row2,.row3{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,1fr)}.device.phone{width:100%;border-width:8px}.device.phone .screen{height:640px}}
+
+/* v1.1: bicimlendirme arac cubugu, roller, entegrasyon, anahtar flash */
+.fmt-bar{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 4px}
+.fmt-bar .fmt{border:1px solid var(--line);background:#fff;border-radius:7px;padding:3px 8px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink)}
+.fmt-bar .fmt:hover{border-color:var(--pri);color:var(--pri)}
+.form label .fmt-bar+textarea{margin-top:0}
+.flash.key{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;border-left:4px solid var(--ok)}
+.pill.who{background:#eef2ff;color:#3730a3;margin-right:8px}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 14px;margin:10px 0}
+.checks label.check{margin:4px 0}
+pre.code{background:#0f172a;color:#e2e8f0;padding:12px 14px;border-radius:9px;font-size:12.5px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.card h4{margin:14px 0 6px;font-size:14px}
+.tbl td.wrap{max-width:320px}
+@media (max-width:1100px){.checks{grid-template-columns:1fr}}
+.self-end{align-self:end}.form-inline input.grow{flex:1;min-width:280px}

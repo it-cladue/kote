@@ -48,7 +48,8 @@
     t = t.replace(/\[\[([^\]|]{1,80})\|(https?:\/\/[^\]\s]+)\]\]/g, function (m, a, u) { return '<span class="tg-link">' + a + "</span>"; });
     t = t.replace(/\*\*([\s\S]+?)\*\*/g, "<b>$1</b>").replace(/__([\s\S]+?)__/g, "<i>$1</i>")
       .replace(/(^|[^\w+])\+\+(?!\s)([\s\S]+?)(?<!\s)\+\+(?![\w+])/g, "$1<u>$2</u>")
-      .replace(/~~([\s\S]+?)~~/g, "<s>$1</s>").replace(/\|\|([\s\S]+?)\|\|/g, '<span class="tg-spoiler">$1</span>');
+      .replace(/~~([\s\S]+?)~~/g, "<s>$1</s>").replace(/\|\|([\s\S]+?)\|\|/g, '<span class="tg-spoiler">$1</span>')
+      .replace(/`([^`\n]{1,120}?)`/g, '<span class="tg-code">$1</span>');
     return t;
   }
   function now() { var d = new Date(); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
@@ -192,6 +193,78 @@
     var body = $(".tg-body", startPrev); if (body) body.scrollTop = body.scrollHeight;
   }
   if (startPrev) { $$("#startForm input, #startForm textarea, #startForm select").forEach(function (el) { el.addEventListener("input", renderStart); el.addEventListener("change", renderStart); }); }
+
+  // ---------- 2b) Bicimlendirme arac cubugu (secili metni sarar) ----------
+  $$(".fmt-bar").forEach(function (bar) {
+    var form = bar.closest("form"); if (!form) return;
+    var ta = form.elements[bar.getAttribute("data-target")]; if (!ta) return;
+    bar.addEventListener("mousedown", function (e) { if (e.target.closest("button.fmt")) e.preventDefault(); }); // secim kaybolmasin
+    bar.addEventListener("click", function (e) {
+      var b = e.target.closest("button.fmt"); if (!b) return;
+      e.preventDefault();
+      var s0 = ta.selectionStart || 0, s1 = ta.selectionEnd || 0, v = ta.value, sel = v.slice(s0, s1), ins;
+      if (b.hasAttribute("data-link")) {
+        var url = window.prompt("Bağlantı adresi (https://...)", "https://"); if (!url) return;
+        var label = sel || window.prompt("Görünen yazı", "TIKLA") || "TIKLA";
+        ins = "[[" + label + "|" + url.trim() + "]]";
+      } else {
+        var w = b.getAttribute("data-wrap");
+        ins = w + (sel || (w === "`" ? "KOD" : "metin")) + w;
+      }
+      ta.value = v.slice(0, s0) + ins + v.slice(s1);
+      ta.focus(); ta.setSelectionRange(s0 + ins.length, s0 + ins.length);
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+
+  // ---------- 2c) Kampanya / duyuru / SSS onizlemesi ----------
+  var cPrev = $("#contentPreview");
+  function expiryLine(val) {
+    if (!val) return "";
+    var d = new Date(val); if (isNaN(d.getTime())) return "";
+    var diff = (d.getTime() - Date.now()) / 1000; if (diff <= 0) return "";
+    var kal = diff < 3600 ? Math.max(1, Math.floor(diff / 60)) + " dk" : diff < 86400 ? Math.floor(diff / 3600) + " saat" : Math.floor(diff / 86400) + " gün";
+    var p = function (n) { return ("0" + n).slice(-2); };
+    return "\n⏳ <b>Bitiş:</b> " + p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + " (son " + kal + ")";
+  }
+  function renderContent() {
+    if (!cPrev) return;
+    var f = $("#contentForm"), tur = f.getAttribute("data-tur");
+    var v = function (n) { var el = f.elements[n]; return el ? el.value : ""; };
+    var kats = {}; try { kats = JSON.parse(f.getAttribute("data-kategoriler") || "{}"); } catch (e) { kats = {}; }
+    var parts = [], kb = [], me = "", media = "", mtype = "photo";
+    var msel = f.elements.medya;
+    if (msel && msel.value) { media = "/medya/goster/" + msel.value; mtype = msel.options[msel.selectedIndex].getAttribute("data-type") || "photo"; }
+    if (tur === "sss") {
+      me = "❓ SSS / Bilgi Bankası";
+      parts.push("❓ <b>" + esc(v("soru") || "Soru") + "</b>"); if (v("cevap")) parts.push(rich(v("cevap")));
+      kb = [["◀️ SSS", "🏠 Ana Menü"]];
+    } else if (tur === "duyuru") {
+      me = "📢 Duyurular";
+      parts.push("<b>" + esc(v("baslik") || "Başlık") + "</b>"); if (v("metin")) parts.push(rich(v("metin")));
+      kb = [["◀️ Duyurular", "🏠 Ana Menü"]];
+    } else {
+      me = kats[v("kategori")] || "🎁 Kampanyalar";
+      parts.push("<b>" + esc(v("baslik") || "Kampanya başlığı") + "</b>");
+      if (v("metin")) parts.push(rich(v("metin")));
+      if (v("odul")) parts.push("🏆 <b>Ödül Havuzu:</b> " + esc(v("odul")));
+      if (v("sartlar")) parts.push("📋 <b>Katılım Şartları:</b>\n" + esc(v("sartlar")));
+      if (v("btn_text") && v("btn_url")) kb.push([v("btn_text")]);
+      kb.push(["◀️ Geri", "🏠 Ana Menü"]);
+    }
+    var body = parts.join("\n\n") + (tur === "kampanya" ? expiryLine(v("bitis")) : "");
+    var html = bubble(esc(me), { me: true }) + bubble(body, { media: media, mediaType: mtype }) + inlineKb(kb);
+    var dev = $("#onizleme");
+    cPrev.innerHTML = shell(dev.getAttribute("data-botname"), html, foot({ menu_button_mode: "menu" }, false));
+  }
+  if (cPrev) { renderContent(); $$("#contentForm input, #contentForm textarea, #contentForm select").forEach(function (el) { el.addEventListener("input", renderContent); el.addEventListener("change", renderContent); }); }
+
+  // ---------- 2d) Yapay zeka saglayici hizli secimi ----------
+  var prov = $("#aiProvider");
+  if (prov) prov.addEventListener("change", function () {
+    var o = prov.options[prov.selectedIndex]; if (!o.value) return;
+    $("#aiBaseUrl").value = o.value; $("#aiModel").value = o.getAttribute("data-model") || "";
+  });
 
   // ---------- 3) Menu editorleri ----------
   var replyEditor = $("#replyEditor"), cmdEditor = $("#cmdEditor"), mainEditor = $("#mainMenuEditor");

@@ -5,6 +5,7 @@ Calistirma: python3 test_panel.py  (bot.py ile ayni klasorde; Telegram'a baglanm
 from datetime import datetime, timedelta
 import asyncio
 import http.client
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import re
 import threading
@@ -44,6 +45,40 @@ class FakeTgBot:
         async def _generic(*a, **kw):
             self.calls.append((name, kw)); return True
         return _generic
+
+
+class FakeAIHandler(BaseHTTPRequestHandler):
+    """OpenAI uyumlu /chat/completions ve /models taklidi + webhook alicisi."""
+    istekler = []
+    webhooks = []
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, code, data):
+        body = json.dumps(data).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.endswith("/models"):
+            if self.headers.get("Authorization") != "Bearer sk-test-123":
+                return self._json(401, {"error": "bad key"})
+            return self._json(200, {"data": [{"id": "test-model"}]})
+        self._json(404, {})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if self.path.startswith("/hook"):
+            FakeAIHandler.webhooks.append((dict(self.headers), body))
+            return self._json(200, {"alindi": True})
+        if self.headers.get("Authorization") != "Bearer sk-test-123":
+            return self._json(401, {"error": {"message": "Incorrect API key"}})
+        FakeAIHandler.istekler.append(body)
+        soru = body["messages"][-1]["content"]
+        return self._json(200, {"choices": [{"message": {"role": "assistant", "content": f"Sahte cevap: {soru[:40]}"}}],
+                                "model": body.get("model")})
 
 
 class Client:
@@ -356,6 +391,199 @@ def main():
     assert st == 303
     st, body, h = c.req("GET", "/")
     assert st == 303 and "/login" in h["location"]
+
+    # 15) Icerik onizleme + arac cubugu isaretcileri; kod tokeni (yeniden giris: yonetici)
+    c = Client(port)
+    st, body, h = c.req("POST", "/login", {"kullanici": "admin", "parola": YENI, "sonraki": "/"})
+    assert st == 303 and h["location"] == "/"
+    st, body, h = c.req("GET", "/")
+    csrf = c.csrf(body)
+    st, body, h = c.req("GET", "/icerik?yeni=kampanya")
+    assert st == 200 and 'id="contentPreview"' in body and 'class="fmt-bar"' in body and 'data-wrap="`"' in body
+    assert bot.render_rich_tokens("x `KOD1` y") == "x <code>KOD1</code> y"
+
+    # 16) Panel kullanicilari ve roller
+    bot.db.exe("DELETE FROM panel_users"); bot.db.exe("DELETE FROM api_keys"); bot.db.exe("DELETE FROM ai_logs")
+    FakeAIHandler.istekler.clear(); FakeAIHandler.webhooks.clear()
+    st, body, h = c.req("GET", "/guvenlik")
+    assert "Panel kullanıcıları" in body and "Entegrasyonlar" in body  # yonetici menude gorur
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_ekle", "kullanici": "ab", "rol": "editor"})
+    assert not bot.db.exe("SELECT id FROM panel_users WHERE username='ab'")  # kisa ad reddedildi
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_ekle", "kullanici": "editor1", "rol": "editor", "tg_id": "555001"})
+    st, body, h = c.req("GET", "/guvenlik")
+    m = re.search(r"Gecici parola \(bir kez gosterilir\): ([A-Za-z0-9-]+)", body)
+    assert m, body[:300]
+    gecici = m.group(1)
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_ekle", "kullanici": "izleyici1", "rol": "izleyici", "parola": "Izleyici-Parola-99"})
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_ekle", "kullanici": "editor1", "rol": "editor"})
+    st, body, h = c.req("GET", "/guvenlik")
+    assert "zaten var" in body
+    # editor: gecici parola ile giris -> /guvenlik'e yonlendirilir, parolasini degistirir
+    ce = Client(port)
+    st, body, h = ce.req("POST", "/login", {"kullanici": "editor1", "parola": gecici, "sonraki": "/"})
+    assert st == 303 and h["location"] == "/guvenlik", (st, h)
+    st, body, h = ce.req("GET", "/guvenlik")
+    assert "Geçici parola" in body or "Parolamı değiştir" in body
+    assert "Panel kullanıcıları" not in body and "Entegrasyonlar" not in body  # yonetim karti ve menu yok
+    ecsrf = ce.csrf(body)
+    st, body, h = ce.req("POST", "/guvenlik", {"csrf": ecsrf, "islem": "parola", "eski": gecici, "yeni": "Editor-Yeni-Parola-77", "yeni2": "Editor-Yeni-Parola-77"})
+    assert bot.db.exe("SELECT must_change FROM panel_users WHERE username='editor1'")[0]["must_change"] == 0
+    # editor icerik yazabilir, kullanici banlayamaz, entegrasyon goremez, siteid indiremez
+    st, body, h = ce.req("POST", "/icerik", {"csrf": ecsrf, "tur": "sss", "islem": "kaydet", "soru": "Editor sorusu?", "cevap": "Evet."})
+    assert st == 303 and [q for q in bot.db.list_faqs(only_active=False) if q["question"] == "Editor sorusu?"]
+    st, body, h = ce.req("POST", "/kullanicilar", {"csrf": ecsrf, "islem": "ban", "id": "100777", "neden": "x"})
+    assert st == 403 and not bot.db.is_banned(100777)
+    st, body, h = ce.req("GET", "/entegrasyon")
+    assert st == 403
+    st, body, h = ce.req("GET", "/siteid/indir?f=csv")
+    assert st == 403
+    st, body, h = ce.req("GET", "/kullanicilar")
+    assert st == 200  # goruntuleme serbest
+    st, body, h = ce.req("POST", "/guvenlik", {"csrf": ecsrf, "islem": "kullanici_ekle", "kullanici": "hacker", "rol": "yonetici", "parola": "Hacker-Parola-12345"})
+    assert st == 403 and not bot.db.exe("SELECT id FROM panel_users WHERE username='hacker'")
+    # izleyici: hicbir POST yapamaz, kendi parolasini degistirebilir
+    ci = Client(port)
+    st, body, h = ci.req("POST", "/login", {"kullanici": "izleyici1", "parola": "Izleyici-Parola-99", "sonraki": "/"})
+    assert st == 303 and h["location"] == "/"
+    st, body, h = ci.req("GET", "/bildirim")
+    icsrf = ci.csrf(body)
+    assert "İzleyici rolündesiniz" in body
+    st, body, h = ci.req("POST", "/bildirim/gonder", {"csrf": icsrf, "baslik": "x", "metin": "y", "eylem": "test", "hedef": "all"})
+    assert st == 403
+    st, body, h = ci.req("POST", "/guvenlik", {"csrf": icsrf, "islem": "parola", "eski": "Izleyici-Parola-99", "yeni": "Izleyici-Parola-100", "yeni2": "Izleyici-Parola-100"})
+    assert st == 303
+    # yonetici: rol degistirince editor oturumu duser; pasife alinan giremez; sil
+    eid = bot.db.exe("SELECT id FROM panel_users WHERE username='editor1'")[0]["id"]
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_rol", "id": str(eid), "rol": "destek"})
+    st, body, h = ce.req("GET", "/")
+    assert st == 303  # oturum kapatildi
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_durum", "id": str(eid)})
+    st, body, h = ce.req("POST", "/login", {"kullanici": "editor1", "parola": "Editor-Yeni-Parola-77", "sonraki": "/"})
+    assert st == 200 and "hatalı" in body  # pasif hesap
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "kullanici_sil", "id": str(eid)})
+    assert not bot.db.exe("SELECT id FROM panel_users WHERE id=?", (eid,))
+    # denetim izinde kullanici:rol var
+    son = bot.db.exe("SELECT details FROM admin_logs WHERE action='panel:kullanici_sil' ORDER BY id DESC LIMIT 1")[0]["details"]
+    assert son.startswith("[admin:yonetici@")
+
+    # 17) Entegrasyonlar: sahte OpenAI uyumlu sunucu + webhook alicisi
+    fake_srv = HTTPServer(("127.0.0.1", 0), FakeAIHandler)
+    fport = fake_srv.server_address[1]
+    threading.Thread(target=fake_srv.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True).start()
+    st, body, h = c.req("GET", "/entegrasyon")
+    assert st == 200 and "Yapay zeka asistanı" in body and "REST API anahtarları" in body
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "ai_kaydet", "ai_enabled": "1", "ai_base_url": f"http://127.0.0.1:{fport}/v1",
+                                                 "ai_model": "test-model", "ai_api_key": "sk-test-123", "ai_instructions": "Sen test asistanisin.",
+                                                 "ai_use_knowledge": "1", "ai_max_tokens": "200", "ai_temperature": "0.2", "ai_timeout": "10",
+                                                 "ai_user_hourly_limit": "2", "ai_daily_limit": "100"})
+    assert st == 303 and bot.AI.enabled() and bot.db.get_setting("ai_api_key") == "sk-test-123"
+    st, body, h = c.req("GET", "/entegrasyon")
+    assert "sk-test-123" not in body and "sk-*" in body  # anahtar maskeli
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "ai_test"})
+    st, body, h = c.req("GET", "/entegrasyon")
+    assert "Baglanti basarili" in body, body[:400]
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "ai_dene", "soru": "Para çekme ne kadar sürer?"})
+    st, body, h = c.req("GET", "/entegrasyon")
+    assert "Sahte cevap" in body
+    sistem = FakeAIHandler.istekler[-1]["messages"][0]["content"]
+    assert "Sen test asistanisin." in sistem and "SIK SORULAN SORULAR" in sistem and "Editor sorusu?" in sistem  # talimat + bilgi bankasi (pasif SSS dahil edilmez)
+    # bot tarafi: SSS'de olmayan soru -> yapay zeka cevabi -> ai_logs
+    r = bot.AI.ask("Bilinmeyen bir soru?", bot.ai_knowledge(), user_id=42)
+    assert r["ok"] and r["answer"].startswith("Sahte cevap")
+    r2 = bot.AI.ask("Ikinci soru?", "", user_id=42); r3 = bot.AI.ask("Ucuncu soru?", "", user_id=42)
+    assert r2["ok"] and not r3["ok"] and r3["error"] == "saatlik_sinir"  # kullanici basina 2/saat
+    bot.db.add_ai_log(42, "Bilinmeyen bir soru?", r["answer"], "test-model", 5, True)
+    lid = bot.db.list_ai_logs(1)[0]["id"]
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "ai_sss", "id": str(lid)})
+    assert st == 303 and h["location"].startswith("/icerik?duzenle=sss:")
+    assert [q for q in bot.db.list_faqs(only_active=False) if q["question"] == "Bilinmeyen bir soru?"]
+    # yanlis anahtar -> test basarisiz
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "ai_kaydet", "ai_enabled": "1", "ai_base_url": f"http://127.0.0.1:{fport}/v1",
+                                                 "ai_model": "test-model", "ai_api_key": "sk-yanlis"})
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "ai_test"})
+    st, body, h = c.req("GET", "/entegrasyon")
+    assert "reddedildi" in body or "HTTP 401" in body
+    # webhook: ayar + test + imza
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "webhook_kaydet", "webhook_url": f"http://127.0.0.1:{fport}/hook",
+                                                 "webhook_secret": "gizli-123", "webhook_events": ["site_id", "sikayet"]})
+    assert bot.db.get_setting("webhook_events") == "site_id,sikayet"
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "webhook_test", "webhook_url": f"http://127.0.0.1:{fport}/hook",
+                                                 "webhook_secret": "gizli-123", "webhook_events": ["site_id", "sikayet"]})
+    st, body, h = c.req("GET", "/entegrasyon")
+    assert "Webhook testi: basarili" in body
+    hdr, payload = FakeAIHandler.webhooks[-1]
+    assert payload["olay"] == "test" and hdr.get("X-Olay") == "test"
+    import hmac as _hmac, hashlib as _hl
+    beklenen = "sha256=" + _hmac.new(b"gizli-123", json.dumps(payload, ensure_ascii=False).encode("utf-8"), _hl.sha256).hexdigest()
+    assert hdr.get("X-Imza") == beklenen
+    # bot olayi: site_id secili -> gider; yeni_kullanici secili degil -> gitmez
+    n0 = len(FakeAIHandler.webhooks)
+    assert bot.webhook_event("site_id", user_id=1, site_id="ABC") is True
+    assert bot.webhook_event("yeni_kullanici", user_id=1) is False
+    for _ in range(50):
+        if len(FakeAIHandler.webhooks) > n0:
+            break
+        time.sleep(0.05)
+    assert FakeAIHandler.webhooks[-1][1]["veri"]["site_id"] == "ABC"
+
+    # 18) REST API
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "api_ekle", "ad": "CRM", "scopes": ["oku", "icerik", "bildirim"]})
+    st, body, h = c.req("GET", "/entegrasyon")
+    m = re.search(r"gosterilmez: (kp_[0-9a-f]+)", body)
+    assert m, body[:300]
+    api_key = m.group(1)
+    assert api_key not in json.dumps(bot.db.exe("SELECT * FROM api_keys"))  # yalnizca ozet saklanir
+    api = Client(port)
+    st, body, h = api.req("GET", "/api/v1/durum")
+    assert st == 401 and json.loads(body)["ok"] is False
+    st, body, h = api.req("GET", "/api/v1/durum", headers={"Authorization": "Bearer kp_yanlis"})
+    assert st == 401
+    H = {"Authorization": f"Bearer {api_key}"}
+    st, body, h = api.req("GET", "/api/v1/durum", headers=H)
+    assert st == 200 and json.loads(body)["kullanici"]["toplam"] >= 1 and "set-cookie" not in h
+    st, body, h = api.req("POST", "/api/v1/kampanyalar", raw=json.dumps({"kategori": "spor", "baslik": "API Kampanya", "metin": "**api** `KOD`",
+                                                                         "odul": "500 TL", "bitis": (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")}).encode(),
+                          ctype="application/json", headers=H)
+    d = json.loads(body); assert st == 201 and d["ok"] and d["kayit"]["category"] == "spor", body
+    kid = d["id"]
+    st, body, h = api.req("POST", f"/api/v1/kampanyalar/{kid}", raw=json.dumps({"baslik": "API Kampanya 2"}).encode(), ctype="application/json", headers=H)
+    d = json.loads(body); assert st == 200 and d["kayit"]["title"] == "API Kampanya 2" and d["kayit"]["prize_pool"] == "500 TL"  # diger alanlar korundu
+    st, body, h = api.req("POST", f"/api/v1/kampanyalar/{kid}", raw=json.dumps({"aktif": 0}).encode(), ctype="application/json", headers=H)
+    assert bot.db.get_campaign(kid)["active"] == 0
+    st, body, h = api.req("GET", "/api/v1/kampanyalar?aktif=1", headers=H)
+    assert kid not in [k["id"] for k in json.loads(body)["kayitlar"]]
+    st, body, h = api.req("POST", "/api/v1/kampanyalar", raw=json.dumps({"kategori": "yok", "baslik": "x"}).encode(), ctype="application/json", headers=H)
+    assert st == 422
+    st, body, h = api.req("POST", "/api/v1/sss", raw=json.dumps({"soru": "API soru?", "cevap": "API cevap"}).encode(), ctype="application/json", headers=H)
+    assert st == 201
+    st, body, h = api.req("POST", f"/api/v1/kampanyalar/{kid}", raw=json.dumps({"sil": 1}).encode(), ctype="application/json", headers=H)
+    assert bot.db.get_campaign(kid) is None
+    ornek_uid = bot.db.exe("SELECT user_id FROM users ORDER BY user_id LIMIT 1")[0]["user_id"]
+    st, body, h = api.req("GET", f"/api/v1/kullanicilar?arama={ornek_uid}", headers=H)
+    assert st == 200 and json.loads(body)["adet"] >= 1, body[:200]
+    st, body, h = api.req("GET", f"/api/v1/kullanicilar/{ornek_uid}", headers=H)
+    assert st == 200 and "site_id" in json.loads(body)["kullanici"]
+    st, body, h = api.req("POST", f"/api/v1/kullanicilar/{ornek_uid}", raw=json.dumps({"segment": "platin"}).encode(), ctype="application/json", headers=H)
+    assert st == 403  # 'kullanici' yetkisi yok
+    fake.calls.clear()
+    st, body, h = api.req("POST", "/api/v1/bildirim", raw=json.dumps({"baslik": "API", "metin": "Kod: `X1`", "hedef": "all", "test": 1}).encode(), ctype="application/json", headers=H)
+    assert st == 202 and json.loads(body)["test"] is True
+    for _ in range(50):
+        if any(k == "message" and "API" in kw.get("text", "") for k, kw in fake.calls):
+            break
+        time.sleep(0.05)
+    assert any(k == "message" and kw.get("chat_id") == 777001 and "<code>X1</code>" in kw.get("text", "") for k, kw in fake.calls)
+    st, body, h = api.req("GET", "/api/v1/bilinmeyen", headers=H)
+    assert st == 404
+    # anahtar askiya -> 401
+    akid = bot.db.exe("SELECT id FROM api_keys WHERE name='CRM'")[0]["id"]
+    st, body, h = c.req("POST", "/entegrasyon", {"csrf": csrf, "islem": "api_durum", "id": str(akid)})
+    st, body, h = api.req("GET", "/api/v1/durum", headers=H)
+    assert st == 401
+    fake_srv.shutdown()
+    for k in ("ai_enabled", "ai_api_key", "ai_base_url", "ai_model", "ai_instructions", "webhook_url", "webhook_secret", "webhook_events"):
+        bot.db.set_setting(k, "")
+    bot.db.exe("DELETE FROM panel_users"); bot.db.exe("DELETE FROM api_keys"); bot.db.exe("DELETE FROM ai_logs")
 
     # 14) 2FA akisi: kod Telegram'a gider, yanlis kod reddedilir, dogru kod oturum acar
     panel.require_2fa = True

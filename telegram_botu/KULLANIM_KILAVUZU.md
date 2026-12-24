@@ -603,6 +603,11 @@ sınırı, sunucu tarafı oturum (HttpOnly/SameSite=Strict, IP ve tarayıcıya b
 CSP / X-Frame-Options / nosniff başlıkları, IP beyaz listesi, isteğe bağlı TLS, her işlemin denetim kaydı.
 Varsayılan olarak yalnızca 127.0.0.1 dinler; uzaktan erişim için SSH tüneli veya HTTPS ters vekil kullanın.
 
+**v9.1 eklemeleri:** kampanya/duyuru/SSS formlarında canlı cihaz önizlemesi ve biçimlendirme araç çubuğu (gizli yazı, kopyalanabilir
+`kod`, link); panel kullanıcıları ve 4 rol; Entegrasyonlar sayfası — OpenAI uyumlu yapay zeka asistanı (eğitim talimatı +
+SSS/kampanya bilgi bankası, maliyet sınırları), giden webhook (HMAC imzalı), REST API anahtarları (`/api/v1`). Ayrıntı:
+PANEL_KILAVUZU.md bölüm 2.5, 7 ve 8.
+
 **Bot tarafı değişiklikler:** alt klavye, komut listesi, menü butonu modu, ana menü düzeni, açılış bayrakları
 (`SITE_ID_ON_START`, `SEND_MAIN_MENU_ON_START`), ana menü başlığı ve bot tanıtım metinleri artık veritabanından
 canlı okunur (config.txt değerleri varsayılan olarak kalır). Toplu gönderimde `tgids:` hedefi eklendi.

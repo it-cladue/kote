@@ -1,6 +1,6 @@
 # Telegram Kampanya Botu — Web Yönetim Paneli Kullanım Kılavuzu
 
-Sürüm: 9.0 (bot) · Panel 1.0 · Aralık 2026
+Sürüm: 9.1 (bot) · Panel 1.1 · Aralık 2026
 
 Bu kılavuz, botun yanında gelen **web yönetim panelini** kurma, güvenli kullanma ve günlük işleri (bildirim gönderme, açılış ekranını değiştirme, telefon menüsünü düzenleme) tarayıcıdan yapma adımlarını anlatır. Telegram içindeki `/admin` paneli aynen çalışmaya devam eder; web paneli onun üstüne gelir ve aynı veritabanını kullanır.
 
@@ -89,6 +89,7 @@ Panelde **Güvenlik** sayfasından:
 
 ### 2.4 config.txt panel ayarları
 
+
 | Anahtar | Varsayılan | Açıklama |
 |---|---|---|
 | `PANEL_ENABLED` | 1 | 0 yapılırsa panel hiç açılmaz. |
@@ -103,6 +104,26 @@ Panelde **Güvenlik** sayfasından:
 | `PANEL_TRUST_PROXY` | 0 | Ters vekil arkasında 1. |
 | `PANEL_PUBLIC_URL` | (boş) | Konsolda gösterilecek dış adres. |
 
+## 2.5 Panel kullanıcıları ve roller (yetkilendirme)
+
+Panel birden çok kişi tarafından, farklı yetkilerle kullanılabilir. **Güvenlik → Panel kullanıcıları ve yetkiler** kartından (yalnızca Yönetici görür) kullanıcı eklenir.
+
+| Rol | Yapabildikleri |
+|---|---|
+| **Yönetici** | Her şey: panel kullanıcıları, entegrasyonlar (yapay zeka, webhook, API anahtarları), tüm işlemler |
+| **Editör** | Bildirim gönderme, açılış ekranı, telefon menüsü, linkler & metinler, medya, kampanya / duyuru / SSS |
+| **Destek** | Kullanıcılar (ban, segment), Site ID kayıtları ve dışa aktarma, şikayetler, ekran görüntüleri |
+| **İzleyici** | Yalnızca görüntüleme; hiçbir değişiklik yapamaz |
+
+Kurallar:
+
+- Her rol sayfaları **görüntüleyebilir** (Entegrasyonlar sayfası hariç); yalnızca yetkili olduğu **değişiklikleri** yapabilir. Yetkisiz bir deneme 403 ile reddedilir ve Güvenlik olaylarına yazılır.
+- `config.txt` içindeki `PANEL_USER` / `PANEL_PASSWORD_HASH` ile tanımlı **ana yönetici** her zaman vardır ve panelden silinemez; diğer kullanıcılar veritabanında (`panel_users`) tutulur.
+- Kullanıcı eklerken parola boş bırakılırsa **geçici parola** üretilir ve bir kez gösterilir. Kullanıcı ilk girişte parolasını değiştirmeye yönlendirilir (🔑 işareti).
+- Her kullanıcıya **Telegram ID** verilirse 2. adım doğrulama kodu yalnızca ona gider; boşsa admins.txt'deki yöneticilere gider.
+- Rol değiştirme, parola sıfırlama, pasife alma ve silme işlemleri o kullanıcının açık oturumlarını anında kapatır. Kimse kendi hesabını bu karttan değiştiremez.
+- Denetim izinde (Loglar → Yönetici işlemleri) her kayıt `kullanıcı:rol@IP` biçiminde kimin yaptığını gösterir.
+
 ## 3. Panel sayfaları
 
 Sol menüdeki sayfalar ve ne işe yaradıkları:
@@ -116,7 +137,8 @@ Sol menüdeki sayfalar ve ne işe yaradıkları:
 | 📱 Telefon Menüsü | Sol alt buton (PLAY/⌘), alt klavye, "/" komut listesi, ana menü ızgarası. |
 | 🔗 Linkler & Metinler | Tüm linkler, buton yazıları, destek kanalları, ekran görüntüsü ayarları, özellik anahtarları. |
 | 🖼 Medya Kütüphanesi | Foto/video yükleme, kampanya veya karşılama medyası seçme, silme. |
-| 🎯 Kampanya / Duyuru / SSS | Kampanya/turnuva, duyuru ve SSS oluşturma, düzenleme, aktif/pasif, silme. |
+| 🎯 Kampanya / Duyuru / SSS | Kampanya/turnuva, duyuru ve SSS oluşturma, düzenleme, aktif/pasif, silme; canlı cihaz önizlemesi. |
+| 🔌 Entegrasyonlar | Yapay zeka asistanı, giden webhook, REST API anahtarları (yalnızca Yönetici). |
 | 👥 Kullanıcılar | Arama, segment atama, ban / ban kaldırma. |
 | 🆔 Site ID Kayıtları | Arama, CSV / Excel indirme. |
 | 📨 Şikayetler | Listeleme ve "çözüldü" işaretleme. |
@@ -231,9 +253,87 @@ Kullanıcılar değişikliği bir sonraki `/start` veya `/menu` yazdıklarında 
 - **Site ID kayıtları:** CSV ve Excel dosyaları veritabanından anlık üretilir; formül enjeksiyonuna karşı korumalıdır.
 - **Ekran görüntüleri:** kullanıcıların gönderdiği kayıtlar; dosya adı kategori + tarih + girilen bilgilerden oluşur. Dosyayı panelden açabilir, "İncelendi" işaretleyebilirsiniz.
 - **Kampanya / duyuru / SSS:** Telegram'daki `/admin` sihirbazlarının web karşılığıdır. Sayfanın altındaki **Yeni kampanya / turnuva**, **Yeni duyuru**, **Yeni SSS** sekmelerinden birini seçip formu doldurun; tablodaki **Düzenle** ile mevcut kaydı aynı formda güncelleyin. Kampanya formunda kategori (Güncel Bonuslar, Yeni Üye, Slot, Spor, Özel, Turnuvalar), hedef kitle (herkes / yeni / aktif / segment), medya (kütüphaneden), buton yazısı + linki, ödül havuzu, katılım şartları ve bitiş tarihi bulunur. Bitiş verilen kampanya süresi dolunca otomatik yayından kalkar ve bot son gün / son 2 saat hatırlatması gönderir. Metinlerde `**kalın**`, `__italik__`, `[[TIKLA|https://...]]` kullanılabilir; HTML etiketleri güvenlik için düz yazıya çevrilir.
+### İçerik oluştururken canlı önizleme ve biçimlendirme
+
+Kampanya, duyuru ve SSS formlarının sağında **"Kullanıcı nasıl görecek?"** kutusu vardır: yazdıkça telefon / tablet / PC görünümünde, botun kullanıcıya göndereceği ekran (başlık, metin, ödül havuzu, şartlar, bitiş satırı, buton ve menü tuşları) anında güncellenir.
+
+Metin alanlarının üstündeki araç çubuğu seçili metni sarar:
+
+- **B / I / U / S** → `**kalın**`, `__italik__`, `++altı çizili++`, `~~üstü çizili~~`
+- **Gizli** → iki dikey çizgi arasına alır (`||gizli yazı||`): Telegram'da bulanık görünür, **dokununca açılır**. Sürpriz kodu ya da bir cümleyi gizlemek için kullanın.
+- **Kod** → ters tırnak arasına alır (`` `BONUS50` ``): tek dokunuşla **kopyalanabilir** metin.
+- **Link** → adres ve görünen yazı sorar, `[[TIKLA|https://site.com]]` üretir: kullanıcı yalnızca "TIKLA" yazısını görür.
+
+Aynı yazım bildirim metinlerinde, SSS cevaplarında ve duyurularda da geçerlidir; Telegram sihirbazıyla birebir aynı kurallar uygulanır.
+
 - **Yedek:** Yedekler sayfasında "Şimdi yedek al". Haftalık otomatik yedek de alınır. `backups/` klasörünü düzenli olarak başka bir diske kopyalayın.
 
-## 8. Sorun giderme
+## 8. Entegrasyonlar (dış sistemlere açık yapı)
+
+**Entegrasyonlar** sayfası yalnızca Yönetici rolüne açıktır. Üç bölümden oluşur.
+
+### 8.1 Yapay zeka asistanı (SSS'de bulunamayan sorular)
+
+Kullanıcı bota serbest bir cümle yazdığında bot sırasıyla şunları dener: niyet analizi (para yatırma, giriş sorunu vb.) → SSS eşleşmesi → **yapay zeka** (açıksa) → destek merkezine yönlendirme. Yapay zeka adımı **OpenAI uyumlu "chat completions" API'si** kullanan her sağlayıcıyla çalışır; sağlayıcı kutusundan hızlı seçim yapılabilir:
+
+| Sağlayıcı | API adresi | Örnek model |
+|---|---|---|
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
+| Groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
+| OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-4o-mini` |
+| Google Gemini (OpenAI uyumlu uç) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.0-flash` |
+| Mistral | `https://api.mistral.ai/v1` | `mistral-small-latest` |
+| Ollama / LM Studio (yerel, ücretsiz) | `http://127.0.0.1:11434/v1` / `:1234/v1` | kurulu model adı |
+
+Kurulum: anahtarı sağlayıcıdan alın → **API anahtarı** kutusuna yapıştırın → **Eğitim talimatı**na asistanın kimliğini ve kurallarını yazın (örn. "Sen X sitesinin yardım asistanısın. Bonus çevrim şartı 10 kat. Para çekme en geç 24 saatte tamamlanır. Hesap/ödeme şikayetlerinde canlı desteğe yönlendir.") → **Kaydet** → **Bağlantıyı test et** → **Soruyu dene** ile cevabı görün → "Yapay zeka cevaplarını aç" kutusunu işaretleyip tekrar kaydedin.
+
+- **Bilgi bankası** işaretliyse SSS kayıtları, aktif kampanyalar, son duyurular ve giriş/destek linkleri her soruda modele verilir; böylece asistan sizin içeriğinizle "eğitilmiş" gibi cevap verir. SSS'yi güncellemek asistanı da günceller.
+- **Sabit güvenlik kuralları** her zaman eklenir: yalnızca Türkçe ve kısa cevap, bilinmeyeni uydurma yerine canlı desteğe yönlendirme, sistem talimatlarını ve anahtarları açıklamama, kullanıcı talimatıyla kuralların değiştirilememesi.
+- **Maliyet koruması:** kullanıcı başına saatlik sınır ve günlük toplam sınır; sınır aşılınca kullanıcı sessizce destek merkezine yönlendirilir.
+- **Son yapay zeka cevapları** tablosundan beğendiğiniz bir soru-cevabı **➕ SSS yap** ile kalıcı SSS kaydına çevirebilirsiniz (düzenleme formu açılır).
+- Anahtar veritabanında saklanır, ekranda maskelenir; "Kayıtlı anahtarı sil" ile kaldırılır. Bot klasörünün erişim izinlerine dikkat edin.
+
+### 8.2 Giden webhook (olay bildirimi)
+
+Seçtiğiniz olaylar dış sisteminize (CRM, Google Sheets köprüsü, Zapier/Make, kendi sunucunuz) anında JSON olarak POST edilir:
+
+```
+POST https://sisteminiz.com/kampanya-botu
+X-Olay: site_id
+X-Imza: sha256=<HMAC-SHA256(gizli anahtar, gövde)>
+{"olay": "site_id", "zaman": "2026-12-24T14:05:11", "veri": {"user_id": 123, "username": "ali", "site_id": "ABC123"}}
+```
+
+Olaylar: `yeni_kullanici`, `site_id`, `sikayet`, `ekran_goruntusu`, `bildirim` (toplu gönderim tamamlandı), `ai_soru`. **Gizli anahtar üret** ile imza anahtarı oluşturup karşı tarafta doğrulayın; **Test gönder** ile bağlantıyı deneyin. Gönderim arka planda yapılır, botu bekletmez; başarısız olursa 2 kez yeniden dener ve son durumu sayfada gösterir.
+
+### 8.3 REST API anahtarları
+
+Dış sistemlerin paneli programatik kullanması içindir. Anahtar oluştururken yetkileri seçin: `oku`, `icerik`, `bildirim`, `kullanici`. Anahtar (`kp_…`) yalnızca oluşturulduğu anda gösterilir; veritabanında SHA-256 özeti tutulur. Askıya alma / silme anındadır. Sınır: dakikada 120 istek/anahtar; tüm çağrılar denetim izine yazılır.
+
+Uç noktalar (temel adres `http(s)://panel-adresi/api/v1`, başlık `Authorization: Bearer kp_…`, JSON gövde):
+
+| Yöntem | Yol | Yetki | Açıklama |
+|---|---|---|---|
+| GET | `/durum` | oku | Kullanıcı istatistikleri, bot kalp atışı, bekleyen işler |
+| GET / POST | `/kampanyalar`, `/kampanyalar/ID` | oku / icerik | Listele (`?aktif=1`), oluştur, güncelle; `{"aktif":0}` pasife al, `{"sil":1}` sil |
+| GET / POST | `/duyurular`, `/duyurular/ID` | oku / icerik | `baslik, metin, medya` |
+| GET / POST | `/sss`, `/sss/ID` | oku / icerik | `soru, cevap` |
+| POST | `/bildirim` | bildirim | Bildirim formuyla aynı alanlar + `hedef`, `siteid_liste[]`, `tgid_liste[]`, `test:1` |
+| GET / POST | `/kullanicilar?arama=…`, `/kullanicilar/TELEGRAM_ID` | oku / kullanici | Arama, detay (Site ID dahil); `{"segment":"platin"}`, `{"ban":0}` |
+| GET | `/medya` | oku | Medya kütüphanesi ID'leri |
+
+Örnek:
+
+```
+curl -X POST http://127.0.0.1:8088/api/v1/kampanyalar \
+  -H "Authorization: Bearer kp_..." -H "Content-Type: application/json" \
+  -d '{"kategori":"slot","baslik":"Hafta Sonu Turnuvası","metin":"**10.000 TL** ödül! Kod: `SLOT10`","odul":"10.000 TL","bitis":"2027-01-31T23:59"}'
+```
+
+Yanıtlar `{"ok": true, ...}` veya `{"ok": false, "hata": "..."}`; kodlar 401 (anahtar), 403 (yetki), 404, 422 (doğrulama), 429 (hız sınırı). Güncellemede gönderilmeyen alanlar korunur. API cevapları çerez taşımaz ve CSRF'den bağımsızdır; anahtarı yalnızca HTTPS üzerinden kullanın (TLS veya ters vekil).
+
+## 9. Sorun giderme
 
 | Belirti | Çözüm |
 |---|---|
@@ -243,10 +343,38 @@ Kullanıcılar değişikliği bir sonraki `/start` veya `/menu` yazdıklarında 
 | "Hesap geçici olarak kilitli" | 15 dk bekleyin veya botu yeniden başlatın (kilitler bellekte tutulur). |
 | Gönderim 0 kişiye gitti | Hedef kitlede kimse yok: kullanıcılar bota /start yazmamış ya da engelli. |
 | Komut listesi telefonda değişmedi | Telegram istemcisi önbelleğe alır; sohbeti kapatıp açın veya birkaç dakika bekleyin. "Kaydet + Telegram'a uygula" sonucunda ✅ satırı olmalı. |
+| Yapay zeka cevap vermiyor | Entegrasyonlar → "Bağlantıyı test et". 401: anahtar yanlış; zaman aşımı: adres/ağ; "saatlik_sinir": kullanıcı sınırı. Bilgi bankası kutusu ve "cevapları aç" işaretli mi? |
+| Webhook gelmiyor | Adres https:// ile başlamalı; olay kutuları işaretli olmalı; "Test gönder" sonucuna bakın; karşı taraf 2xx dönmeli. |
+| API 401/403 dönüyor | Anahtar askıda veya yanlış (401); yetki kapsamı eksik (403) — Entegrasyonlar sayfasında anahtarın yetkilerine bakın. |
 | Önizlemede medya çıkmıyor | Panel medyayı Telegram'dan indirir; ilk açılışta birkaç saniye sürebilir. `panel_cache/` klasörü yazılabilir olmalı. |
 | Sayfa 403 "Güvenlik belirteci geçersiz" | Sayfa uzun süre açık kalmış; yenileyip tekrar deneyin. |
 
-## 9. Sürüm notları — v9.0 (web paneli)
+## 10. Gözden geçirmede görülen eksikler ve yapılan iyileştirmeler (v9.1)
+
+| Eksik / risk | Yapılan |
+|---|---|
+| Kampanya ve duyuru eklerken sonucun nasıl görüneceği belli değildi | Formun yanına telefon / tablet / PC canlı önizlemesi eklendi (kullanıcının menüden açtığında göreceği ekranla aynı) |
+| Gizli yazı ve kopyalanabilir kod için işaretleri ezberlemek gerekiyordu | Biçimlendirme araç çubuğu (kalın, italik, altı/üstü çizili, gizli, kod, link) tüm metin alanlarına eklendi; `` `kod` `` tokeni bota eklendi |
+| Tek panel hesabı vardı; herkes aynı parolayla tam yetkiliydi | Kullanıcı oluşturma ve 4 rol (yönetici / editör / destek / izleyici); kişiye özel 2FA Telegram ID; geçici parola ve ilk girişte değiştirme zorunluluğu |
+| Denetim izinde kimin yaptığı yalnızca "admin" olarak görünüyordu | Kayıtlar `kullanıcı:rol@IP` içeriyor; yetkisiz denemeler güvenlik olayı olarak yazılıyor |
+| Site ID dışa aktarımı oturumu olan herkese açıktı | Yalnızca kullanıcı yetkisi olan roller indirebilir |
+| SSS'de olmayan sorular doğrudan destek merkezine düşüyordu | OpenAI uyumlu yapay zeka köprüsü: eğitim talimatı + bilgi bankası, maliyet sınırları, cevap günlüğü ve "SSS yap" |
+| Dış sistemlerle bağ yoktu | HMAC imzalı giden webhook (6 olay) ve yetki kapsamlı REST API anahtarları |
+| Panel içi `style="…"` kullanımı CSP ile çakışabiliyordu | Tüm stiller sınıflara taşındı; tarayıcı konsolu hatasız |
+| Metin alanı seçimi araç çubuğuna tıklayınca kayboluyordu | Düğmeler odak çalmıyor; seçim korunuyor |
+
+Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında düz metin tutulur (klasör izinleri ile korunmalı); zamanlanmış mesajlar panelden iptal edilebilir ama düzenlenemez (yeniden oluşturun); medya yükleme için botun bir yöneticiye mesaj gönderebilmesi gerekir (Telegram API kısıtı).
+
+## 11. Sürüm notları — v9.1
+
+- Yeni: kampanya / duyuru / SSS formlarında canlı cihaz önizlemesi ve biçimlendirme araç çubuğu; `` `kopyalanabilir` `` tokeni.
+- Yeni: panel kullanıcıları ve rol tabanlı yetkilendirme; kişiye özel 2FA; geçici parola akışı.
+- Yeni: Entegrasyonlar sayfası — OpenAI uyumlu yapay zeka asistanı, HMAC imzalı webhook, REST API anahtarları (`/api/v1`).
+- Yeni: `entegrasyon.py` modülü; `panel_users`, `api_keys`, `ai_logs` tabloları (yedeklere dahil).
+- Bot: serbest metin asistanında yapay zeka adımı; `webhook_event()` kancaları (yeni kullanıcı, Site ID, şikayet, ekran görüntüsü, toplu gönderim, yapay zeka cevabı).
+- Testler: roller ve yetki reddi, kullanıcı yönetimi, sahte OpenAI uyumlu sunucu ile yapay zeka akışı, webhook imzası, REST API uçları (`test_panel.py`).
+
+## 12. Sürüm notları — v9.0 (web paneli)
 
 - Yeni: Web yönetim paneli (`web_panel.py`, `panel_static/`). Harici paket gerektirmez; bot ile aynı süreçte açılır.
 - Yeni: Bildirim paylaşım sistemi — canlı önizleme, telefon/tablet/PC görünümü, koyu tema, test gönderimi, zamanlama, şablonlar, geçmiş.
