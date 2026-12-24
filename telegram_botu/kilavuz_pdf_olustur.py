@@ -40,6 +40,7 @@ IMAGES = {
     "### D) Ana menü ızgarası": ("10_menu_main.jpg", "Ana menü önizlemesi"),
     "### 2.3 Güvenlik sayfası": ("p_guvenlik.jpg", "Güvenlik sayfası"),
     "## 7. Diğer günlük işler": ("p_medya.jpg", "Medya Kütüphanesi"),
+    "## 8. Sorun giderme": ("13_icerik.jpg", "Kampanya / Duyuru / SSS — web formuyla oluşturma ve düzenleme"),
 }
 
 

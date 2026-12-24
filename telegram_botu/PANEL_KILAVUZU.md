@@ -116,7 +116,7 @@ Sol menüdeki sayfalar ve ne işe yaradıkları:
 | 📱 Telefon Menüsü | Sol alt buton (PLAY/⌘), alt klavye, "/" komut listesi, ana menü ızgarası. |
 | 🔗 Linkler & Metinler | Tüm linkler, buton yazıları, destek kanalları, ekran görüntüsü ayarları, özellik anahtarları. |
 | 🖼 Medya Kütüphanesi | Foto/video yükleme, kampanya veya karşılama medyası seçme, silme. |
-| 🎯 Kampanya / Duyuru / SSS | Listeleme, aktif/pasif, silme; SSS ekleme. |
+| 🎯 Kampanya / Duyuru / SSS | Kampanya/turnuva, duyuru ve SSS oluşturma, düzenleme, aktif/pasif, silme. |
 | 👥 Kullanıcılar | Arama, segment atama, ban / ban kaldırma. |
 | 🆔 Site ID Kayıtları | Arama, CSV / Excel indirme. |
 | 📨 Şikayetler | Listeleme ve "çözüldü" işaretleme. |
@@ -230,7 +230,7 @@ Kullanıcılar değişikliği bir sonraki `/start` veya `/menu` yazdıklarında 
 - **Kullanıcılar:** Telegram ID, @kullanıcı adı veya ad ile arayın. Segment atayın, banlayın (yöneticiler banlanamaz) veya banı kaldırın.
 - **Site ID kayıtları:** CSV ve Excel dosyaları veritabanından anlık üretilir; formül enjeksiyonuna karşı korumalıdır.
 - **Ekran görüntüleri:** kullanıcıların gönderdiği kayıtlar; dosya adı kategori + tarih + girilen bilgilerden oluşur. Dosyayı panelden açabilir, "İncelendi" işaretleyebilirsiniz.
-- **Kampanya / duyuru / SSS:** listeleyip aktif/pasif yapar veya silersiniz; yeni kampanya ve duyuru sihirbazları Telegram `/admin` panelindedir (medya ve buton adımları için).
+- **Kampanya / duyuru / SSS:** Telegram'daki `/admin` sihirbazlarının web karşılığıdır. Sayfanın altındaki **Yeni kampanya / turnuva**, **Yeni duyuru**, **Yeni SSS** sekmelerinden birini seçip formu doldurun; tablodaki **Düzenle** ile mevcut kaydı aynı formda güncelleyin. Kampanya formunda kategori (Güncel Bonuslar, Yeni Üye, Slot, Spor, Özel, Turnuvalar), hedef kitle (herkes / yeni / aktif / segment), medya (kütüphaneden), buton yazısı + linki, ödül havuzu, katılım şartları ve bitiş tarihi bulunur. Bitiş verilen kampanya süresi dolunca otomatik yayından kalkar ve bot son gün / son 2 saat hatırlatması gönderir. Metinlerde `**kalın**`, `__italik__`, `[[TIKLA|https://...]]` kullanılabilir; HTML etiketleri güvenlik için düz yazıya çevrilir.
 - **Yedek:** Yedekler sayfasında "Şimdi yedek al". Haftalık otomatik yedek de alınır. `backups/` klasörünü düzenli olarak başka bir diske kopyalayın.
 
 ## 8. Sorun giderme
@@ -255,4 +255,5 @@ Kullanıcılar değişikliği bir sonraki `/start` veya `/menu` yazdıklarında 
 - Bot: menü, komut, açılış ve tanıtım ayarları artık veritabanından canlı okunur; yeniden başlatma gerekmez. `main_menu_layout`, `user_commands`, `reply_menu_buttons`, `menu_button_mode`, `bot_name/description` ayarları eklendi.
 - Bot: toplu gönderimde `tgids:` hedefi (Telegram ID listesi) ve `get_users_by_ids`.
 - Güvenlik: panel için Telegram 2FA, deneme kilidi, CSRF, CSP, oturum bağlama, denetim izi; `config.txt`'ye `PANEL_*` anahtarları.
-- Testler: `test_panel.py` (kimlik doğrulama, CSRF, hız sınırı, ayar kaydı, gönderim, medya yükleme, 2FA akışı). Mevcut `test_bot.py` korunuyor.
+- Yeni: Kampanya / Duyuru / SSS sayfasında web formuyla oluşturma ve düzenleme (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş). Telegram sihirbazlarıyla aynı veritabanı alanları kullanılır.
+- Testler: `test_panel.py` (kimlik doğrulama, CSRF, hız sınırı, ayar kaydı, gönderim, medya yükleme, içerik oluşturma/düzenleme, 2FA akışı). Mevcut `test_bot.py` korunuyor.

@@ -70,6 +70,7 @@ Bot başlatıldığında `config.txt` içinde `PANEL_ENABLED=1` ise aynı süre�
 | Bildirim Gönder | Toplu mesaj / duyuru: canlı önizleme (telefon / tablet / PC, koyu tema), test gönderimi, zamanlama, şablonlar, geçmiş |
 | Açılış Ekranı | START'a basmadan önce görünen bot profili (ad, kısa tanıtım, "bu bot ne yapabilir") + /start karşılaması, kampanya vitrini |
 | Telefon Menüsü | Sol alt buton (PLAY / ⌘), alt klavye, "/" komut listesi, ana menü ızgarası — satır/buton ekle-çıkar-sırala |
+| Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme |
 | Linkler & Metinler, Medya, Kullanıcılar, Site ID, Şikayetler, Ekran Görüntüleri, Loglar, Yedekler, Güvenlik | Telegram `/admin` panelindeki yönetim işlerinin tarayıcı karşılığı |
 
 Güvenlik: PBKDF2 parola + Telegram'a gönderilen 6 haneli doğrulama kodu, deneme kilidi, oturum bağlama,

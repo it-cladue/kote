@@ -2,6 +2,7 @@
 
 Calistirma: python3 test_panel.py  (bot.py ile ayni klasorde; Telegram'a baglanmaz)
 """
+from datetime import datetime, timedelta
 import asyncio
 import http.client
 import json
@@ -256,12 +257,60 @@ def main():
     assert st == 200 and "SITE77" in body and "attachment" in h["content-disposition"]
     st, body, h = c.req("GET", "/siteid/indir?f=xlsx")
     assert st == 200 and "spreadsheetml" in h["content-type"]
-    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "sss", "islem": "ekle", "soru": "Soru?", "cevap": "Cevap."})
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "sss", "islem": "kaydet", "soru": "Soru?", "cevap": "Cevap."})
     fid = [q for q in bot.db.list_faqs(only_active=False) if q["question"] == "Soru?"][0]["id"]
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "sss", "islem": "kaydet", "id": str(fid), "soru": "Soru2?", "cevap": "Cevap2."})
+    assert bot.db.get_faq(fid)["question"] == "Soru2?" and bot.db.get_faq(fid)["answer"] == "Cevap2."
     st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "sss", "islem": "pasif", "id": str(fid)})
     assert bot.db.get_faq(fid)["active"] == 0
     st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "faqs; DROP", "islem": "sil", "id": str(fid)})
     assert st == 400
+    # 10b) Kampanya / duyuru olusturma + duzenleme (web sihirbazi)
+    onceki = len(bot.db.list_campaigns_admin())
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "islem": "kaydet", "kategori": "slot", "segment": "",
+                                             "baslik": "Panel Slot <b>Turnuva</b>", "metin": "**Katil** kazan", "medya": "",
+                                             "btn_text": "KATIL", "btn_url": "https://ornek.com/t", "odul": "100.000 TL",
+                                             "sartlar": "Min 100 TL", "bitis": (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")})
+    assert st == 303, (st, body[:200])
+    camps = bot.db.list_campaigns_admin()
+    assert len(camps) == onceki + 1
+    kamp = [x for x in camps if "Panel Slot" in x["title"]][0]
+    assert kamp["category"] == "slot" and kamp["btn_url"] == "https://ornek.com/t" and kamp["prize_pool"] == "100.000 TL"
+    assert kamp["expires_at"] and "T" in kamp["expires_at"] and kamp["active"] == 1
+    assert "<b>" not in kamp["title"] and "&lt;b&gt;" in kamp["title"]  # HTML kacirildi (bot sihirbazi ile ayni)
+    # gecmis bitis / yarim buton / gecersiz kategori reddedilir
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "islem": "kaydet", "kategori": "slot", "baslik": "X", "bitis": "2001-01-01T00:00"})
+    assert st == 303 and len(bot.db.list_campaigns_admin()) == onceki + 1
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "islem": "kaydet", "kategori": "slot", "baslik": "X", "btn_text": "TIKLA"})
+    assert len(bot.db.list_campaigns_admin()) == onceki + 1
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "islem": "kaydet", "kategori": "yok", "baslik": "X"})
+    assert len(bot.db.list_campaigns_admin()) == onceki + 1
+    st, body, h = c.req("GET", "/icerik")
+    assert "Panel Slot" in body and "HATA" in body.upper() or "Gecersiz" in body or "hata" in body.lower()
+    # duzenleme formu dolu gelir ve guncelleme calisir
+    st, body, h = c.req("GET", f"/icerik?duzenle=kampanya:{kamp['id']}")
+    assert st == 200 and 'value="Panel Slot &lt;b&gt;Turnuva&lt;/b&gt;"' in body and "Güncelle" in body
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "islem": "kaydet", "id": str(kamp["id"]), "kategori": "turnuva",
+                                             "segment": "platin", "baslik": "Panel Slot v2", "metin": "", "btn_text": "", "btn_url": "",
+                                             "odul": "", "sartlar": "", "bitis": ""})
+    k2 = bot.db.get_campaign(kamp["id"])
+    assert k2["title"] == "Panel Slot v2" and k2["category"] == "turnuva" and k2["segment"] == "platin" and not k2["expires_at"] and not k2["btn_text"]
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "islem": "kaydet", "id": str(kamp["id"]), "kategori": "turnuva", "segment": "uzayli", "baslik": "Z"})
+    assert bot.db.get_campaign(kamp["id"])["title"] == "Panel Slot v2"
+    bot.db.delete_campaign(kamp["id"])
+    # duyuru
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "duyuru", "islem": "kaydet", "baslik": "Panel Duyuru", "metin": "__merhaba__", "medya": ""})
+    ann = [a for a in bot.db.list_announcements(only_active=False, limit=100) if a["title"] == "Panel Duyuru"][0]
+    st, body, h = c.req("GET", f"/icerik?duzenle=duyuru:{ann['id']}")
+    assert st == 200 and "__merhaba__" in body
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "duyuru", "islem": "kaydet", "id": str(ann["id"]), "baslik": "Panel Duyuru 2", "metin": "x", "medya": "999999"})
+    assert bot.db.get_announcement(ann["id"])["title"] == "Panel Duyuru"  # olmayan medya -> reddedildi
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "duyuru", "islem": "kaydet", "id": str(ann["id"]), "baslik": "Panel Duyuru 2", "metin": "x", "medya": ""})
+    assert bot.db.get_announcement(ann["id"])["title"] == "Panel Duyuru 2"
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "duyuru", "islem": "sil", "id": str(ann["id"])})
+    assert bot.db.get_announcement(ann["id"]) is None
+    st, body, h = c.req("GET", "/icerik?duzenle=duyuru:999999")
+    assert st == 200 and "Yeni — kampanya" in body
     for path in ("/kullanicilar", "/siteid", "/sikayetler", "/ekranlar", "/loglar", "/loglar?s=guvenlik", "/loglar?s=botlog",
                  "/yedek", "/guvenlik", "/medya", "/icerik", "/bildirim/gecmis", "/bildirim/sablonlar", "/durum"):
         st, body, h = c.req("GET", path)

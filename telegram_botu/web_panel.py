@@ -1853,54 +1853,174 @@ Panel: {_h(self.url)} · Oturum: {self.sessions.count()} aktif</p></div></div>""
     # =====================================================================
     # ICERIK: KAMPANYA / DUYURU / SSS (listele, aktif/pasif, sil)
     # =====================================================================
+    def _content_edit_form(self, req, tur, row):
+        """Kampanya / duyuru / SSS icin ortak ekleme-duzenleme formu."""
+        b = self.bot
+        csrf = self.csrf_field(req)
+        row = dict(row) if row else None
+        rid = row["id"] if row else ""
+        u = lambda k: html.unescape(str(row.get(k) or "")) if row else ""
+        baslik = ("Düzenle" if row else "Yeni") + " — " + {"kampanya": "kampanya / turnuva", "duyuru": "duyuru", "sss": "SSS"}[tur]
+        media_pk = self._media_pk_for(row.get("media_id")) if row else ""
+        if tur == "sss":
+            alanlar = f"""<label>Soru<input name="soru" maxlength="200" required value="{_h(u('question'))}"></label>
+<label>Cevap<textarea name="cevap" rows="4" maxlength="1500" required>{_h(u('answer'))}</textarea></label>"""
+        elif tur == "duyuru":
+            alanlar = f"""<label>Başlık<input name="baslik" maxlength="120" required value="{_h(u('title'))}"></label>
+<label>Metin <span class="hint">**kalın** __italik__ [[TIKLA|https://...]] kullanılabilir</span><textarea name="metin" rows="5" maxlength="3000">{_h(u('body'))}</textarea></label>
+<label>Medya (kütüphane)<select name="medya">{self._media_options(media_pk)}</select></label>"""
+        else:
+            kat = "".join(f'<option value="{k}"{" selected" if row and row["category"] == k else ""}>{_h(v)}</option>' for k, v in b.CAMPAIGN_CATEGORIES.items())
+            seg_ops = '<option value="">🌍 Herkes</option>' + "".join(
+                f'<option value="{k}"{" selected" if row and row["segment"] == k else ""}>{_h(v)}</option>'
+                for k, v in list(b.AUTO_SEGMENTS.items()) + list(b.SEGMENTS.items()))
+            exp = (row["expires_at"] or "")[:16] if row else ""
+            alanlar = f"""<div class="row2"><label>Kategori<select name="kategori">{kat}</select></label>
+<label>Hedef kitle<select name="segment">{seg_ops}</select></label></div>
+<label>Başlık<input name="baslik" maxlength="120" required value="{_h(u('title'))}"></label>
+<label>Açıklama <span class="hint">**kalın** __italik__ [[TIKLA|https://...]] kullanılabilir</span><textarea name="metin" rows="4" maxlength="3000">{_h(u('body'))}</textarea></label>
+<div class="row2"><label>Medya (kütüphane)<select name="medya">{self._media_options(media_pk)}</select></label>
+<label>Bitiş (boş = süresiz)<input type="datetime-local" name="bitis" value="{_h(exp)}"></label></div>
+<div class="row2"><label>Buton yazısı<input name="btn_text" maxlength="40" value="{_h(u('btn_text'))}"></label>
+<label>Buton linki<input name="btn_url" maxlength="300" value="{_h(row['btn_url'] if row else '')}" placeholder="https://"></label></div>
+<div class="row2"><label>Ödül havuzu<input name="odul" maxlength="100" value="{_h(u('prize_pool'))}"></label>
+<label>Katılım şartları<textarea name="sartlar" rows="2" maxlength="1000">{_h(u('conditions'))}</textarea></label></div>
+<p class="hint">Bitiş verilen kampanyalar süresi dolunca otomatik yayından kalkar; son gün ve son 2 saat kala hedef kitleye hatırlatma gider.</p>"""
+        return f"""<div class="card form"><h3>{_h(baslik)}</h3><form method="post" action="/icerik">{csrf}
+<input type="hidden" name="tur" value="{tur}"><input type="hidden" name="islem" value="kaydet"><input type="hidden" name="id" value="{rid}">
+{alanlar}<div class="btnrow"><button class="btn primary">{'Güncelle' if row else 'Ekle'}</button>{'<a class="btn ghost" href="/icerik">Vazgeç</a>' if row else ''}</div></form></div>"""
+
     def page_content(self, req):
         b = self.bot
         csrf = self.csrf_field(req)
         camps = self.db.list_campaigns_admin()
         anns = self.db.list_announcements(only_active=False, limit=100)
         faqs = self.db.list_faqs(only_active=False)
+        duzenle = req.q("duzenle", "")
+        edit_form = ""
+        if ":" in duzenle:
+            tur, cid = duzenle.split(":", 1)
+            if cid.isdigit() and tur in ("kampanya", "duyuru", "sss"):
+                row = {"kampanya": self.db.get_campaign, "duyuru": self.db.get_announcement, "sss": self.db.get_faq}[tur](int(cid))
+                if row:
+                    row = dict(row)
+                    edit_form = self._content_edit_form(req, tur, row)
 
         def btns(tur, cid, aktif):
-            return (f'<form method="post" action="/icerik" class="inline">{csrf}<input type="hidden" name="tur" value="{tur}"><input type="hidden" name="id" value="{cid}">'
+            return (f'<a class="btn small" href="/icerik?duzenle={tur}:{cid}#duzenle">Düzenle</a> '
+                    f'<form method="post" action="/icerik" class="inline">{csrf}<input type="hidden" name="tur" value="{tur}"><input type="hidden" name="id" value="{cid}">'
                     + (f'<button class="btn small" name="islem" value="pasif">Pasife al</button>' if aktif else f'<button class="btn small" name="islem" value="aktif">Aktif et</button>')
                     + f'<button class="btn small danger" name="islem" value="sil" data-confirm="Silinsin mi?">Sil</button></form>')
         c_rows = "".join(
             f"<tr><td>#{c['id']}</td><td>{_h(b.CAMPAIGN_CATEGORIES.get(c['category'], c['category']))}</td><td>{_h(html.unescape(c['title']))}</td>"
             f"<td>{_h(b.CAMPAIGN_SEGMENT_LABEL(c['segment']) if c['segment'] else 'Herkes')}</td><td>{_h((c['expires_at'] or '-')[:16].replace('T',' '))}</td>"
-            f"<td>{'✅' if c['active'] else '⏸'}</td><td class='actions'>{btns('kampanya', c['id'], c['active'])}</td></tr>" for c in camps
-        ) or "<tr><td colspan=7 class=muted>Kampanya yok. Telegram'da /kampanyaekle ile ekleyin.</td></tr>"
+            f"<td>{'🖼' if c['media_id'] else ''} {'✅' if c['active'] else '⏸'}</td><td class='actions'>{btns('kampanya', c['id'], c['active'])}</td></tr>" for c in camps
+        ) or "<tr><td colspan=7 class=muted>Kampanya yok. Aşağıdaki formdan ekleyin.</td></tr>"
         a_rows = "".join(
             f"<tr><td>#{a['id']}</td><td>{_h(html.unescape(a['title']))}</td><td class='small'>{_h(html.unescape(a['body'] or '')[:120])}</td>"
-            f"<td>{'✅' if a['active'] else '⏸'}</td><td class='actions'>{btns('duyuru', a['id'], a['active'])}</td></tr>" for a in anns
-        ) or "<tr><td colspan=5 class=muted>Duyuru yok. Telegram'da /duyuruekle ile ekleyin.</td></tr>"
+            f"<td>{'🖼' if a['media_id'] else ''} {'✅' if a['active'] else '⏸'}</td><td class='actions'>{btns('duyuru', a['id'], a['active'])}</td></tr>" for a in anns
+        ) or "<tr><td colspan=5 class=muted>Duyuru yok.</td></tr>"
         f_rows = "".join(
             f"<tr><td>#{q['id']}</td><td>{_h(html.unescape(q['question']))}</td><td class='small'>{_h(html.unescape(q['answer'])[:160])}</td>"
             f"<td>{'✅' if q['active'] else '⏸'}</td><td class='actions'>{btns('sss', q['id'], q['active'])}</td></tr>" for q in faqs
         ) or "<tr><td colspan=5 class=muted>SSS yok.</td></tr>"
-        body = f"""<div class="card"><h3>Yeni SSS ekle</h3><form method="post" action="/icerik" class="form">{csrf}<input type="hidden" name="tur" value="sss"><input type="hidden" name="islem" value="ekle">
-<div class="row2"><label>Soru<input name="soru" maxlength="200" required></label><label>Cevap<input name="cevap" maxlength="1500" required></label></div>
-<div class="btnrow"><button class="btn primary">Ekle</button></div></form></div>
-<div class="card"><h3>Kampanyalar ({len(camps)})</h3><table class="tbl"><thead><tr><th>#</th><th>Kategori</th><th>Başlık</th><th>Hedef</th><th>Bitiş</th><th>Durum</th><th></th></tr></thead><tbody>{c_rows}</tbody></table>
-<p class="hint">Kampanya oluşturma ve düzenleme sihirbazı (medya, buton, ödül havuzu, koşul, bitiş) Telegram'daki /admin panelindedir.</p></div>
-<div class="card"><h3>Duyurular ({len(anns)})</h3><table class="tbl"><thead><tr><th>#</th><th>Başlık</th><th>Metin</th><th>Durum</th><th></th></tr></thead><tbody>{a_rows}</tbody></table></div>
-<div class="card"><h3>SSS ({len(faqs)})</h3><table class="tbl"><thead><tr><th>#</th><th>Soru</th><th>Cevap</th><th>Durum</th><th></th></tr></thead><tbody>{f_rows}</tbody></table></div>"""
+        yeni = req.q("yeni", "kampanya")
+        if yeni not in ("kampanya", "duyuru", "sss"):
+            yeni = "kampanya"
+        sekme = "".join(f'<a class="btn {"primary" if yeni == k else "ghost"}" href="/icerik?yeni={k}#duzenle">{v}</a> '
+                        for k, v in (("kampanya", "➕ Yeni kampanya / turnuva"), ("duyuru", "📢 Yeni duyuru"), ("sss", "❓ Yeni SSS")))
+        body = f"""<div class="card"><h3>Kampanyalar ({len(camps)})</h3><table class="tbl"><thead><tr><th>#</th><th>Kategori</th><th>Başlık</th><th>Hedef</th><th>Bitiş</th><th>Durum</th><th></th></tr></thead><tbody>{c_rows}</tbody></table>
+<p class="hint">Kampanyalar ana menüdeki kategori butonlarında (Güncel Bonuslar, Slot, Spor, Turnuvalar…) listelenir; hedef kitle seçilirse yalnızca o segment görür.</p></div>
+<div class="card"><h3>Duyurular ({len(anns)})</h3><table class="tbl"><thead><tr><th>#</th><th>Başlık</th><th>Metin</th><th>Durum</th><th></th></tr></thead><tbody>{a_rows}</tbody></table>
+<p class="hint">Duyurular ana menüdeki 📢 Duyurular ekranında görünür. Herkese anında bildirim göndermek için <a href="/bildirim">Bildirim Gönder</a> sayfasını kullanın.</p></div>
+<div class="card"><h3>SSS ({len(faqs)})</h3><table class="tbl"><thead><tr><th>#</th><th>Soru</th><th>Cevap</th><th>Durum</th><th></th></tr></thead><tbody>{f_rows}</tbody></table></div>
+<div id="duzenle"></div>{edit_form or (f'<div class="btnrow">{sekme}</div>' + self._content_edit_form(req, yeni, None))}"""
         return Response(self.layout(req, "Kampanya / Duyuru / SSS", body, active="/icerik"))
+
+    def _media_from_form(self, req):
+        mpk = req.f("medya", "")
+        if mpk.isdigit():
+            row = self.db.get_campaign_media(int(mpk))
+            if not row:
+                raise ValueError("Secilen medya kutuphanede yok.")
+            return row["media_id"], row["media_type"]
+        return "", ""
 
     def post_content(self, req):
         b = self.bot
         tur, islem = req.f("tur"), req.f("islem")
-        if tur == "sss" and islem == "ekle":
-            soru = self.clean_text(req.f("soru"), 200)
-            cevap = self.clean_text(req.f("cevap"), 1500)
-            if not soru or not cevap:
-                self.flash(req, "Soru ve cevap bos olamaz.", "err")
-                return Response.redirect("/icerik")
-            fid = self.db.add_faq(soru, cevap)
-            self.audit(req, "sss_ekle", f"#{fid}")
-            self.flash(req, f"SSS #{fid} eklendi.")
-            return Response.redirect("/icerik")
+        if tur not in ("kampanya", "duyuru", "sss"):
+            raise ValueError("gecersiz tur")
         cid = req.f("id", "")
-        if not cid.isdigit() or tur not in ("kampanya", "duyuru", "sss") or islem not in ("aktif", "pasif", "sil"):
+        if islem == "kaydet":
+            try:
+                rid = int(cid) if cid.isdigit() else None
+                if tur == "sss":
+                    soru = self.clean_text(req.f("soru"), 200, allow_empty=False)
+                    cevap = self.clean_text(req.f("cevap"), 1500, allow_empty=False)
+                    if rid:
+                        if not self.db.get_faq(rid):
+                            raise ValueError("Kayit yok.")
+                        self.db.exe("UPDATE faqs SET question=?, answer=? WHERE id=?", (soru, cevap, rid))
+                    else:
+                        rid = self.db.add_faq(soru, cevap)
+                elif tur == "duyuru":
+                    baslik = self.clean_text(req.f("baslik"), 120, allow_empty=False)
+                    metin = self.clean_text(req.f("metin"), 3000)
+                    media_id, media_type = self._media_from_form(req)
+                    if rid:
+                        if not self.db.get_announcement(rid):
+                            raise ValueError("Kayit yok.")
+                        for k, v in (("title", baslik), ("body", metin), ("media_id", media_id), ("media_type", media_type)):
+                            self.db.update_announcement_field(rid, k, v)
+                    else:
+                        rid = self.db.add_announcement(baslik, metin, media_id, media_type)
+                else:
+                    kategori = req.f("kategori", "")
+                    if kategori not in b.CAMPAIGN_CATEGORIES:
+                        raise ValueError("Gecersiz kategori.")
+                    segment = req.f("segment", "")
+                    if segment and segment not in b.AUTO_SEGMENTS and segment not in b.SEGMENTS:
+                        raise ValueError("Gecersiz hedef kitle.")
+                    baslik = self.clean_text(req.f("baslik"), 120, allow_empty=False)
+                    metin = self.clean_text(req.f("metin"), 3000)
+                    media_id, media_type = self._media_from_form(req)
+                    btn_text = b._plain_label(self.clean_text(req.f("btn_text"), 40), 40)
+                    btn_url = self.clean_url(req.f("btn_url"))
+                    if bool(btn_text) != bool(btn_url):
+                        raise ValueError("Buton icin hem yazi hem link gerekli.")
+                    odul = self.clean_text(req.f("odul"), 100)
+                    sartlar = self.clean_text(req.f("sartlar"), 1000)
+                    bitis_raw = req.f("bitis", "").strip()
+                    bitis = ""
+                    if bitis_raw:
+                        try:
+                            dt = datetime.strptime(bitis_raw, "%Y-%m-%dT%H:%M")
+                        except ValueError:
+                            raise ValueError("Gecersiz bitis tarihi.")
+                        if dt <= datetime.now():
+                            raise ValueError("Bitis gelecekte olmali.")
+                        bitis = dt.isoformat(timespec="seconds")
+                    if rid:
+                        if not self.db.get_campaign(rid):
+                            raise ValueError("Kayit yok.")
+                        self.db.exe("UPDATE campaigns SET category=? WHERE id=?", (kategori, rid))
+                        for k, v in (("title", baslik), ("body", metin), ("media_id", media_id), ("media_type", media_type),
+                                     ("btn_text", btn_text), ("btn_url", btn_url), ("segment", segment),
+                                     ("prize_pool", odul), ("conditions", sartlar), ("expires_at", bitis)):
+                            self.db.update_campaign_field(rid, k, v)
+                        if bitis:
+                            self.db.set_campaign_active(rid, True)
+                    else:
+                        rid = self.db.add_campaign(kategori, baslik, metin, media_id, media_type, btn_text, btn_url,
+                                                   segment, odul, sartlar, bitis)
+            except ValueError as e:
+                self.flash(req, str(e), "err")
+                return Response.redirect(f"/icerik?{'duzenle=' + tur + ':' + cid if cid.isdigit() else 'yeni=' + tur}#duzenle")
+            self.audit(req, f"{tur}_kaydet", f"#{rid}")
+            self.flash(req, f"{tur.capitalize()} #{rid} kaydedildi.")
+            return Response.redirect("/icerik")
+        if not cid.isdigit() or islem not in ("aktif", "pasif", "sil"):
             raise ValueError("gecersiz islem")
         cid = int(cid)
         tablo = {"kampanya": "campaigns", "duyuru": "announcements", "sss": "faqs"}[tur]

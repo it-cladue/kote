@@ -595,7 +595,7 @@ Bot artık `config.txt` içinde `PANEL_ENABLED=1` iken tarayıcıdan yönetilebi
   ve /start sonrası karşılama + kampanya vitrini; "START öncesi / sonrası" önizleme sekmeleri.
 - 📱 **Telefon menüsü A'dan Z'ye:** sol alt buton (PLAY / ⌘), alt klavye satır ve butonları, "/" komut listesi,
   ana menü ızgarası (işlev + yazı + sıra). "Kaydet + Telegram'a uygula" ile anında geçerli.
-- Linkler & metinler, medya kütüphanesi (yükleme dahil), kampanya/duyuru/SSS, kullanıcılar (ban, segment),
+- Linkler & metinler, medya kütüphanesi (yükleme dahil), kampanya/duyuru/SSS oluşturma ve düzenleme, kullanıcılar (ban, segment),
   Site ID (CSV/Excel), şikayetler, ekran görüntüleri, loglar, yedekler, güvenlik sayfaları.
 
 **Güvenlik:** panele özel PBKDF2 parola, Telegram'a gönderilen 6 haneli ikinci adım kodu, deneme kilidi ve hız
