@@ -466,6 +466,48 @@ def main():
     son = bot.db.exe("SELECT details FROM admin_logs WHERE action='panel:kullanici_sil' ORDER BY id DESC LIMIT 1")[0]["details"]
     assert son.startswith("[admin:yonetici@")
 
+    # 16b) Bot token'i degistirme: bicim, Telegram dogrulamasi (sahte), config.txt yazimi, yeniden baslatma cagrisi
+    import tempfile, os as _os
+    tmpcfg = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+    tmpcfg.write("# yorum\nBOT_NAME=Test\nTOKEN=111111:ESKI_TOKEN_DEGERI_xxxxxxxxxxxxxxxxxxxx\nPANEL_PORT=8088\n"); tmpcfg.close()
+    panel.config_path = tmpcfg.name
+    yeniden = {"n": 0}
+    panel.restart_fn = lambda: yeniden.__setitem__("n", yeniden["n"] + 1)
+    sorgular = []
+    def sahte_getme(tok):
+        sorgular.append(tok)
+        if tok.startswith("999999:"):
+            return True, {"id": 999999, "username": "yeni_test_bot", "name": "Yeni"}
+        return False, "Telegram bu token'i tanimiyor (HTTP 401)."
+    panel.token_checker = sahte_getme
+    st, body, h = c.req("GET", "/guvenlik")
+    assert "Bot token'ını değiştir" in body
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "token_degistir", "token": "kisa"})
+    assert st == 303 and not sorgular  # bicim hatasi: Telegram'a sorulmadi
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "token_degistir", "token": "123456789:AAHyanlisTokenDegeriBurada_1234567890abc"})
+    cfg = open(tmpcfg.name, encoding="utf-8").read()
+    assert len(sorgular) == 1 and "TOKEN=111111:" in cfg and yeniden["n"] == 0  # reddedildi, dosya ve bot dokunulmadi
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "token_dogrula", "token": "999999:AAHgecerliYeniTokenDegeri_abcdefghijklmnop"})
+    st, body, h = c.req("GET", "/guvenlik")
+    assert "Token gecerli: @yeni_test_bot" in body and "Kaydedilmedi" in body
+    assert "TOKEN=111111:" in open(tmpcfg.name, encoding="utf-8").read()
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "token_degistir", "token": "999999:AAHgecerliYeniTokenDegeri_abcdefghijklmnop", "yeniden_baslat": "1"})
+    cfg = open(tmpcfg.name, encoding="utf-8").read()
+    assert "TOKEN=999999:AAHgecerliYeniTokenDegeri_abcdefghijklmnop" in cfg and "TOKEN=111111" not in cfg
+    assert "BOT_NAME=Test" in cfg and "PANEL_PORT=8088" in cfg and cfg.startswith("# yorum")  # diger satirlar korundu
+    assert _os.path.exists(tmpcfg.name + ".bak") and "TOKEN=111111:" in open(tmpcfg.name + ".bak", encoding="utf-8").read()
+    assert yeniden["n"] == 1
+    st, body, h = c.req("GET", "/guvenlik")
+    assert "FARKLI bir bot" in body and "yeniden baslatiliyor" in body.lower()
+    # izleyici token degistiremez
+    st, body, h = ci.req("POST", "/guvenlik", {"csrf": icsrf, "islem": "token_degistir", "token": "999999:AAHgecerliYeniTokenDegeri_abcdefghijklmnop"})
+    assert st == 403 and len(sorgular) == 3
+    st, body, h = c.req("POST", "/guvenlik", {"csrf": csrf, "islem": "yeniden_baslat"})
+    assert yeniden["n"] == 2
+    _os.unlink(tmpcfg.name); _os.unlink(tmpcfg.name + ".bak")
+    panel.config_path = _os.path.join(bot.BASE_DIR, "config.txt"); panel.token_checker = web_panel.telegram_get_me; panel.restart_fn = panel.restart_process
+    panel.restart_pending = False
+
     # 17) Entegrasyonlar: sahte OpenAI uyumlu sunucu + webhook alicisi
     fake_srv = HTTPServer(("127.0.0.1", 0), FakeAIHandler)
     fport = fake_srv.server_address[1]

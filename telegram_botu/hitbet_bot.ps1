@@ -47,10 +47,20 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "[OK] Bot baslatiliyor..." -ForegroundColor Green
-& $python @pythonArgs "bot.py"
+# Panelden "yeniden baslat" / token degisikligi 75 koduyla cikar; dongu botu yeniden acar.
+$env:KAMPANYA_YENIDEN_BASLAT = "1"
+while ($true) {
+    Write-Host "[OK] Bot baslatiliyor..." -ForegroundColor Green
+    & $python @pythonArgs "bot.py"
+    if ($LASTEXITCODE -eq 75) {
+        Write-Host "[*] Yeniden baslatiliyor..." -ForegroundColor Yellow
+        Start-Sleep -Seconds 2
+        continue
+    }
+    break
+}
 
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Bot hata ile kapandi. Ayrintilar icin logs klasorunu kontrol edin." -ForegroundColor Red
+    Write-Host "Bot hata ile kapandi. Ayrintilar icin bot.log dosyasini kontrol edin." -ForegroundColor Red
 }
 Read-Host "Cikmak icin Enter"

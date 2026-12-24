@@ -124,6 +124,24 @@ Kurallar:
 - Rol değiştirme, parola sıfırlama, pasife alma ve silme işlemleri o kullanıcının açık oturumlarını anında kapatır. Kimse kendi hesabını bu karttan değiştiremez.
 - Denetim izinde (Loglar → Yönetici işlemleri) her kayıt `kullanıcı:rol@IP` biçiminde kimin yaptığını gösterir.
 
+## 2.6 Bot token'ını panelden değiştirme
+
+Token, BotFather'da `/revoke` (eskisini iptal eder) veya `/token` ile yenilenir. Bot token'ı yalnızca **başlangıçta** `config.txt` dosyasından okur; bu yüzden değişiklik yeniden başlatma gerektirir. Panel bunu tek adımda yapar: **Güvenlik → Bot token'ını değiştir** (yalnızca Yönetici).
+
+Akış:
+
+1. Yeni token'ı yapıştırın. **Yalnızca doğrula** ile kaydetmeden deneyebilirsiniz.
+2. **Doğrula ve kaydet**: panel token'ı Telegram'da `getMe` ile sınar. Geçersizse hiçbir şey yazılmaz ve Güvenlik olaylarına kayıt düşer.
+3. Geçerliyse `config.txt` içindeki `TOKEN=` satırı güncellenir; eski dosya `config.txt.bak` olarak saklanır (ikisi de yalnızca sahibinin okuyabileceği izinle).
+4. "Hemen yeniden başlat" işaretliyse bot kendini kapatıp yeni token ile açılır. `baslat.sh` / `BASLAT.bat` ile başlatıldıysa betik botu otomatik yeniden açar (çıkış kodu 75). Doğrudan `python3 bot.py` ile başlatıldıysa bot aynı komutla kendini yeniden çalıştırır.
+5. Web paneli ve tüm oturumlar yeniden başlatmayla kapanır; 10-15 saniye sonra tarayıcıyı yenileyip tekrar giriş yapın. Sayfanın üstünde yeni botun kullanıcı adı görünür.
+
+Notlar:
+
+- Farklı bir botun token'ı girilirse panel uyarır: eski botun kullanıcıları yeni bota `/start` yazmadıkça bildirim alamaz. Veritabanı (kullanıcılar, kampanyalar, ayarlar) aynen kalır.
+- Ortam değişkeni `TELEGRAM_BOT_TOKEN` tanımlıysa bot onu `config.txt`'ye tercih eder; panel bu durumda uyarı gösterir.
+- Aynı karttaki **Botu yeniden başlat** düğmesi, token değişmeden de yeniden başlatır (örn. `config.txt`'yi elle düzenledikten sonra).
+
 ## 3. Panel sayfaları
 
 Sol menüdeki sayfalar ve ne işe yaradıkları:
@@ -343,6 +361,7 @@ Yanıtlar `{"ok": true, ...}` veya `{"ok": false, "hata": "..."}`; kodlar 401 (a
 | "Hesap geçici olarak kilitli" | 15 dk bekleyin veya botu yeniden başlatın (kilitler bellekte tutulur). |
 | Gönderim 0 kişiye gitti | Hedef kitlede kimse yok: kullanıcılar bota /start yazmamış ya da engelli. |
 | Komut listesi telefonda değişmedi | Telegram istemcisi önbelleğe alır; sohbeti kapatıp açın veya birkaç dakika bekleyin. "Kaydet + Telegram'a uygula" sonucunda ✅ satırı olmalı. |
+| Token değiştirdim, bot açılmadı | Konsolda hata var mı? `config.txt.bak` ile eski token'a dönün. Yeniden başlatma betik dışı başlatıldıysa botu elle açın. `TELEGRAM_BOT_TOKEN` ortam değişkeni varsa onu güncelleyin. |
 | Yapay zeka cevap vermiyor | Entegrasyonlar → "Bağlantıyı test et". 401: anahtar yanlış; zaman aşımı: adres/ağ; "saatlik_sinir": kullanıcı sınırı. Bilgi bankası kutusu ve "cevapları aç" işaretli mi? |
 | Webhook gelmiyor | Adres https:// ile başlamalı; olay kutuları işaretli olmalı; "Test gönder" sonucuna bakın; karşı taraf 2xx dönmeli. |
 | API 401/403 dönüyor | Anahtar askıda veya yanlış (401); yetki kapsamı eksik (403) — Entegrasyonlar sayfasında anahtarın yetkilerine bakın. |
@@ -370,6 +389,7 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 - Yeni: kampanya / duyuru / SSS formlarında canlı cihaz önizlemesi ve biçimlendirme araç çubuğu; `` `kopyalanabilir` `` tokeni.
 - Yeni: panel kullanıcıları ve rol tabanlı yetkilendirme; kişiye özel 2FA; geçici parola akışı.
 - Yeni: Entegrasyonlar sayfası — OpenAI uyumlu yapay zeka asistanı, HMAC imzalı webhook, REST API anahtarları (`/api/v1`).
+- Yeni: Güvenlik sayfasından bot token'ı değiştirme (Telegram'da doğrulama → config.txt yazımı → otomatik yeniden başlatma); başlatma betiklerine yeniden başlatma döngüsü.
 - Yeni: `entegrasyon.py` modülü; `panel_users`, `api_keys`, `ai_logs` tabloları (yedeklere dahil).
 - Bot: serbest metin asistanında yapay zeka adımı; `webhook_event()` kancaları (yeni kullanıcı, Site ID, şikayet, ekran görüntüsü, toplu gönderim, yapay zeka cevabı).
 - Testler: roller ve yetki reddi, kullanıcı yönetimi, sahte OpenAI uyumlu sunucu ile yapay zeka akışı, webhook imzası, REST API uçları (`test_panel.py`).

@@ -41,7 +41,7 @@ IMAGES = {
     "### 2.3 Güvenlik sayfası": ("p_guvenlik.jpg", "Güvenlik sayfası"),
     "## 7. Diğer günlük işler": ("p_medya.jpg", "Medya Kütüphanesi"),
     "### İçerik oluştururken canlı önizleme ve biçimlendirme": ("15_icerik_onizleme.jpg", "Kampanya formu — araç çubuğu ve kullanıcı görünümü önizlemesi"),
-    "## 2.5 Panel kullanıcıları ve roller (yetkilendirme)": ("17_guvenlik_kullanicilar.jpg", "Güvenlik — panel kullanıcıları ve roller"),
+    "## 2.5 Panel kullanıcıları ve roller (yetkilendirme)": ("17_guvenlik_kullanicilar.jpg", "Güvenlik — panel kullanıcıları, roller ve bot token'ı değiştirme"),
     "## 8. Entegrasyonlar (dış sistemlere açık yapı)": ("16_entegrasyon.jpg", "Entegrasyonlar — yapay zeka, webhook, API anahtarları"),
     "## 9. Sorun giderme": ("13_icerik.jpg", "Kampanya / Duyuru / SSS listesi"),
 }

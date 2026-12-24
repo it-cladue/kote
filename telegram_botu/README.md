@@ -72,7 +72,7 @@ Bot başlatıldığında `config.txt` içinde `PANEL_ENABLED=1` ise aynı süre�
 | Telefon Menüsü | Sol alt buton (PLAY / ⌘), alt klavye, "/" komut listesi, ana menü ızgarası — satır/buton ekle-çıkar-sırala |
 | Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme; canlı telefon/tablet/PC önizlemesi ve biçimlendirme araç çubuğu |
 | Entegrasyonlar | OpenAI uyumlu yapay zeka asistanı (SSS'de bulunamayan sorulara eğitilmiş cevap), HMAC imzalı giden webhook, yetki kapsamlı REST API anahtarları |
-| Güvenlik | Panel kullanıcıları ve roller (yönetici / editör / destek / izleyici), kişiye özel 2FA, parola yönetimi |
+| Güvenlik | Panel kullanıcıları ve roller (yönetici / editör / destek / izleyici), kişiye özel 2FA, parola yönetimi, bot token'ını değiştirme (doğrula → kaydet → yeniden başlat) |
 | Linkler & Metinler, Medya, Kullanıcılar, Site ID, Şikayetler, Ekran Görüntüleri, Loglar, Yedekler, Güvenlik | Telegram `/admin` panelindeki yönetim işlerinin tarayıcı karşılığı |
 
 Güvenlik: PBKDF2 parola + Telegram'a gönderilen 6 haneli doğrulama kodu, deneme kilidi, oturum bağlama,

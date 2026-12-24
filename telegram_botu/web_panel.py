@@ -34,6 +34,8 @@ import os
 import re
 import secrets
 import ssl
+import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -77,6 +79,36 @@ PATH_PERMS = [
     ("/entegrasyon", "entegrasyon", True),
 ]
 USERNAME_RE = re.compile(r"^[a-z0-9_.\-]{3,32}$")
+TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_\-]{30,}$")
+RESTART_EXIT_CODE = 75   # baslat.sh / hitbet_bot.ps1 bu kodu gorunce botu yeniden baslatir
+
+
+def telegram_get_me(token, timeout=15):
+    """Token'i Telegram'da dogrular. (ok, bilgi|hata) dondurur; hicbir sey kaydetmez."""
+    import urllib.request
+    import urllib.error
+    url = f"https://api.telegram.org/bot{token}/getMe"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "KampanyaBotu-Panel/1.1"}), timeout=timeout) as resp:
+            data = json.loads(resp.read(200_000).decode("utf-8", "replace"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 404):
+            return False, "Telegram bu token'i tanimiyor (HTTP %d). BotFather'dan aldiginiz degeri tam olarak yapistirin." % exc.code
+        return False, f"Telegram HTTP {exc.code}"
+    except Exception as exc:
+        return False, f"Telegram'a ulasilamadi: {str(exc)[:120]}"
+    if not data.get("ok"):
+        return False, str(data.get("description") or "Telegram 'ok:false' dondurdu")[:160]
+    r = data.get("result") or {}
+    return True, {"id": r.get("id"), "username": r.get("username") or "", "name": r.get("first_name") or ""}
+
+
+def mask_token(token):
+    token = (token or "").strip()
+    if ":" not in token:
+        return "(yok)"
+    bot_id, _, gizli = token.partition(":")
+    return f"{bot_id}:{gizli[:3]}{'*' * 10}{gizli[-3:] if len(gizli) > 6 else ''}"
 
 _E = html.escape
 
@@ -380,6 +412,10 @@ class Panel:
         self.login_limit_user = RateLimiter(8, 900, 1800)     # kullanici adi basina
         self.req_limit = RateLimiter(240, 60, 60)             # genel: 240 istek/dk/IP
         self.api_limit = RateLimiter(120, 60, 60)             # REST API: 120 istek/dk/anahtar
+        self.config_path = os.path.join(bot_module.BASE_DIR, "config.txt")
+        self.token_checker = telegram_get_me                  # testlerde sahte ile degistirilir
+        self.restart_fn = self.restart_process                # testlerde sahte ile degistirilir
+        self.restart_pending = False
         self.ai = getattr(bot_module, "AI", None)
         self.webhook = getattr(bot_module, "WEBHOOK", None)
         if self.ai is None or self.webhook is None:
@@ -2444,7 +2480,8 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         ]
         dl = "".join(f"<tr><th>{_h(k)}</th><td>{_h(v)}</td></tr>" for k, v in durum)
         kullanicilar = self._users_card(req) if self.can(req, "guvenlik_yonetim") else ""
-        body = kullanicilar + f"""<div class="grid2"><div class="card"><h3>Parolamı değiştir</h3>
+        token_karti = self._token_card(req) if self.can(req, "guvenlik_yonetim") else ""
+        body = kullanicilar + token_karti + f"""<div class="grid2"><div class="card"><h3>Parolamı değiştir</h3>
 <form method="post" action="/guvenlik" class="form" autocomplete="off">{csrf}<input type="hidden" name="islem" value="parola">
 <label>Mevcut parola<input type="password" name="eski" required autocomplete="current-password"></label>
 <label>Yeni parola (en az 14 karakter, 3 karakter sınıfı)<input type="password" name="yeni" required minlength="14" autocomplete="new-password"></label>
@@ -2491,8 +2528,119 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <p class="hint">Geçici parola bir kez gösterilir; kullanıcı ilk girişte parolasını değiştirmeye yönlendirilir. 🔑 = geçici parola ile bekliyor.</p></form>
 <div><h4>Roller</h4><ul class="small">{rol_aciklama}</ul><p class="hint">Tüm roller sayfaları görüntüleyebilir (Entegrasyonlar hariç); yalnızca yetkili olduğu işlemleri yapabilir. Rol değişince o kullanıcının açık oturumları kapanır.</p></div></div></div>"""
 
+    # ---- bot token'i degistirme --------------------------------------------
+    def _token_card(self, req):
+        csrf = self.csrf_field(req)
+        durum = self.telegram_status()
+        mevcut = f"@{_h(durum.get('username'))}" if durum.get("ok") else "bağlantı yok"
+        env_uyari = ('<div class="flash warn">Ortam değişkeni <code>TELEGRAM_BOT_TOKEN</code> tanımlı: bot bu değeri config.txt\'ye tercih eder. '
+                     'Panelden yazılan token ancak bu değişken kaldırılınca geçerli olur.</div>') if os.getenv("TELEGRAM_BOT_TOKEN") else ""
+        bekliyor = ('<div class="flash warn">Yeniden başlatma bekliyor; bot birkaç saniye içinde yeni token ile açılacak. '
+                    'Bu sayfayı 10-15 saniye sonra yenileyin.</div>') if self.restart_pending else ""
+        return f"""<div class="card form"><h3>Bot token'ını değiştir</h3>{env_uyari}{bekliyor}
+<p class="hint">Şu anki bot: <b>{mevcut}</b> · token: <code>{_h(mask_token(self.bot.BOT_TOKEN))}</code>. Token, BotFather'da <code>/revoke</code> veya <code>/token</code> ile yenilenir.
+Yeni değer önce Telegram'da doğrulanır (<code>getMe</code>); geçerli değilse hiçbir şey yazılmaz. Geçerliyse <code>config.txt</code> güncellenir (eski dosya <code>config.txt.bak</code> olarak saklanır)
+ve bot yeniden başlatılır; Telegram token'ı yalnızca başlangıçta okuduğu için yeniden başlatma şarttır. Web paneli ve oturumlar yeniden başlatmayla kapanır; 10-15 saniye sonra tekrar giriş yapın.</p>
+<form method="post" action="/guvenlik" autocomplete="off">{csrf}<input type="hidden" name="islem" value="token_degistir">
+<label>Yeni bot token'ı<input type="password" name="token" required maxlength="120" placeholder="123456789:AAH..." autocomplete="off"></label>
+<label class="check"><input type="checkbox" name="yeniden_baslat" value="1" checked> Doğrulama başarılıysa botu hemen yeniden başlat</label>
+<div class="btnrow"><button class="btn primary" data-confirm="Token doğrulanacak ve config.txt güncellenecek. Devam?">Doğrula ve kaydet</button>
+<button class="btn" name="islem" value="token_dogrula" formnovalidate>Yalnızca doğrula (kaydetme)</button>
+<button class="btn danger" name="islem" value="yeniden_baslat" formnovalidate data-confirm="Bot ve panel yeniden başlatılsın mı? Açık oturumlar kapanır.">Botu yeniden başlat</button></div></form></div>"""
+
+    def write_config_value(self, key, value):
+        """config.txt icinde KEY=... satirini gunceller (yoksa ekler); .bak yedegi alir, izinleri korur."""
+        path = self.config_path
+        try:
+            with open(path, "r", encoding="utf-8-sig") as f:
+                satirlar = f.read().splitlines()
+        except FileNotFoundError:
+            satirlar = []
+        yeni, bulundu = [], False
+        for line in satirlar:
+            if "=" in line and not line.lstrip().startswith("#") and line.split("=", 1)[0].strip() == key:
+                if not bulundu:
+                    yeni.append(f"{key}={value}")
+                    bulundu = True
+                continue  # ayni anahtarin tekrar eden satirlari temizlenir
+            yeni.append(line)
+        if not bulundu:
+            yeni.append(f"{key}={value}")
+        if os.path.exists(path):
+            try:
+                import shutil
+                shutil.copy2(path, path + ".bak")
+                os.chmod(path + ".bak", 0o600)
+            except OSError:
+                pass
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(yeni) + "\n")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+
+    def restart_process(self, delay=1.5):
+        """Botu yeniden baslatir. Baslatma betigi (baslat.sh / hitbet_bot.ps1) dongu icindeyse
+        75 koduyla cikar ve betik yeniden acar; degilse ayni komutla yeni surec baslatilip bu surec kapanir."""
+        self.restart_pending = True
+
+        def _go():
+            time.sleep(delay)
+            logging.shutdown()
+            if os.environ.get("KAMPANYA_YENIDEN_BASLAT") == "1":
+                os._exit(RESTART_EXIT_CODE)
+            try:
+                if os.name == "nt":
+                    subprocess.Popen([sys.executable] + sys.argv, cwd=self.bot.BASE_DIR,
+                                     creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+                    os._exit(0)
+                os.execv(sys.executable, [sys.executable] + sys.argv)
+            except Exception:
+                os._exit(RESTART_EXIT_CODE)
+        threading.Thread(target=_go, daemon=True, name="restart").start()
+        return True
+
+    def _post_token(self, req, islem):
+        if islem == "yeniden_baslat":
+            self.audit(req, "yeniden_baslat")
+            self.restart_fn()
+            self.flash(req, "Bot yeniden başlatılıyor; 10-15 saniye sonra tekrar giriş yapın.", "warn")
+            return Response.redirect("/guvenlik")
+        token = self.bot._CTRL_CHARS.sub("", req.f("token", "")).strip()
+        if not TOKEN_RE.match(token):
+            self.flash(req, "Token bicimi gecersiz. Beklenen: 123456789:AAH... (BotFather'in verdigi tam deger).", "err")
+            return Response.redirect("/guvenlik")
+        ok, bilgi = self.token_checker(token)
+        if not ok:
+            self.security_event("token_dogrulama_hatali", req)
+            self.flash(req, f"Token dogrulanamadi: {bilgi}", "err")
+            return Response.redirect("/guvenlik")
+        kim = f"@{bilgi.get('username') or '?'} (id {bilgi.get('id')})"
+        if islem == "token_dogrula":
+            self.audit(req, "token_dogrula", kim)
+            self.flash(req, f"Token gecerli: {kim}. Kaydedilmedi.")
+            return Response.redirect("/guvenlik")
+        mevcut_id = str(self.bot.BOT_TOKEN).split(":", 1)[0]
+        self.write_config_value("TOKEN", token)
+        self.audit(req, "token_degisti", kim + (" (farkli bot!)" if mevcut_id and str(bilgi.get("id")) != mevcut_id else ""))
+        self.security_event("token_degisti", req, kim)
+        mesaj = f"Token dogrulandi ve config.txt'ye yazildi: {kim}."
+        if mevcut_id and str(bilgi.get("id")) != mevcut_id:
+            mesaj += " DIKKAT: bu FARKLI bir bot; kullanicilar yeni bota /start yazmali."
+        if req.f("yeniden_baslat") == "1":
+            self.restart_fn()
+            self.flash(req, mesaj + " Bot yeniden baslatiliyor; 10-15 saniye sonra tekrar giris yapin.", "warn")
+        else:
+            self.flash(req, mesaj + " Yeni token botu yeniden baslattiginizda gecerli olur.", "ok")
+        return Response.redirect("/guvenlik")
+
     def post_security(self, req):
         islem = req.f("islem")
+        if islem in ("token_degistir", "token_dogrula", "yeniden_baslat"):
+            return self._post_token(req, islem)
         if islem.startswith("kullanici_"):
             return self._post_user_admin(req, islem)
         if islem == "digerlerini_kapat":
