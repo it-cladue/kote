@@ -1,0 +1,15 @@
+# Calisma zamani dosyalari (gizli/kisisel veri icerir; paylasilmaz)
+hitbet_bot.db
+hitbet_bot.db-wal
+hitbet_bot.db-shm
+bot.log
+bot.log.*
+data/
+backups/
+complaints/
+screenshots/
+panel_cache/
+__pycache__/
+*.pyc
+# Gercek token/parola icerir — repoya girmez
+config.local.txt
