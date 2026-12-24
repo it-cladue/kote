@@ -1,6 +1,6 @@
 # Telegram Kampanya Botu — Web Yönetim Paneli Kullanım Kılavuzu
 
-Sürüm: 9.1 (bot) · Panel 1.1 · Aralık 2026
+Sürüm: 9.2 (bot) · Panel 1.2 · Aralık 2026
 
 Bu kılavuz, botun yanında gelen **web yönetim panelini** kurma, güvenli kullanma ve günlük işleri (bildirim gönderme, açılış ekranını değiştirme, telefon menüsünü düzenleme) tarayıcıdan yapma adımlarını anlatır. Telegram içindeki `/admin` paneli aynen çalışmaya devam eder; web paneli onun üstüne gelir ve aynı veritabanını kullanır.
 
@@ -142,6 +142,16 @@ Notlar:
 - Ortam değişkeni `TELEGRAM_BOT_TOKEN` tanımlıysa bot onu `config.txt`'ye tercih eder; panel bu durumda uyarı gösterir.
 - Aynı karttaki **Botu yeniden başlat** düğmesi, token değişmeden de yeniden başlatır (örn. `config.txt`'yi elle düzenledikten sonra).
 
+## 2.7 Deneme Ekranı (gerçek kullanıcı gözüyle test)
+
+Sol menüde **🧪 Deneme Ekranı**: sağdaki telefon, botun gerçek bir kullanıcıya göstereceği ekrandır. Gerçek kullanıcılara hiçbir şey gitmez, hiçbir kayıt tutulmaz; cevaplar botun kendi metin ve menü üreticilerinden anlık hesaplanır (gecikmesiz).
+
+- **/start, /menu, /profil** ve alt klavye butonlarına tek dokunuşla basın; ya da "Serbest yaz" kutusuna `param gelmedi` gibi bir cümle yazın; yerleşik asistanın (niyet → SSS → yapay zeka → destek) cevabını görürsünüz.
+- Telefondaki **mavi butonlar tıklanabilir**: kategori → kampanya → Geri → Ana Menü akışı aynen çalışır. Link butonları gerçek Telegram'da siteye gider; burada adresi gösterir.
+- **Gizli yazıya** dokununca açılır, **kod**a dokununca kopyalanır (Telegram ile aynı).
+- **Kim olarak bakıyorsun?** ile segmente özel (VIP, yeni üye...) kampanyaların o üyeye görünüp görünmediğini kontrol edin. **Site ID kayıtlı** anahtarını kapatırsanız kayıt akışı (Site ID isteme) görünür.
+- Sihirbaz başlatan adımlar (ekran görüntüsü, şikayet) burada yalnızca açıklama olarak gösterilir.
+
 ## 3. Panel sayfaları
 
 Sol menüdeki sayfalar ve ne işe yaradıkları:
@@ -149,13 +159,15 @@ Sol menüdeki sayfalar ve ne işe yaradıkları:
 | Sayfa | Amaç |
 |---|---|
 | 📊 Özet | Kullanıcı sayıları, yeni şikayet/ekran görüntüsü, bekleyen zamanlı mesaj, son gönderimler, hızlı işlemler. |
-| 📣 Bildirim Gönder | Toplu mesaj / duyuru oluşturma, canlı önizleme, hemen gönder / test / zamanla / şablon. |
-| 📅 Zamanlı & Geçmiş | Bekleyen zamanlı mesajları yönetme (saat değiştir, şimdi gönder, iptal), gönderim geçmişi, şablonlar. |
+| 🧪 Deneme Ekranı | Botu gerçek kullanıcı gözüyle deneme: /start, tıklanabilir menüler, serbest soru; kimseye bir şey gitmez. |
+| 📣 Bildirim Gönder | Toplu mesaj / duyuru oluşturma, canlı önizleme, sohbette sabitleme, hemen gönder / test / zamanla / şablon. |
+| 📅 Zamanlı & Geçmiş | Planlı kampanya/duyuru yayınları, bekleyen zamanlı mesajlar (saat değiştir, şimdi gönder, iptal), gönderim geçmişi ve 👁 "nasıl göründü", şablonlar. |
 | 🚀 Açılış Ekranı | START öncesi bot profili + /start sonrası karşılama, kampanya vitrini, akış seçenekleri. |
 | 📱 Telefon Menüsü | Sol alt buton (PLAY/⌘), alt klavye, "/" komut listesi, ana menü ızgarası. |
-| 🔗 Linkler & Metinler | Tüm linkler, buton yazıları, destek kanalları, ekran görüntüsü ayarları, özellik anahtarları. |
+| 🔗 Linkler & Metinler | Tüm linkler, buton yazıları, destek kanalları, ekran görüntüsü ayarları, özellik anahtarları; her alanın yanında 📍 botta nerede göründüğü yazar. |
 | 🖼 Medya Kütüphanesi | Foto/video yükleme, kampanya veya karşılama medyası seçme, silme. |
-| 🎯 Kampanya / Duyuru / SSS | Kampanya/turnuva, duyuru ve SSS oluşturma, düzenleme, aktif/pasif, silme; canlı cihaz önizlemesi. |
+| 🎯 Kampanya / Duyuru / SSS | Kampanya/turnuva, duyuru ve SSS oluşturma, düzenleme, aktif/pasif, silme; canlı cihaz önizlemesi; yayın planı (hemen / zamanlı), hatırlatma saatleri, sabitleme. |
+| 📌 Sabitle | Hızlı sabit mesaj gönderme; sabitlenmiş kampanya/duyuru/bildirimleri görme ve kaldırma. |
 | 🔌 Entegrasyonlar | Yapay zeka asistanı, giden webhook, REST API anahtarları (yalnızca Yönetici). |
 | 👥 Kullanıcılar | Arama, segment atama, ban / ban kaldırma. |
 | 🆔 Site ID Kayıtları | Arama, CSV / Excel indirme. |
@@ -284,6 +296,24 @@ Metin alanlarının üstündeki araç çubuğu seçili metni sarar:
 
 Aynı yazım bildirim metinlerinde, SSS cevaplarında ve duyurularda da geçerlidir; Telegram sihirbazıyla birebir aynı kurallar uygulanır.
 
+### Kampanyayı duyurma, hatırlatma ve sabitleme (yayın planı)
+
+Kampanya ve duyuru formunun altındaki çerçeveli bölüm üç soruyu cevaplar:
+
+- **📣 Yayınla**: kayıt menüde her zaman görünür; burada ayrıca hedef kitleye **mesaj olarak** gönderilsin mi? "Kaydedince hemen gönder" ya da "Şu zamanda gönder" (tarih/saat). Planlı yayınlar **Zamanlı & Geçmiş** sayfasında listelenir; oradan "Şimdi yayınla" veya "Planı iptal et" yapılır. Gönderilen mesajda kampanyanın görseli, metni, ödül/şartlar, butonu ve "Kampanyalar / Ana Menü" tuşları bulunur.
+- **⏰ Hatırlat** (yalnızca kampanya, bitiş tarihi gerekir): bitişe **3 gün / son gün / 6 saat / 2 saat / 1 saat** kala "kaçırma" mesajı. İstediklerinizi işaretleyin; varsayılan son gün + 2 saat. Bot kapalıyken birikenler tek mesaj olarak gider.
+- **📌 Sohbette sabitle**: gönderilen mesaj her kullanıcının sohbetinde **üstte sabit** kalır. Kampanya bitince, pasife alınınca veya silinince bot sabiti kendisi kaldırır. Telegram özel sohbette tek sabit gösterir; kullanıcı sabiti kendisi de kaldırabilir.
+
+Aynı 📌 anahtarı **Bildirim Gönder** formunda da vardır. Listede 📌 (sabitlenir), 📣 tarih (planlı) ve 📣✓ (gönderildi) rozetleri görünür.
+
+### Sabitle sayfası
+
+**📌 Sabitle**: iki iş yapar. **Hızlı sabit mesaj** ile kısa bir duyuru yazıp hedef kitleye gönderir ve herkeste sabitlersiniz (örn. bakım saati, günün kodu). **Sabitlenmiş mesajlar** tablosu hangi kampanya/duyuru/bildirimin kaç kişide sabit olduğunu gösterir; "Sabiti kaldır" ile tek grubu, "Tümünü kaldır" ile hepsini çözersiniz. Özet sayfasındaki 📌 sayacı da buraya götürür.
+
+### Geçmişte "nasıl göründü?"
+
+**Zamanlı & Geçmiş → Gönderim Geçmişi**'nde her satırın yanındaki 👁 düğmesi mesajı telefon ekranında, gönderildiği haliyle (medya, buton, sabit çubuğu) açar. Bekleyen zamanlı mesajlarda da aynı düğme vardır.
+
 - **Yedek:** Yedekler sayfasında "Şimdi yedek al". Haftalık otomatik yedek de alınır. `backups/` klasörünü düzenli olarak başka bir diske kopyalayın.
 
 ## 8. Entegrasyonlar (dış sistemlere açık yapı)
@@ -362,6 +392,8 @@ Yanıtlar `{"ok": true, ...}` veya `{"ok": false, "hata": "..."}`; kodlar 401 (a
 | Gönderim 0 kişiye gitti | Hedef kitlede kimse yok: kullanıcılar bota /start yazmamış ya da engelli. |
 | Komut listesi telefonda değişmedi | Telegram istemcisi önbelleğe alır; sohbeti kapatıp açın veya birkaç dakika bekleyin. "Kaydet + Telegram'a uygula" sonucunda ✅ satırı olmalı. |
 | Token değiştirdim, bot açılmadı | Konsolda hata var mı? `config.txt.bak` ile eski token'a dönün. Yeniden başlatma betik dışı başlatıldıysa botu elle açın. `TELEGRAM_BOT_TOKEN` ortam değişkeni varsa onu güncelleyin. |
+| Kampanya yayınlandı ama sabitlenmedi | Sabitleme için kullanıcının bota /start yazmış olması yeterlidir; bazı eski istemciler sabiti geç gösterir. Kullanıcı sabiti kendisi kaldırmış olabilir. Sabitle sayfasında kaç kişide sabit olduğunu görün. |
+| Planlı yayın gitmedi | Zamanlı & Geçmiş sayfasında planın hâlâ beklediğini kontrol edin; bot kapalıysa açıldığında birikenleri gönderir. Kayıt pasifse yayınlanmaz. |
 | Yapay zeka cevap vermiyor | Entegrasyonlar → "Bağlantıyı test et". 401: anahtar yanlış; zaman aşımı: adres/ağ; "saatlik_sinir": kullanıcı sınırı. Bilgi bankası kutusu ve "cevapları aç" işaretli mi? |
 | Webhook gelmiyor | Adres https:// ile başlamalı; olay kutuları işaretli olmalı; "Test gönder" sonucuna bakın; karşı taraf 2xx dönmeli. |
 | API 401/403 dönüyor | Anahtar askıda veya yanlış (401); yetki kapsamı eksik (403) — Entegrasyonlar sayfasında anahtarın yetkilerine bakın. |
@@ -384,7 +416,18 @@ Yanıtlar `{"ok": true, ...}` veya `{"ok": false, "hata": "..."}`; kodlar 401 (a
 
 Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında düz metin tutulur (klasör izinleri ile korunmalı); zamanlanmış mesajlar panelden iptal edilebilir ama düzenlenemez (yeniden oluşturun); medya yükleme için botun bir yöneticiye mesaj gönderebilmesi gerekir (Telegram API kısıtı).
 
-## 11. Sürüm notları — v9.1
+## 11. Sürüm notları — v9.2
+
+- Yeni: **Deneme Ekranı** — botu gerçek kullanıcı gözüyle deneme (tıklanabilir menüler, serbest soru, segment/Site ID bakış açısı); Telegram'a hiçbir şey gitmez.
+- Yeni: kampanya/duyuru **yayın planı** (kaydedince hemen / şu zamanda gönder), kampanya **hatırlatma saatleri** (3 gün, son gün, 6/2/1 saat), **sohbette sabitleme**; planlı yayınlar Zamanlı & Geçmiş sayfasında.
+- Yeni: **Sabitle** sayfası — hızlı sabit mesaj, sabitlenenleri görme/kaldırma; Bildirim Gönder'de 📌 anahtarı; Özet'te 📌 sayacı.
+- Yeni: Gönderim Geçmişi ve bekleyen zamanlı mesajlarda 👁 "nasıl göründü" penceresi.
+- Görsel sadeleştirme: anahtar (switch) ve çip seçimleri, 📍 "nerede görünür" rozetleri, `?` ipuçları, kısa açıklamalar; sürüm etiketi başlıktan kaldırıldı.
+- Düzeltme: hedef kitle ek alanları (Site ID / Telegram ID listesi) seçilmeden görünüyordu.
+- REST API: kampanya/duyuruda `yayin`, `yayin_zaman`, `hatirlat`, `sabitle`; bildirimde `sabitle`. Webhook olayı `yayin`.
+- Veritabanı: `pins` tablosu; `campaigns.publish_at/published/remind_hours/reminded/pin`, `announcements.publish_at/published/pin` (eski veritabanı otomatik güncellenir).
+
+## 12. Sürüm notları — v9.1
 
 - Yeni: kampanya / duyuru / SSS formlarında canlı cihaz önizlemesi ve biçimlendirme araç çubuğu; `` `kopyalanabilir` `` tokeni.
 - Yeni: panel kullanıcıları ve rol tabanlı yetkilendirme; kişiye özel 2FA; geçici parola akışı.
@@ -394,7 +437,7 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 - Bot: serbest metin asistanında yapay zeka adımı; `webhook_event()` kancaları (yeni kullanıcı, Site ID, şikayet, ekran görüntüsü, toplu gönderim, yapay zeka cevabı).
 - Testler: roller ve yetki reddi, kullanıcı yönetimi, sahte OpenAI uyumlu sunucu ile yapay zeka akışı, webhook imzası, REST API uçları (`test_panel.py`).
 
-## 12. Sürüm notları — v9.0 (web paneli)
+## 13. Sürüm notları — v9.0 (web paneli)
 
 - Yeni: Web yönetim paneli (`web_panel.py`, `panel_static/`). Harici paket gerektirmez; bot ile aynı süreçte açılır.
 - Yeni: Bildirim paylaşım sistemi — canlı önizleme, telefon/tablet/PC görünümü, koyu tema, test gönderimi, zamanlama, şablonlar, geçmiş.

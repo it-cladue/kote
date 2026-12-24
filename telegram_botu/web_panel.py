@@ -47,7 +47,7 @@ from types import SimpleNamespace
 
 logger = logging.getLogger("web_panel")
 
-PANEL_VERSION = "1.1"
+PANEL_VERSION = "1.2"
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_static")
 MAX_BODY = 1 * 1024 * 1024          # normal form istekleri
 MAX_UPLOAD = 20 * 1024 * 1024       # medya yukleme (Bot API siniri)
@@ -70,7 +70,7 @@ ROLE_PERMS = {
 }
 # (yol oneki, gereken yetki, yalnizca-yonetici-gorur)
 PATH_PERMS = [
-    ("/bildirim", "bildirim", False),
+    ("/bildirim", "bildirim", False), ("/sabitle", "bildirim", False),
     ("/acilis", "icerik", False), ("/menu", "icerik", False), ("/ayarlar", "icerik", False),
     ("/medya", "icerik", False), ("/icerik", "icerik", False), ("/telegram-uygula", "icerik", False),
     ("/kullanicilar", "kullanici", False), ("/siteid", "kullanici", False),
@@ -740,6 +740,11 @@ class Panel:
         # Icerik (kampanya/duyuru/sss)
         add("GET", "/icerik", self.page_content)
         add("POST", "/icerik", self.post_content)
+        # Sabitleme ve deneme ekrani
+        add("GET", "/sabitle", self.page_pins)
+        add("POST", "/sabitle", self.post_pins)
+        add("GET", "/deneme", self.page_sim)
+        add("POST", "/deneme/adim", self.post_sim_step)
         # Kullanicilar
         add("GET", "/kullanicilar", self.page_users)
         add("POST", "/kullanicilar", self.post_users)
@@ -763,6 +768,7 @@ class Panel:
     # ---- sablon ------------------------------------------------------------
     NAV = [
         ("/", "📊", "Özet"),
+        ("/deneme", "🧪", "Deneme Ekranı"),
         ("/bildirim", "📣", "Bildirim Gönder"),
         ("/bildirim/zamanli", "📅", "Zamanlı & Geçmiş"),
         ("/acilis", "🚀", "Açılış Ekranı"),
@@ -770,6 +776,7 @@ class Panel:
         ("/ayarlar", "🔗", "Linkler & Metinler"),
         ("/medya", "🖼", "Medya Kütüphanesi"),
         ("/icerik", "🎯", "Kampanya / Duyuru / SSS"),
+        ("/sabitle", "📌", "Sabitle"),
         ("/kullanicilar", "👥", "Kullanıcılar"),
         ("/siteid", "🆔", "Site ID Kayıtları"),
         ("/sikayetler", "📨", "Şikayetler"),
@@ -821,7 +828,7 @@ class Panel:
 <link rel="stylesheet" href="/static/panel.css">{extra_head}</head>
 <body data-csrf="{_h(csrf)}">
 <header class="top"><button class="menu-toggle" id="menuToggle" aria-label="Menü">☰</button>
-<div class="brand">🤖 {_h(self.bot.BOT_NAME)} <small>panel v{PANEL_VERSION}</small></div>
+<div class="brand">🤖 {_h(self.bot.BOT_NAME)}</div>
 <div class="top-right">{kim}<span id="botDurum" class="pill">…</span>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{_h(csrf)}">
 <button class="btn ghost small">Çıkış</button></form></div></header>
@@ -1090,6 +1097,7 @@ class Panel:
             tile("Yeni şikayet", yeni_sik, "/sikayetler", "warn" if yeni_sik else ""),
             tile("Yeni ekran görüntüsü", yeni_ss, "/ekranlar", "warn" if yeni_ss else ""),
             tile("Bekleyen zamanlı mesaj", len(bekleyen), "/bildirim/zamanli"),
+            tile("📌 Sabit mesaj", self.db.count_pins(), "/sabitle"),
             tile("Medya kütüphanesi", medya, "/medya"),
             tile("Giriş butonu görüntülenme", s.get("giris_views", 0)),
             tile("Toplam mesaj", s["total_msgs"]),
@@ -1200,6 +1208,8 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <label class="hedef-ek" data-for="ids" hidden>Site ID listesi (virgül veya satır)<textarea name="siteid_liste" rows="3" maxlength="20000"></textarea></label>
 <label class="hedef-ek" data-for="tgids" hidden>Telegram ID listesi (virgül veya satır)<textarea name="tgid_liste" rows="3" maxlength="20000"></textarea></label>
 <h3>Ne yapılsın?</h3>
+<label class="switch-row"><span class="sw-ico">📌</span><span class="sw-text"><b>Sohbette sabitle</b><small>Mesaj her kullanıcının sohbetinde üstte sabit kalır</small></span>
+<span class="switch"><input type="checkbox" name="sabitle" value="1" id="bcPin" data-prev="pin"><i></i></span></label>
 <div class="radios">
 <label><input type="radio" name="eylem" value="simdi" checked> Şimdi gönder</label>
 <label><input type="radio" name="eylem" value="test"> Önce bana test gönder (yöneticiler: {_h(admin_ids)})</label>
@@ -1335,6 +1345,9 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             self.flash(req, str(e), "err")
             return Response.redirect("/bildirim")
         who = req.session["user"]
+        if req.f("sabitle") == "1":
+            payload["pin"] = 1
+            payload["pin_grup"] = int(time.time())
         if eylem == "sablon":
             ad = self.clean_text(req.f("sablon_adi"), 30) or (payload.get("title") or payload.get("text") or "Sablon")[:30]
             tid = self.db.add_template(ad, json.dumps(payload, ensure_ascii=False))
@@ -1386,10 +1399,10 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         tr = "".join(
             f"<tr><td>#{r['id']}</td><td>{_h(str(r['created_at'])[:16].replace('T', ' '))}</td><td>{_h(r['kind'])}</td>"
             f"<td>{_h(b.target_label(r['target'] or 'all'))}</td><td class='ok'>{r['ok']}</td><td class='bad'>{r['fail']}</td>"
-            f"<td>{r['total']}</td><td class='small'>{self._payload_summary(r['payload'])}</td></tr>" for r in rows
-        ) or "<tr><td colspan=8 class=muted>Kayıt yok.</td></tr>"
-        body = f"""<div class="card"><p class="muted">Son 200 gönderim. Panelden başlatılan gönderimler bittiğinde burada görünür (sayfayı yenileyin).</p>
-<table class="tbl"><thead><tr><th>#</th><th>Zaman</th><th>Tür</th><th>Hedef</th><th>✅</th><th>❌</th><th>Toplam</th><th>İçerik</th></tr></thead><tbody>{tr}</tbody></table></div>"""
+            f"<td>{r['total']}</td><td class='small'>{self._payload_summary(r['payload'])}</td><td>{self._preview_btn(r['payload'])}</td></tr>" for r in rows
+        ) or "<tr><td colspan=9 class=muted>Kayıt yok.</td></tr>"
+        body = f"""<div class="card"><p class="muted">Son 200 gönderim. 👁 ile mesajın telefonda nasıl göründüğünü açın.</p>
+<table class="tbl"><thead><tr><th>#</th><th>Zaman</th><th>Tür</th><th>Hedef</th><th>✅</th><th>❌</th><th>Toplam</th><th>İçerik</th><th></th></tr></thead><tbody>{tr}</tbody></table></div>{self._preview_modal()}"""
         return Response(self.layout(req, "Gönderim Geçmişi", body, active="/bildirim/zamanli"))
 
     def page_scheduled(self, req):
@@ -1404,15 +1417,28 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <td class="actions"><form method="post" action="/bildirim/zamanli" class="inline">{csrf}<input type="hidden" name="id" value="{r['id']}">
 <input type="datetime-local" name="zaman" value="{_h(run)}"><button class="btn small" name="islem" value="zaman">Saati değiştir</button>
 <button class="btn small" name="islem" value="simdi" data-confirm="#{r['id']} şimdi gönderilsin mi?">Şimdi gönder</button>
-<button class="btn small danger" name="islem" value="iptal" data-confirm="#{r['id']} iptal edilsin mi?">İptal</button></form></td></tr>"""
+<button class="btn small danger" name="islem" value="iptal" data-confirm="#{r['id']} iptal edilsin mi?">İptal</button></form> {self._preview_btn(r['payload'])}</td></tr>"""
         tr = tr or "<tr><td colspan=5 class=muted>Bekleyen zamanlı mesaj yok.</td></tr>"
+        planli = ""
+        for p in self.db.planned_publishes():
+            etiket = "🎯 Kampanya" if p["tur"] == "kampanya" else "📢 Duyuru"
+            hedef = b.CAMPAIGN_SEGMENT_LABEL(p["segment"]) if p.get("segment") else "Herkes"
+            planli += f"""<tr><td>{etiket} #{p['id']}</td><td>{_h(str(p['publish_at'])[:16].replace('T', ' '))}</td><td>{_h(hedef)}</td>
+<td>{_h(html.unescape(p['title']))}{' <span class="badge pin" title="Sohbette sabitlenecek">📌</span>' if p.get('pin') else ''}</td>
+<td class="actions"><form method="post" action="/bildirim/zamanli" class="inline">{csrf}<input type="hidden" name="tur" value="{p['tur']}"><input type="hidden" name="id" value="{p['id']}">
+<button class="btn small" name="islem" value="yayin_simdi" data-confirm="Şimdi yayınlansın mı?">Şimdi yayınla</button>
+<button class="btn small danger" name="islem" value="yayin_iptal" data-confirm="Yayın planı iptal edilsin mi? (kayıt menüde kalır)">Planı iptal et</button></form>
+<a class="btn small ghost" href="/icerik?duzenle={p['tur']}:{p['id']}#duzenle">Düzenle</a></td></tr>"""
+        planli = planli or "<tr><td colspan=5 class=muted>Planlı yayın yok. Kampanya/duyuru formunda <b>📣 Yayınla → şu zamanda</b> seçin.</td></tr>"
         gecmis = self.db.exe("SELECT * FROM scheduled WHERE status!='bekliyor' ORDER BY id DESC LIMIT 30")
         g = "".join(f"<tr><td>#{r['id']}</td><td>{_h(str(r['run_at'])[:16].replace('T', ' '))}</td><td>{_h(r['status'])}</td>"
                     f"<td>{_h(b.target_label(r['target'] or 'all'))}</td><td class='small'>{self._payload_summary(r['payload'])}</td></tr>" for r in gecmis) \
             or "<tr><td colspan=5 class=muted>Yok.</td></tr>"
-        body = f"""<div class="card"><h3>Bekleyen zamanlı mesajlar</h3>
+        body = f"""<div class="card"><h3>📣 Planlı kampanya / duyuru yayınları</h3>
+<table class="tbl"><thead><tr><th>Kayıt</th><th>Yayın zamanı</th><th>Hedef</th><th>Başlık</th><th>İşlem</th></tr></thead><tbody>{planli}</tbody></table></div>
+<div class="card"><h3>📅 Bekleyen zamanlı mesajlar</h3>
 <table class="tbl"><thead><tr><th>#</th><th>Gönderim zamanı</th><th>Hedef</th><th>İçerik</th><th>İşlem</th></tr></thead><tbody>{tr}</tbody></table>
-<p class="hint">Zamanlayıcı her dakika kontrol eder; gönderimden {b.SCHED_NOTIFY_MINUTES} dk önce yöneticilere Telegram'dan hatırlatma gider.</p></div>
+<p class="hint">Zamanlayıcı her dakika kontrol eder; gönderimden {b.SCHED_NOTIFY_MINUTES} dk önce yöneticilere Telegram'dan hatırlatma gider.</p></div>{self._preview_modal()}
 <div class="card"><h3>Tamamlanan / iptal edilen zamanlı mesajlar</h3>
 <table class="tbl"><thead><tr><th>#</th><th>Zaman</th><th>Durum</th><th>Hedef</th><th>İçerik</th></tr></thead><tbody>{g}</tbody></table></div>
 <p><a class="btn" href="/bildirim/gecmis">📜 Tüm gönderim geçmişi</a> <a class="btn" href="/bildirim/sablonlar">📋 Şablonlar</a></p>"""
@@ -1423,6 +1449,24 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         if not sid.isdigit():
             raise ValueError("id")
         sid = int(sid)
+        islem = req.f("islem")
+        if islem in ("yayin_simdi", "yayin_iptal"):
+            tur = req.f("tur")
+            if tur not in ("kampanya", "duyuru"):
+                raise ValueError("tur")
+            row = self.db.get_campaign(sid) if tur == "kampanya" else self.db.get_announcement(sid)
+            if not row or row.get("published") or not row.get("publish_at"):
+                self.flash(req, "Planli yayin bulunamadi (yayinlanmis veya iptal edilmis olabilir).", "err")
+                return Response.redirect("/bildirim/zamanli")
+            if islem == "yayin_iptal":
+                self.db.set_plan(tur, sid, publish_at="")
+                self.audit(req, "yayin_iptal", f"{tur} #{sid}")
+                self.flash(req, f"{tur.capitalize()} #{sid} yayın planı iptal edildi; kayıt menüde görünmeye devam eder.")
+            else:
+                self.fire(self.bot.publish_content(SimpleNamespace(bot=self.app.bot), tur, sid, req.session["user"]))
+                self.audit(req, "yayin_simdi", f"{tur} #{sid}")
+                self.flash(req, f"{tur.capitalize()} #{sid} yayınlanıyor; sonuç Telegram'da yöneticilere ve Geçmiş sayfasında görünür.")
+            return Response.redirect("/bildirim/zamanli")
         sc = self.db.get_scheduled(sid)
         if not sc or sc["status"] != "bekliyor":
             self.flash(req, "Kayit bulunamadi ya da artik beklemiyor.", "err")
@@ -1819,6 +1863,26 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
     # =====================================================================
     # LINKLER & METINLER (SETTING_DEFS) + ozellik anahtarlari
     # =====================================================================
+    # Her alanin botta NEREDE gorundugu (sayfada rozet olarak gosterilir)
+    WHERE_HINTS = {
+        "giris_link": "Ana menü 🏠 Siteye Giriş · karşılama altındaki Giriş butonu · /giris",
+        "register_link": "Karşılama Kayıt Ol butonu · Site ID isteme ekranı",
+        "bonus_link": "Açılıştaki günün kampanyası görselinin altındaki buton",
+        "support_link": "💬 Canlı Destek butonu (boşsa bot içi destek menüsü açılır)",
+        "miniapp_link": "Ana menü 📱 Mini App · /miniapp",
+        "deposit_link": "Ana menü 💰 Para Yatır · /parayatir (boşsa giriş linki)",
+        "withdraw_link": "Ana menü 💸 Para Çek · /paracek (boşsa giriş linki)",
+        "console_link": "Karşılama altındaki Konsol butonu (boşsa buton çıkmaz)",
+        "deposit_support_link": "Kullanıcı 'yatırdım geçmedi' yazınca çıkan buton · destek menüsü",
+        "withdraw_support_link": "Kullanıcı 'param gelmedi' yazınca çıkan buton · destek menüsü",
+        "bonus_support_link": "Kullanıcı 'bonus alamadım' yazınca çıkan buton · destek menüsü",
+        "giris_title": "/giris ekranının başlığı", "giris_text": "/giris ekranının metni",
+        "giris_btn_text": "Giriş butonunun üzerindeki yazı", "register_btn_text": "Kayıt butonunun yazısı",
+        "bonus_btn_text": "Günün kampanyası butonunun yazısı", "support_btn_text": "Destek butonunun yazısı",
+        "console_btn_text": "Konsol butonunun yazısı", "destek_text": "💬 Destek menüsünün açıklama metni",
+        "screenshot_categories": "📸 Ekran görüntüsü gönderirken seçilen kategoriler",
+        "screenshot_name_format": "Kaydedilen dosyanın adı", "screenshot_prompt": "Görsel istenirken gösterilen yazı",
+    }
     SETTINGS_GROUPS = [
         ("Linkler", ["giris_link", "register_link", "bonus_link", "support_link", "miniapp_link", "deposit_link",
                      "withdraw_link", "console_link"]),
@@ -1842,7 +1906,9 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
                     inp = f'<textarea name="{k}" rows="3" maxlength="1500">{_h(shown)}</textarea>'
                 else:
                     inp = f'<input name="{k}" maxlength="{300 if typ == "url" else 700}" value="{_h(shown)}" placeholder="{_h(desc[:60])}">'
-                alanlar += f'<label>{_h(title)} <span class="hint">{_h(desc)}</span>{inp}</label>'
+                nerede = self.WHERE_HINTS.get(k, "")
+                rozet = f'<span class="where">📍 {_h(nerede)}</span>' if nerede else ""
+                alanlar += f'<label>{_h(title)} {rozet}<span class="hint">{_h(desc)}</span>{inp}</label>'
             out.append(f"<h3>{_h(grup)}</h3>{alanlar}")
         ss = b.screenshots_enabled()
         sup = (g("support_enabled") or "0") == "1"
@@ -2047,6 +2113,25 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
     # =====================================================================
     # ICERIK: KAMPANYA / DUYURU / SSS (listele, aktif/pasif, sil)
     # =====================================================================
+    def _plan_fields(self, row, hatirlat):
+        """Kampanya/duyuru formunun 'ne zaman duyurulsun / hatirlat / sabitle' bolumu (gorsel, az yazili)."""
+        b = self.bot
+        row = row or {}
+        pub = str(row.get("publish_at") or "")
+        yayin = "" if not pub or row.get("published") else "zaman"
+        yayinlandi = f'<span class="badge ok" title="Yayın tarihi">✅ yayınlandı</span>' if row.get("published") else ""
+        secili = set(b.parse_remind_hours(row.get("remind_hours"))) if row else set(b.DEFAULT_REMIND_HOURS)
+        chips = "".join(
+            f'<label class="chip"><input type="checkbox" name="hatirlat" value="{h}"{" checked" if h in secili else ""}><span>{_h(etiket)}</span></label>'
+            for h, etiket in b.REMIND_CHOICES)
+        hat = f"""<div class="plan-opt"><span class="ico">⏰</span><div class="plan-body"><b>Hatırlat</b> <span class="help" data-tip="Bitiş tarihine bu kadar süre kala hedef kitleye 'kaçırma' mesajı gider. Bitiş yoksa gönderilmez.">?</span>
+<div class="chips">{chips}</div><input type="hidden" name="hatirlat_var" value="1"></div></div>""" if hatirlat else ""
+        return f"""<div class="plan"><div class="plan-opt"><span class="ico">📣</span><div class="plan-body"><b>Yayınla</b> {yayinlandi} <span class="help" data-tip="Kayıt menüde her zaman görünür. Burada ayrıca hedef kitleye mesaj olarak gönderilmesini seçersiniz.">?</span>
+<div class="plan-line"><select name="yayin" class="yayin-sec"><option value="">Gönderme, yalnızca menüde görünsün</option><option value="simdi">Kaydedince hemen gönder</option><option value="zaman"{' selected' if yayin == 'zaman' else ''}>Şu zamanda gönder →</option></select>
+<input type="datetime-local" name="yayin_zaman" class="yayin-zaman" value="{_h(pub[:16])}"{'' if yayin == 'zaman' else ' hidden'}></div></div></div>
+{hat}<label class="plan-opt switch-row"><span class="ico">📌</span><span class="plan-body sw-text"><b>Sohbette sabitle</b><small>Gönderilen mesaj kullanıcının sohbetinde üstte kalır; kampanya bitince veya pasife alınınca kaldırılır</small></span>
+<span class="switch"><input type="checkbox" name="sabitle" value="1"{' checked' if row.get('pin') else ''}><i></i></span></label></div>"""
+
     def _content_edit_form(self, req, tur, row):
         """Kampanya / duyuru / SSS icin ortak ekleme-duzenleme formu."""
         b = self.bot
@@ -2063,7 +2148,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         elif tur == "duyuru":
             alanlar = f"""<label>Başlık<input name="baslik" maxlength="120" required value="{_h(u('title'))}"></label>
 <label>Metin{self._fmt_bar("metin")}<textarea name="metin" rows="5" maxlength="3000">{_h(u('body'))}</textarea>{ipucu}</label>
-<label>Medya (kütüphane)<select name="medya">{self._media_options(media_pk)}</select></label>"""
+<label>Medya (kütüphane)<select name="medya">{self._media_options(media_pk)}</select></label>{self._plan_fields(row, hatirlat=False)}"""
         else:
             kat = "".join(f'<option value="{k}"{" selected" if row and row["category"] == k else ""}>{_h(v)}</option>' for k, v in b.CAMPAIGN_CATEGORIES.items())
             seg_ops = '<option value="">🌍 Herkes</option>' + "".join(
@@ -2080,7 +2165,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <label>Buton linki<input name="btn_url" maxlength="300" value="{_h(row['btn_url'] if row else '')}" placeholder="https://"></label></div>
 <div class="row2"><label>Ödül havuzu<input name="odul" maxlength="100" value="{_h(u('prize_pool'))}"></label>
 <label>Katılım şartları<textarea name="sartlar" rows="2" maxlength="1000">{_h(u('conditions'))}</textarea></label></div>
-<p class="hint">Bitiş verilen kampanyalar süresi dolunca otomatik yayından kalkar; son gün ve son 2 saat kala hedef kitleye hatırlatma gider.</p>"""
+{self._plan_fields(row, hatirlat=True)}"""
         kat_json = _h(json.dumps(b.CAMPAIGN_CATEGORIES, ensure_ascii=False))
         return f"""<div class="split"><div class="card form"><h3>{_h(baslik)}</h3><form method="post" action="/icerik" id="contentForm" data-tur="{tur}" data-kategoriler="{kat_json}">{csrf}
 <input type="hidden" name="tur" value="{tur}"><input type="hidden" name="islem" value="kaydet"><input type="hidden" name="id" value="{rid}">
@@ -2088,6 +2173,162 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
 <div class="card preview-card"><h3>Kullanıcı nasıl görecek?</h3>{self._device_picker()}
 <div class="device phone" id="onizleme" data-botname="{_h(self.bot.BOT_NAME)}"><div class="screen"><div class="chat" id="contentPreview"></div></div></div>
 <p class="hint">Kullanıcının menüden bu kaydı açtığında göreceği ekran. Gizli yazı ||…|| dokununca açılır; `…` tek dokunuşla kopyalanır.</p></div></div>"""
+
+    # ---- onizleme yardimcilari (gecmis / zamanli / deneme) ---------------
+    @staticmethod
+    def _tg_preview_html(text):
+        """Telegram HTML'ini panel onizleme isaretlemesine cevirir."""
+        t = str(text or "")
+        t = re.sub(r"<tg-spoiler>(.*?)</tg-spoiler>", r'<span class="tg-spoiler">\1</span>', t, flags=re.S)
+        t = re.sub(r"<code>(.*?)</code>", r'<span class="tg-code">\1</span>', t, flags=re.S)
+        t = re.sub(r'<a\s+href="([^"]*)"[^>]*>(.*?)</a>', r'<span class="tg-link" data-url="\1">\2</span>', t, flags=re.S)
+        t = re.sub(r"</?(?!(?:b|i|u|s|span)\b)[a-zA-Z][^>]*>", "", t)
+        return t
+
+    def _media_url(self, media_id):
+        if not media_id:
+            return ""
+        if media_id == "__promo__":
+            return "__promo__"
+        pk = self._media_pk_for(media_id)
+        return f"/medya/goster/{pk}" if pk else ""
+
+    def _payload_preview(self, raw):
+        b = self.bot
+        try:
+            p = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        except ValueError:
+            p = {}
+        kb = b.build_payload_kb(p)
+        return {"html": self._tg_preview_html(b.build_payload_text(p)), "kb": b._sim_kb(kb),
+                "media": self._media_url(p.get("media_id") or p.get("image_id") or ""), "media_type": p.get("media_type") or "photo",
+                "pin": 1 if p.get("pin") else 0}
+
+    def _preview_btn(self, raw):
+        return f'<button type="button" class="btn small ghost" data-preview="{_h(json.dumps(self._payload_preview(raw), ensure_ascii=False))}" title="Telefonda nasıl göründü?">👁</button>'
+
+    def _preview_modal(self):
+        return (f'<div class="modal" id="previewModal" hidden><div class="modal-box"><button type="button" class="modal-close" aria-label="Kapat">✕</button>'
+                f'<div class="device phone" id="modalDevice" data-botname="{_h(self.bot.BOT_NAME)}"><div class="screen"><div class="chat" id="modalChat"></div></div></div></div></div>')
+
+    def _plan_badges(self, r):
+        out = ""
+        if r.get("pin"):
+            out += ' <span class="badge pin" title="Sohbette sabitlenir">📌</span>'
+        if r.get("publish_at") and not r.get("published"):
+            out += f' <span class="badge plan" title="Planlı yayın">📣 {_h(str(r["publish_at"])[5:16].replace("T", " "))}</span>'
+        elif r.get("published"):
+            out += ' <span class="badge ok" title="Hedef kitleye gönderildi">📣✓</span>'
+        return out
+
+    # ---- Sabitle sayfasi --------------------------------------------------
+    def page_pins(self, req):
+        csrf = self.csrf_field(req)
+        gruplar = self.db.pin_groups()
+        ad = {"kampanya": "🎯 Kampanya", "duyuru": "📢 Duyuru", "bildirim": "📣 Bildirim", "sabit": "📌 Sabit mesaj"}
+        rows = ""
+        for g in gruplar:
+            etiket = html.unescape(g["label"] or "")
+            if g["source"] in ("kampanya", "duyuru"):
+                r = self.db.get_campaign(g["source_id"]) if g["source"] == "kampanya" else self.db.get_announcement(g["source_id"])
+                if r:
+                    etiket = html.unescape(r["title"])
+            rows += f"""<tr><td>{ad.get(g['source'], g['source'])}{' #' + str(g['source_id']) if g['source'] in ('kampanya', 'duyuru') else ''}</td>
+<td>{_h(etiket[:80])}</td><td><b>{g['adet']}</b> kişi</td><td>{_h(str(g['created_at'])[:16].replace('T', ' '))}</td>
+<td class="actions"><form method="post" action="/sabitle" class="inline">{csrf}<input type="hidden" name="islem" value="kaldir">
+<input type="hidden" name="kaynak" value="{_h(g['source'])}"><input type="hidden" name="kaynak_id" value="{g['source_id']}">
+<button class="btn small danger" data-confirm="Bu sabit {g['adet']} kullanıcıdan kaldırılsın mı?">Sabiti kaldır</button></form></td></tr>"""
+        rows = rows or "<tr><td colspan=5 class=muted>Şu an sabitlenmiş mesaj yok.</td></tr>"
+        body = f"""<div class="split"><form method="post" action="/sabitle" class="card form">{csrf}<input type="hidden" name="islem" value="sabitle">
+<h3>📌 Hızlı sabit mesaj</h3>
+<p class="hint">Kısa bir duyuru yazın; hedef kitleye gönderilir ve her sohbette <b>üstte sabitlenir</b>. Yeni sabit, eskisinin yerine geçer.</p>
+<label>Mesaj{self._fmt_bar("metin")}<textarea name="metin" rows="4" maxlength="1000" required placeholder="örn. 🎁 Hafta sonu %50 yatırım bonusu aktif! Kod: ||HAFTA50||"></textarea></label>
+<label>Kime<select name="hedef" id="hedefSec">{self._audience_options('all')}</select></label>
+<label class="hedef-ek" data-for="ids" hidden>Site ID listesi<textarea name="siteid_liste" rows="2" maxlength="20000"></textarea></label>
+<label class="hedef-ek" data-for="tgids" hidden>Telegram ID listesi<textarea name="tgid_liste" rows="2" maxlength="20000"></textarea></label>
+<div class="btnrow"><button class="btn primary" data-confirm="Mesaj gönderilip sabitlensin mi?">📌 Gönder ve sabitle</button></div>
+<div class="callout"><span>💡</span><div>Kampanya veya duyuruyu sabitlemek için <a href="/icerik">Kampanya / Duyuru</a> formundaki <b>📌 Sohbette sabitle</b> anahtarını açın. Bildirim gönderirken de aynı anahtar var.</div></div></form>
+<div class="card"><h3>Sabitlenmiş mesajlar</h3>
+<table class="tbl"><thead><tr><th>Kaynak</th><th>Başlık</th><th>Kaç kişide</th><th>Tarih</th><th></th></tr></thead><tbody>{rows}</tbody></table>
+{'<form method="post" action="/sabitle" class="inline">' + csrf + '<input type="hidden" name="islem" value="tumunu_kaldir"><button class="btn danger" data-confirm="Tüm sabitler herkesten kaldırılsın mı?">Tümünü kaldır</button></form>' if gruplar else ''}
+<p class="hint">Telegram özel sohbette tek sabit mesaj gösterir; kullanıcı sabiti kendisi de kaldırabilir. Kampanya süresi dolunca veya pasife alınınca sabiti bot otomatik kaldırır.</p></div></div>"""
+        return Response(self.layout(req, "Sabitle", body, active="/sabitle"))
+
+    def post_pins(self, req):
+        b = self.bot
+        islem = req.f("islem")
+        ctx = SimpleNamespace(bot=self.app.bot)
+        if islem == "sabitle":
+            metin = self.clean_text(req.f("metin"), 1000, allow_empty=False)
+            try:
+                target = self._target_from_form(req)
+            except ValueError as e:
+                self.flash(req, str(e), "err")
+                return Response.redirect("/sabitle")
+            text_html = b.build_payload_text({"type": "text", "text": metin})
+            kitle = len(b.resolve_audience(target))
+            if kitle == 0:
+                self.flash(req, "Hedef kitlede kimse yok.", "err")
+                return Response.redirect("/sabitle")
+            self.fire(b.pin_text_to_audience(ctx, text_html, target))
+            self.audit(req, "sabitle", f"{target[:40]} kitle:{kitle}")
+            self.flash(req, f"Gönderim ve sabitleme başlatıldı: {kitle} kişi · {b.target_label(target)}. Sayfayı birkaç saniye sonra yenileyin.")
+        elif islem == "kaldir":
+            kaynak, kid = req.f("kaynak"), req.f("kaynak_id", "0")
+            if kaynak not in ("kampanya", "duyuru", "bildirim", "sabit") or not kid.isdigit():
+                raise ValueError("kaynak")
+            n, toplam = self.run(b.unpin_source(self.app.bot, kaynak, int(kid)), timeout=300)
+            self.audit(req, "sabit_kaldir", f"{kaynak} #{kid} {n}/{toplam}")
+            self.flash(req, f"Sabit kaldırıldı: {n}/{toplam} kullanıcı.")
+        elif islem == "tumunu_kaldir":
+            self.fire(b.unpin_all(self.app.bot))
+            self.audit(req, "sabit_tumunu_kaldir")
+            self.flash(req, "Tüm sabitler kaldırılıyor; sayfayı birkaç saniye sonra yenileyin.")
+        else:
+            raise ValueError("islem")
+        return Response.redirect("/sabitle")
+
+    # ---- Deneme ekrani ---------------------------------------------------
+    def page_sim(self, req):
+        b = self.bot
+        seg_ops = '<option value="">👤 Sıradan üye (herkes)</option>' + "".join(
+            f'<option value="{_h(k)}">{_h(v)}</option>' for k, v in list(b.AUTO_SEGMENTS.items()) + list(b.SEGMENTS.items()))
+        reply_btns = [bt.strip() for row in (b._live("reply_menu_buttons", b.REPLY_MENU_BUTTONS) or "").split(",") for bt in row.split("|") if bt.strip()]
+        hizli = "".join(f'<button type="button" class="chipbtn" data-send="{_h(x)}">{_h(x)}</button>' for x in ["/start", "/menu", "/profil"] + reply_btns[:8])
+        body = f"""<div class="split sim">
+<div><div class="card form">
+<h3>🧪 Deneme Ekranı</h3>
+<p class="hint">Sağdaki telefon gerçek bir kullanıcının göreceği ekrandır: <b>/start</b> yazın, butonlara dokunun. Gerçek kullanıcılara hiçbir şey gitmez, kayıt tutulmaz.</p>
+<div class="row2"><label>Kim olarak bakıyorsun? <span class="help" data-tip="Segmente özel kampanyalar yalnızca o segmentteki üyeye görünür.">?</span><select id="simSeg">{seg_ops}</select></label>
+<label>Adı (karşılamada {{name}})<input id="simName" value="Ahmet" maxlength="40"></label></div>
+<label class="switch-row"><span class="sw-ico">🆔</span><span class="sw-text"><b>Site ID kayıtlı</b><small>Kapalıysa ve 'Site ID açılışta istensin' açıksa kayıt akışı görünür</small></span><span class="switch"><input type="checkbox" id="simSite" checked><i></i></span></label>
+<h3>Hızlı dene</h3><div class="chipbtns">{hizli}</div>
+<h3>Serbest yaz</h3>
+<div class="form-inline"><input id="simText" class="grow" placeholder="örn. param gelmedi" maxlength="300"><button type="button" class="btn primary" id="simSend">Gönder</button><button type="button" class="btn ghost" id="simClear">Temizle</button></div>
+<div class="callout"><span>💡</span><div>Mavi butonlar bot içinde ekran açar (tıklanabilir). Link butonları gerçek Telegram'da siteye gider; burada adresi gösterir. Gizli yazıya dokununca açılır, kod kopyalanır.</div></div>
+</div></div>
+<div class="card preview-card"><h3>Kullanıcının telefonu</h3>{self._device_picker()}
+<div class="device phone" id="onizleme" data-botname="{_h(b.BOT_NAME)}"><div class="screen"><div class="chat sim-chat" id="simChat"></div></div></div></div></div>"""
+        return Response(self.layout(req, "Deneme Ekranı", body, active="/deneme"))
+
+    def post_sim_step(self, req):
+        b = self.bot
+        girdi = b._CTRL_CHARS.sub("", req.f("girdi", ""))[:300]
+        persona = {"name": req.f("ad", "Ahmet")[:40], "site_id": req.f("site_id", "1") == "1",
+                   "segments": [s for s in [req.f("segment", "")] if s]}
+        try:
+            mesajlar = b.simulate_step(girdi, persona)
+        except Exception as exc:
+            logger.exception("deneme adimi")
+            return Response.json({"ok": False, "hata": f"Hesaplanamadi: {exc}"[:200]}, 500)
+        out = []
+        for m in mesajlar:
+            d = {"html": self._tg_preview_html(m["html"]), "kb": m.get("kb") or [],
+                 "media": self._media_url(m.get("media_id") or ""), "media_type": m.get("media_type") or "photo"}
+            if "reply_kb" in m:
+                d["reply_kb"] = m["reply_kb"]
+            out.append(d)
+        return Response.json({"ok": True, "mesajlar": out})
 
     def page_content(self, req):
         b = self.bot
@@ -2113,11 +2354,11 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         c_rows = "".join(
             f"<tr><td>#{c['id']}</td><td>{_h(b.CAMPAIGN_CATEGORIES.get(c['category'], c['category']))}</td><td>{_h(html.unescape(c['title']))}</td>"
             f"<td>{_h(b.CAMPAIGN_SEGMENT_LABEL(c['segment']) if c['segment'] else 'Herkes')}</td><td>{_h((c['expires_at'] or '-')[:16].replace('T',' '))}</td>"
-            f"<td>{'🖼' if c['media_id'] else ''} {'✅' if c['active'] else '⏸'}</td><td class='actions'>{btns('kampanya', c['id'], c['active'])}</td></tr>" for c in camps
+            f"<td>{'🖼' if c['media_id'] else ''} {'✅' if c['active'] else '⏸'}{self._plan_badges(c)}</td><td class='actions'>{btns('kampanya', c['id'], c['active'])}</td></tr>" for c in camps
         ) or "<tr><td colspan=7 class=muted>Kampanya yok. Aşağıdaki formdan ekleyin.</td></tr>"
         a_rows = "".join(
             f"<tr><td>#{a['id']}</td><td>{_h(html.unescape(a['title']))}</td><td class='small'>{_h(html.unescape(a['body'] or '')[:120])}</td>"
-            f"<td>{'🖼' if a['media_id'] else ''} {'✅' if a['active'] else '⏸'}</td><td class='actions'>{btns('duyuru', a['id'], a['active'])}</td></tr>" for a in anns
+            f"<td>{'🖼' if a['media_id'] else ''} {'✅' if a['active'] else '⏸'}{self._plan_badges(a)}</td><td class='actions'>{btns('duyuru', a['id'], a['active'])}</td></tr>" for a in anns
         ) or "<tr><td colspan=5 class=muted>Duyuru yok.</td></tr>"
         f_rows = "".join(
             f"<tr><td>#{q['id']}</td><td>{_h(html.unescape(q['question']))}</td><td class='small'>{_h(html.unescape(q['answer'])[:160])}</td>"
@@ -2145,7 +2386,60 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             return row["media_id"], row["media_type"]
         return "", ""
 
-    def save_content(self, tur, get, rid=None):
+    def _plan_from(self, get, getlist, rid, hatirlat):
+        """Form/API'den yayin plani: (publish_at, remind_hours|None, pin|None, hemen_yayinla)."""
+        yayin = str(get("yayin") or "").strip()
+        if yayin not in ("", "simdi", "zaman"):
+            raise ValueError("yayin: '', 'simdi' veya 'zaman' olmali.")
+        publish_at = None
+        hemen = False
+        if yayin == "simdi":
+            publish_at = datetime.now().isoformat(timespec="seconds"); hemen = True
+        elif yayin == "zaman":
+            raw = str(get("yayin_zaman") or "").strip().replace(" ", "T")[:16]
+            try:
+                dt = datetime.strptime(raw, "%Y-%m-%dT%H:%M")
+            except ValueError:
+                raise ValueError("Yayin zamani gecersiz (YYYY-AA-GGTSS:DD).")
+            if dt <= datetime.now():
+                raise ValueError("Yayin zamani gelecekte olmali.")
+            publish_at = dt.isoformat(timespec="seconds")
+        elif "yayin" in self._present_keys(get):
+            publish_at = ""  # acikca 'gonderme' secildi: bekleyen plan iptal
+        remind = None
+        if hatirlat:
+            secim = getlist("hatirlat") if getlist else []
+            if isinstance(secim, str):
+                secim = [x for x in secim.split(",")]
+            secim = [str(x).strip() for x in secim if str(x).strip()]
+            if secim or str(get("hatirlat_var") or "") == "1":
+                remind = ",".join(str(h) for h in self.bot.parse_remind_hours(",".join(secim))) or "yok"
+        pin = None
+        sab = get("sabitle")
+        if sab is not None and str(sab) != "" or "sabitle" in self._present_keys(get):
+            pin = 1 if str(sab) in ("1", "true", "on") else 0
+        return publish_at, remind, pin, hemen
+
+    @staticmethod
+    def _present_keys(get):
+        return getattr(get, "keys", lambda: set())()
+
+    def _apply_plan(self, tur, rid, plan, who="panel"):
+        publish_at, remind, pin, hemen = plan
+        vals = {}
+        if publish_at is not None:
+            vals["publish_at"] = publish_at
+            vals["published"] = 0
+        if remind is not None:
+            vals["remind_hours"] = remind
+        if pin is not None:
+            vals["pin"] = pin
+        if vals:
+            self.db.set_plan(tur, rid, **vals)
+        if hemen:
+            self.fire(self.bot.publish_content(SimpleNamespace(bot=self.app.bot), tur, rid, who))
+
+    def save_content(self, tur, get, rid=None, getlist=None, who="panel"):
         """Kampanya / duyuru / SSS kaydi. `get(alan, varsayilan)` form veya API verisini okur.
         Panel formu ve REST API ayni dogrulamadan gecer. Kayit id'sini dondurur."""
         b = self.bot
@@ -2162,13 +2456,16 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             baslik = self.clean_text(get("baslik"), 120, allow_empty=False)
             metin = self.clean_text(get("metin"), 3000)
             media_id, media_type = self._media_from_value(get("medya"))
+            plan = self._plan_from(get, getlist, rid, hatirlat=False)
             if rid:
                 if not self.db.get_announcement(rid):
                     raise ValueError("Kayit yok.")
                 for k, v in (("title", baslik), ("body", metin), ("media_id", media_id), ("media_type", media_type)):
                     self.db.update_announcement_field(rid, k, v)
-                return rid
-            return self.db.add_announcement(baslik, metin, media_id, media_type)
+            else:
+                rid = self.db.add_announcement(baslik, metin, media_id, media_type)
+            self._apply_plan("duyuru", rid, plan, who)
+            return rid
         if tur != "kampanya":
             raise ValueError("gecersiz tur")
         kategori = get("kategori")
@@ -2196,6 +2493,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             if dt <= datetime.now():
                 raise ValueError("Bitis gelecekte olmali.")
             bitis = dt.isoformat(timespec="seconds")
+        plan = self._plan_from(get, getlist, rid, hatirlat=True)
         if rid:
             if not self.db.get_campaign(rid):
                 raise ValueError("Kayit yok.")
@@ -2206,9 +2504,11 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
                 self.db.update_campaign_field(rid, k, v)
             if bitis:
                 self.db.set_campaign_active(rid, True)
-            return rid
-        return self.db.add_campaign(kategori, baslik, metin, media_id, media_type, btn_text, btn_url,
-                                    segment, odul, sartlar, bitis)
+        else:
+            rid = self.db.add_campaign(kategori, baslik, metin, media_id, media_type, btn_text, btn_url,
+                                       segment, odul, sartlar, bitis)
+        self._apply_plan("kampanya", rid, plan, who)
+        return rid
 
     def post_content(self, req):
         tur, islem = req.f("tur"), req.f("islem")
@@ -2217,7 +2517,10 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
         cid = req.f("id", "")
         if islem == "kaydet":
             try:
-                rid = self.save_content(tur, req.f, int(cid) if cid.isdigit() else None)
+                def get(k, d=""):
+                    return req.f(k, d)
+                get.keys = lambda: set(req.form.keys())  # hangi alanlar formda var (plan icin)
+                rid = self.save_content(tur, get, int(cid) if cid.isdigit() else None, req.flist, req.session["user"])
             except ValueError as e:
                 self.flash(req, str(e), "err")
                 return Response.redirect(f"/icerik?{'duzenle=' + tur + ':' + cid if cid.isdigit() else 'yeni=' + tur}#duzenle")
@@ -2226,6 +2529,8 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             return Response.redirect("/icerik")
         if not cid.isdigit() or islem not in ("aktif", "pasif", "sil"):
             raise ValueError("gecersiz islem")
+        if tur in ("kampanya", "duyuru") and islem in ("pasif", "sil"):
+            self.fire(self.bot.unpin_source(self.app.bot, tur, int(cid)))
         cid = int(cid)
         tablo = {"kampanya": "campaigns", "duyuru": "announcements", "sss": "faqs"}[tur]
         if islem == "sil":
@@ -2850,11 +3155,11 @@ Anahtar yalnızca oluşturulduğu anda bir kez gösterilir; SHA-256 özeti sakla
 <table class="tbl"><thead><tr><th>Yöntem</th><th>Yol</th><th>Yetki</th><th>Açıklama</th></tr></thead><tbody>
 <tr><td>GET</td><td><code>/api/v1/durum</code></td><td>oku</td><td>Kullanıcı istatistikleri, bot kalp atışı, bekleyen işler</td></tr>
 <tr><td>GET</td><td><code>/api/v1/kampanyalar</code></td><td>oku</td><td>Tüm kampanyalar (<code>?aktif=1</code> yalnızca aktif)</td></tr>
-<tr><td>POST</td><td><code>/api/v1/kampanyalar</code></td><td>icerik</td><td>Yeni kampanya: <code>kategori, baslik, metin, segment, medya, btn_text, btn_url, odul, sartlar, bitis</code></td></tr>
+<tr><td>POST</td><td><code>/api/v1/kampanyalar</code></td><td>icerik</td><td>Yeni kampanya: <code>kategori, baslik, metin, segment, medya, btn_text, btn_url, odul, sartlar, bitis</code> · plan: <code>yayin</code> (simdi|zaman), <code>yayin_zaman</code>, <code>hatirlat</code> (ör. [72,24,2]), <code>sabitle</code></td></tr>
 <tr><td>POST</td><td><code>/api/v1/kampanyalar/ID</code></td><td>icerik</td><td>Güncelle (aynı alanlar); <code>{{"aktif": 0}}</code> ile pasife al; <code>{{"sil": 1}}</code> ile sil</td></tr>
 <tr><td>GET / POST</td><td><code>/api/v1/duyurular</code>, <code>/api/v1/duyurular/ID</code></td><td>oku / icerik</td><td><code>baslik, metin, medya</code></td></tr>
 <tr><td>GET / POST</td><td><code>/api/v1/sss</code>, <code>/api/v1/sss/ID</code></td><td>oku / icerik</td><td><code>soru, cevap</code></td></tr>
-<tr><td>POST</td><td><code>/api/v1/bildirim</code></td><td>bildirim</td><td><code>baslik, metin, kodlar[], kod_stili, medya, btn1_text, btn1_url, btn2_text, btn2_url, hedef, siteid_liste[], tgid_liste[], test:1</code></td></tr>
+<tr><td>POST</td><td><code>/api/v1/bildirim</code></td><td>bildirim</td><td><code>baslik, metin, kodlar[], kod_stili, medya, btn1_text, btn1_url, btn2_text, btn2_url, hedef, siteid_liste[], tgid_liste[], sabitle:1, test:1</code></td></tr>
 <tr><td>GET</td><td><code>/api/v1/kullanicilar?arama=…</code>, <code>/api/v1/kullanicilar/TELEGRAM_ID</code></td><td>oku</td><td>Kullanıcı arama / detay (Site ID dahil)</td></tr>
 <tr><td>POST</td><td><code>/api/v1/kullanicilar/TELEGRAM_ID</code></td><td>kullanici</td><td><code>{{"segment": "platin"}}</code> veya <code>{{"ban": 0}}</code></td></tr>
 <tr><td>GET</td><td><code>/api/v1/medya</code></td><td>oku</td><td>Medya kütüphanesi (medya alanlarında kullanılacak ID'ler)</td></tr>
@@ -3123,7 +3428,8 @@ curl -X POST {_h(base)}/api/v1/bildirim -H "Authorization: Bearer kp_…" -H "Co
                     data["bitis"] = str(mevcut["expires_at"])[:16]
                 if "medya" not in data and mevcut.get("media_id"):
                     data["medya"] = str(self._media_pk_for(mevcut["media_id"]) or "")
-            yeni_id = self.save_content(tur, get, rid)
+            get.keys = lambda: set(data.keys())
+            yeni_id = self.save_content(tur, get, rid, lambda k: (data.get(k) if isinstance(data.get(k), list) else ([data.get(k)] if data.get(k) not in (None, "") else [])), who)
             if "aktif" in data and rid:
                 self.db.exe(f"UPDATE {tablo} SET active=? WHERE id=?", (1 if str(get("aktif")) in ("1", "true") else 0, yeni_id))
             self.db.admin_log(0, f"panel:{tur}_kaydet", f"[{who}] #{yeni_id}")
@@ -3143,6 +3449,9 @@ curl -X POST {_h(base)}/api/v1/bildirim -H "Authorization: Bearer kp_…" -H "Co
             req.form = form
             payload = self._payload_from_form(req)
             target = self._target_from_form(req)
+            if str(get("sabitle")) in ("1", "true"):
+                payload["pin"] = 1
+                payload["pin_grup"] = int(time.time())
             if str(get("test")) in ("1", "true"):
                 if not b.ADMIN_IDS:
                     raise ValueError("admins.txt bos; test gonderilecek yonetici yok.")

@@ -78,7 +78,20 @@
     }
     return '<div class="tg-foot"><div class="tg-input">' + mb + '<div class="field">Mesaj</div><span class="kb-ico">' + (showKb ? "⌨" : "▦") + "</span></div>" + kb + "</div>";
   }
-  function shell(name, bodyHtml, footHtml) { return head(name) + '<div class="tg-body">' + bodyHtml + "</div>" + (footHtml || ""); }
+  function pinnedBar(txt) { return txt ? '<div class="tg-pinned">📌 <div><b>Sabitlenmiş mesaj</b><div class="ptxt">' + txt + "</div></div></div>" : ""; }
+  function shell(name, bodyHtml, footHtml, pinned) { return head(name) + pinnedBar(pinned) + '<div class="tg-body">' + bodyHtml + "</div>" + (footHtml || ""); }
+  function plain(html) { var d = document.createElement("div"); d.innerHTML = html; return (d.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60); }
+  // Zengin inline klavye: [{t, cb, url}] — deneme ekraninda tiklanabilir
+  function inlineKbRich(rows) {
+    rows = (rows || []).filter(function (r) { return r && r.length; });
+    if (!rows.length) return "";
+    return '<div class="inline-kb">' + rows.map(function (r) {
+      return '<div class="r">' + r.map(function (b) {
+        if (typeof b === "string") return '<div class="b">' + esc(b) + "</div>";
+        return '<div class="b"' + (b.cb ? ' data-cb="' + esc(b.cb) + '"' : "") + (b.url ? ' data-url="' + esc(b.url) + '"' : "") + ">" + esc(b.t) + (b.url ? " ↗" : "") + "</div>";
+      }).join("") + "</div>";
+    }).join("") + "</div>";
+  }
 
   // ---------- durum (sunucu JSON + formdaki canli degerler) ----------
   var baseState = {};
@@ -137,7 +150,8 @@
     if (r.length) kb.push(r);
     var body = bubble(parts.join("\n") || '<span class="muted">(boş mesaj)</span>', { media: media, mediaType: mtype }) + inlineKb(kb);
     var dev = $("#onizleme");
-    bcPrev.innerHTML = shell(dev.getAttribute("data-botname"), body, foot({ menu_button_mode: "menu" }, false));
+    var pinEl = $("#bcPin");
+    bcPrev.innerHTML = shell(dev.getAttribute("data-botname"), body, foot({ menu_button_mode: "menu" }, false), pinEl && pinEl.checked ? plain(parts.join(" ")) : "");
   }
   if (bcPrev) { $$("#bcForm input, #bcForm textarea, #bcForm select").forEach(function (el) { el.addEventListener("input", renderBc); el.addEventListener("change", renderBc); }); }
 
@@ -255,9 +269,92 @@
     var body = parts.join("\n\n") + (tur === "kampanya" ? expiryLine(v("bitis")) : "");
     var html = bubble(esc(me), { me: true }) + bubble(body, { media: media, mediaType: mtype }) + inlineKb(kb);
     var dev = $("#onizleme");
-    cPrev.innerHTML = shell(dev.getAttribute("data-botname"), html, foot({ menu_button_mode: "menu" }, false));
+    var pinEl = f.elements.sabitle;
+    cPrev.innerHTML = shell(dev.getAttribute("data-botname"), html, foot({ menu_button_mode: "menu" }, false), pinEl && pinEl.checked ? plain(parts[0]) : "");
   }
   if (cPrev) { renderContent(); $$("#contentForm input, #contentForm textarea, #contentForm select").forEach(function (el) { el.addEventListener("input", renderContent); el.addEventListener("change", renderContent); }); }
+
+  // ---------- 2c) Yayin plani: "su zamanda" secilince tarih alani ----------
+  $$(".yayin-sec").forEach(function (sel) {
+    var when = sel.parentNode.querySelector(".yayin-zaman");
+    function sync() { if (when) { when.hidden = sel.value !== "zaman"; if (!when.hidden && !when.value) { var d = new Date(Date.now() + 3600000); when.value = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2) + "T" + ("0" + d.getHours()).slice(-2) + ":00"; } } }
+    sel.addEventListener("change", sync); sync();
+  });
+
+  // ---------- 2e) Gecmis / zamanli: "nasil gorundu" penceresi ----------
+  var modal = $("#previewModal");
+  function renderPayload(p) {
+    var parts = p.html || '<span class="muted">(boş)</span>';
+    var media = p.media && p.media !== "__promo__" ? p.media : "";
+    var body = bubble(parts, { media: media, mediaType: p.media_type || "photo", mediaPh: p.media === "__promo__" ? "🖼 kampanya görseli" : "" }) + inlineKbRich(p.kb);
+    return shell($("#modalDevice").getAttribute("data-botname"), body, foot({ menu_button_mode: "menu" }, false), p.pin ? plain(parts) : "");
+  }
+  if (modal) {
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-preview]");
+      if (b) { try { $("#modalChat").innerHTML = renderPayload(JSON.parse(b.getAttribute("data-preview"))); modal.hidden = false; } catch (err) { /* yoksay */ } return; }
+      if (e.target.closest(".modal-close") || e.target === modal) modal.hidden = true;
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") modal.hidden = true; });
+  }
+
+  // ---------- 2f) Deneme ekrani: gercek kullanici gozuyle ----------
+  var simChat = $("#simChat");
+  if (simChat) {
+    var simMsgs = [], simReply = [], busy = false;
+    function simRender() {
+      var html = "";
+      simMsgs.forEach(function (m) {
+        if (m.me) { html += bubble(esc(m.text), { me: true }); return; }
+        if (m.note) { html += '<div class="sysnote">' + m.note + "</div>"; return; }
+        var media = m.media && m.media !== "__promo__" ? m.media : "";
+        html += bubble(m.html, { media: media, mediaType: m.media_type || "photo", mediaPh: m.media === "__promo__" ? "🖼 kampanya görseli" : "" }) + inlineKbRich(m.kb);
+      });
+      if (busy) html += '<div class="typing">yazıyor…</div>';
+      var dev = $("#onizleme");
+      simChat.innerHTML = shell(dev.getAttribute("data-botname"), html, foot({ menu_button_mode: "menu", reply_menu: simReply }, simReply.length > 0));
+      var body = $(".tg-body", simChat); if (body) body.scrollTop = body.scrollHeight;
+    }
+    function simSend(girdi, shown) {
+      if (!girdi || busy) return;
+      if (shown !== false) simMsgs.push({ me: true, text: shown || girdi });
+      busy = true; simRender();
+      var fd = new URLSearchParams();
+      fd.append("csrf", CSRF); fd.append("girdi", girdi);
+      fd.append("ad", ($("#simName") || {}).value || "Ahmet"); fd.append("segment", ($("#simSeg") || {}).value || "");
+      fd.append("site_id", $("#simSite") && $("#simSite").checked ? "1" : "0");
+      fetch("/deneme/adim", { method: "POST", credentials: "same-origin", body: fd, headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          busy = false;
+          if (!d.ok) { simMsgs.push({ note: "⚠️ " + esc(d.hata || "hata") }); simRender(); return; }
+          (d.mesajlar || []).forEach(function (m) { simMsgs.push(m); if (m.reply_kb) simReply = m.reply_kb; });
+          if (!d.mesajlar || !d.mesajlar.length) simMsgs.push({ note: "Bot bu girdiye cevap vermez (sessiz)." });
+          simRender();
+        }).catch(function () { busy = false; simMsgs.push({ note: "⚠️ Bağlantı hatası" }); simRender(); });
+    }
+    simChat.addEventListener("click", function (e) {
+      var sp = e.target.closest(".tg-spoiler"); if (sp) { sp.classList.toggle("open"); return; }
+      var code = e.target.closest(".tg-code"); if (code) { try { navigator.clipboard.writeText(code.textContent); } catch (err) { /* yoksay */ } simMsgs.push({ note: "📋 Kopyalandı: " + esc(code.textContent) }); simRender(); return; }
+      var lnk = e.target.closest(".tg-link[data-url]"); if (lnk) { simMsgs.push({ note: "🔗 Telegram'da açılır: " + esc(lnk.getAttribute("data-url")) }); simRender(); return; }
+      var b = e.target.closest(".inline-kb .b");
+      if (b) {
+        if (b.getAttribute("data-cb")) { simSend("cb:" + b.getAttribute("data-cb"), false); }
+        else if (b.getAttribute("data-url")) { simMsgs.push({ note: "🔗 Telegram'da açılır: " + esc(b.getAttribute("data-url")) }); simRender(); }
+        return;
+      }
+      var rb = e.target.closest(".reply-kb .b"); if (rb) { simSend(rb.textContent.trim()); return; }
+    });
+    $$(".chipbtn[data-send]").forEach(function (c) { c.addEventListener("click", function () { simSend(c.getAttribute("data-send")); }); });
+    var inp = $("#simText");
+    function sendTyped() { var t = inp.value.trim(); if (!t) return; inp.value = ""; simSend(t); }
+    $("#simSend").addEventListener("click", sendTyped);
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); sendTyped(); } });
+    $("#simClear").addEventListener("click", function () { simMsgs = []; simReply = []; simRender(); });
+    ["#simSeg", "#simSite", "#simName"].forEach(function (s) { var el = $(s); if (el) el.addEventListener("change", function () { simMsgs.push({ note: "👤 Bakış açısı değişti; /start ile yeniden deneyin." }); simRender(); }); });
+    simMsgs.push({ note: "👋 /start yazarak başlayın ya da üstteki hızlı butonlardan birine dokunun." });
+    simRender();
+  }
 
   // ---------- 2d) Yapay zeka saglayici hizli secimi ----------
   var prov = $("#aiProvider");

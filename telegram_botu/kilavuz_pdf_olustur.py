@@ -44,6 +44,11 @@ IMAGES = {
     "## 2.5 Panel kullanıcıları ve roller (yetkilendirme)": ("17_guvenlik_kullanicilar.jpg", "Güvenlik — panel kullanıcıları, roller ve bot token'ı değiştirme"),
     "## 8. Entegrasyonlar (dış sistemlere açık yapı)": ("16_entegrasyon.jpg", "Entegrasyonlar — yapay zeka, webhook, API anahtarları"),
     "## 9. Sorun giderme": ("13_icerik.jpg", "Kampanya / Duyuru / SSS listesi"),
+    "## 2.7 Deneme Ekranı (gerçek kullanıcı gözüyle test)": ("18_deneme.jpg", "Deneme Ekranı — kullanıcının telefonu, tıklanabilir menüler"),
+    "### Kampanyayı duyurma, hatırlatma ve sabitleme (yayın planı)": ("19_kampanya_plan.jpg", "Kampanya formu — yayın planı, hatırlatma saatleri, sabitleme ve sabit çubuğu önizlemesi"),
+    "### Sabitle sayfası": ("20_sabitle.jpg", "Sabitle sayfası"),
+    "### Geçmişte \"nasıl göründü?\"": ("21_gecmis_onizleme.jpg", "Gönderim Geçmişi — 👁 telefon penceresi"),
+    "### 2.4 config.txt panel ayarları": ("22_ayarlar.jpg", "Linkler & Metinler — 📍 nerede görünür rozetleri"),
 }
 
 
@@ -60,8 +65,12 @@ def register_fonts():
     return False
 
 
+_EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U0001F900-\U0001F9FF\u2B50\u2B06\u2B07\u25B6\u25C0\u2705\u274C\u2795\u2714\u2716\u203C\u2049\u2122\u2139\u231A\u231B\u23E9-\u23FA\u24C2\u25AA\u25AB\u25FB-\u25FE\u2934\u2935\u2B05\u2B1B\u2B1C\u3030\u303D\u3297\u3299\uFE0F\u200D]")
+
+
 def inline(md):
-    """Markdown satir ici bicimleri -> reportlab mini-HTML."""
+    """Markdown satir ici bicimleri -> reportlab mini-HTML. Emoji PDF fontunda yok; kutucuk yerine kaldirilir."""
+    md = _EMOJI_RE.sub("", md).replace("  ", " ").strip()
     t = html.escape(md, quote=False)
     t = re.sub(r"`([^`]+)`", r'<font face="Mono" size="8.5" color="#1f3a5f">\1</font>', t)
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)

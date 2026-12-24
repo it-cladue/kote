@@ -53,6 +53,7 @@ WEBHOOK_EVENTS = {
     "sikayet": "Yeni şikayet",
     "ekran_goruntusu": "Yeni ekran görüntüsü kaydı",
     "bildirim": "Toplu gönderim tamamlandı",
+    "yayin": "Kampanya / duyuru yayınlandı",
     "ai_soru": "Yapay zeka bir soruya cevap verdi",
     "test": "Panelden test gönderimi",
 }

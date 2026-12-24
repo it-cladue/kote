@@ -603,6 +603,8 @@ sınırı, sunucu tarafı oturum (HttpOnly/SameSite=Strict, IP ve tarayıcıya b
 CSP / X-Frame-Options / nosniff başlıkları, IP beyaz listesi, isteğe bağlı TLS, her işlemin denetim kaydı.
 Varsayılan olarak yalnızca 127.0.0.1 dinler; uzaktan erişim için SSH tüneli veya HTTPS ters vekil kullanın.
 
+**v9.2 eklemeleri:** Deneme Ekranı (botu gerçek kullanıcı gözüyle, tıklanabilir menülerle deneme), kampanya/duyuru yayın planı (hemen / zamanlı gönder), hatırlatma saatleri (3 gün, son gün, 6/2/1 saat), sohbette sabitleme ve Sabitle sayfası, gönderim geçmişinde "nasıl göründü" penceresi, daha az yazı ve 📍 "nerede görünür" rozetleri.
+
 **v9.1 eklemeleri:** kampanya/duyuru/SSS formlarında canlı cihaz önizlemesi ve biçimlendirme araç çubuğu (gizli yazı, kopyalanabilir
 `kod`, link); panel kullanıcıları ve 4 rol; Entegrasyonlar sayfası — OpenAI uyumlu yapay zeka asistanı (eğitim talimatı +
 SSS/kampanya bilgi bankası, maliyet sınırları), giden webhook (HMAC imzalı), REST API anahtarları (`/api/v1`). Ayrıntı:

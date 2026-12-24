@@ -67,10 +67,12 @@ Bot başlatıldığında `config.txt` içinde `PANEL_ENABLED=1` ise aynı süre�
 
 | Sayfa | Ne yapar |
 |---|---|
-| Bildirim Gönder | Toplu mesaj / duyuru: canlı önizleme (telefon / tablet / PC, koyu tema), test gönderimi, zamanlama, şablonlar, geçmiş |
+| Deneme Ekranı | Botu gerçek kullanıcı gözüyle deneme: /start, tıklanabilir menüler, serbest soru; kimseye bir şey gitmez |
+| Bildirim Gönder | Toplu mesaj / duyuru: canlı önizleme (telefon / tablet / PC, koyu tema), sohbette sabitleme, test gönderimi, zamanlama, şablonlar, geçmiş ve 👁 "nasıl göründü" |
 | Açılış Ekranı | START'a basmadan önce görünen bot profili (ad, kısa tanıtım, "bu bot ne yapabilir") + /start karşılaması, kampanya vitrini |
 | Telefon Menüsü | Sol alt buton (PLAY / ⌘), alt klavye, "/" komut listesi, ana menü ızgarası — satır/buton ekle-çıkar-sırala |
-| Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme; canlı telefon/tablet/PC önizlemesi ve biçimlendirme araç çubuğu |
+| Kampanya / Duyuru / SSS | Kampanya ve turnuva (kategori, hedef kitle, medya, buton, ödül havuzu, şartlar, bitiş), duyuru ve SSS oluşturma / düzenleme / aktif-pasif / silme; canlı telefon/tablet/PC önizlemesi ve biçimlendirme araç çubuğu; yayın planı (hemen / zamanlı), hatırlatma saatleri, sohbette sabitleme |
+| Sabitle | Hızlı sabit mesaj; sabitlenmiş kampanya/duyuru/bildirimleri görme ve kaldırma |
 | Entegrasyonlar | OpenAI uyumlu yapay zeka asistanı (SSS'de bulunamayan sorulara eğitilmiş cevap), HMAC imzalı giden webhook, yetki kapsamlı REST API anahtarları |
 | Güvenlik | Panel kullanıcıları ve roller (yönetici / editör / destek / izleyici), kişiye özel 2FA, parola yönetimi, bot token'ını değiştirme (doğrula → kaydet → yeniden başlat) |
 | Linkler & Metinler, Medya, Kullanıcılar, Site ID, Şikayetler, Ekran Görüntüleri, Loglar, Yedekler, Güvenlik | Telegram `/admin` panelindeki yönetim işlerinin tarayıcı karşılığı |

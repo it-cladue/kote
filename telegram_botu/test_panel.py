@@ -508,6 +508,148 @@ def main():
     panel.config_path = _os.path.join(bot.BASE_DIR, "config.txt"); panel.token_checker = web_panel.telegram_get_me; panel.restart_fn = panel.restart_process
     panel.restart_pending = False
 
+    # 16c) Yayin plani, hatirlatma saatleri, sabitleme, Sabitle sayfasi, deneme ekrani, gecmis onizleme
+    bot.db.add_user(900001, "deneme1", "Deneme", "Bir"); bot.db.add_user(900002, "deneme2", "Deneme", "Iki")
+    bot.db.exe("DELETE FROM pins"); bot.db.exe("DELETE FROM campaigns WHERE title IN ('Sabit Kampanya','API Planli')"); bot.db.exe("DELETE FROM announcements WHERE title='Planli Duyuru'")
+    CTX = SimpleNamespace(bot=fake)
+    fake.calls.clear()
+    bitis = (datetime.now() + timedelta(hours=1, minutes=30)).strftime("%Y-%m-%dT%H:%M")
+    kform = {"csrf": csrf, "tur": "kampanya", "islem": "kaydet", "id": "", "kategori": "bonus", "segment": "", "baslik": "Sabit Kampanya",
+             "metin": "Kod: ||SABIT50||", "medya": "", "bitis": bitis, "btn_text": "", "btn_url": "", "odul": "", "sartlar": "",
+             "yayin": "simdi", "hatirlat": ["72", "2"], "hatirlat_var": "1", "sabitle": "1"}
+    st, body, h = c.req("POST", "/icerik", kform)
+    assert st == 303 and h["location"] == "/icerik", (st, h)
+    camp = bot.db.exe("SELECT * FROM campaigns WHERE title='Sabit Kampanya'")[0]
+    assert camp["pin"] == 1 and camp["remind_hours"] == "72,2" and camp["publish_at"], camp
+    for _ in range(100):  # yayin arka planda calisir
+        if bot.db.get_campaign(camp["id"])["published"] == 1 and len([1 for k, kw in fake.calls if k == "pin_chat_message"]) >= 2:
+            break
+        time.sleep(0.05)
+    pins = [kw for k, kw in fake.calls if k == "pin_chat_message"]
+    assert len(pins) >= 2 and all(kw.get("disable_notification") for kw in pins), pins
+    assert bot.db.count_pins() >= 2 and bot.db.pin_groups()[0]["source"] == "kampanya"
+    gonder = [kw for k, kw in fake.calls if k == "message" and "Sabit Kampanya" in kw.get("text", "") and kw.get("chat_id") in (900001, 900002)]
+    assert gonder and "<tg-spoiler>SABIT50</tg-spoiler>" in gonder[0]["text"]
+    for _ in range(100):
+        if any("KAMPANYA YAYINLANDI" in kw.get("text", "") for k, kw in fake.calls if k == "message"):
+            break
+        time.sleep(0.05)
+    assert any("KAMPANYA YAYINLANDI" in kw.get("text", "") for k, kw in fake.calls if k == "message")
+    st, body, h = c.req("GET", "/icerik")
+    assert "📌" in body and "📣✓" in body and "panel v" not in body
+    st, body, h = c.req("GET", f"/icerik?duzenle=kampanya:{camp['id']}")
+    assert 'name="sabitle" value="1" checked' in body and 'value="72" checked' in body and 'value="24"><span>' in body
+    # Hatirlatma: bitise 1.5 saat var -> 72 ve 2 saatlik vadesi gelmis; TEK mesaj, en yakin baslikla
+    fake.calls.clear()
+    panel.run(bot._scheduler_job(CTX))
+    hat = [kw for k, kw in fake.calls if k == "message" and "SON 2 SAAT" in kw.get("text", "")]
+    assert hat and bot.db.get_campaign(camp["id"])["reminded"] == "72,2", (hat, bot.db.get_campaign(camp["id"]))
+    assert not [1 for k, kw in fake.calls if k == "message" and "SON 3 GÜN" in kw.get("text", "")]
+    fake.calls.clear(); panel.run(bot._scheduler_job(CTX))
+    assert not [1 for k, kw in fake.calls if k == "message" and "SON 2 SAAT" in kw.get("text", "")]  # tekrar gitmez
+    # Sabitle sayfasi: grup listelenir, kaldirilir
+    st, body, h = c.req("GET", "/sabitle")
+    assert st == 200 and "Sabit Kampanya" in body and "kişi" in body
+    fake.calls.clear()
+    st, body, h = c.req("POST", "/sabitle", {"csrf": csrf, "islem": "kaldir", "kaynak": "kampanya", "kaynak_id": str(camp["id"])})
+    assert st == 303, (st, h)
+    assert bot.db.count_pins() == 0 and len([1 for k, kw in fake.calls if k == "unpin_chat_message"]) >= 2
+    # Hizli sabit mesaj
+    fake.calls.clear()
+    st, body, h = c.req("POST", "/sabitle", {"csrf": csrf, "islem": "sabitle", "metin": "**Bakım** 02:00-03:00", "hedef": "all"})
+    assert st == 303
+    for _ in range(100):
+        if bot.db.count_pins() >= 2:
+            break
+        time.sleep(0.05)
+    assert bot.db.count_pins() >= 2 and bot.db.pin_groups()[0]["source"] == "sabit"
+    assert any("<b>Bakım</b>" in kw.get("text", "") for k, kw in fake.calls if k == "message")
+    # pasife alinca kampanya sabiti cozulur
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "id": str(camp["id"]), "islem": "aktif"})
+    bot.db.add_pin(900001, 55, "kampanya", camp["id"], "x")
+    fake.calls.clear()
+    st, body, h = c.req("POST", "/icerik", {"csrf": csrf, "tur": "kampanya", "id": str(camp["id"]), "islem": "pasif"})
+    for _ in range(100):
+        if not bot.db.pins_for("kampanya", camp["id"]):
+            break
+        time.sleep(0.05)
+    assert not bot.db.pins_for("kampanya", camp["id"]) and any(k == "unpin_chat_message" for k, kw in fake.calls)
+    # Planli yayin (duyuru, su zamanda)
+    gelecek = (datetime.now() + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M")
+    dform = {"csrf": csrf, "tur": "duyuru", "islem": "kaydet", "id": "", "baslik": "Planli Duyuru", "metin": "x", "medya": "",
+             "yayin": "zaman", "yayin_zaman": gelecek, "sabitle": "0"}
+    st, body, h = c.req("POST", "/icerik", dform)
+    assert st == 303 and h["location"] == "/icerik", (st, h)
+    ann = bot.db.exe("SELECT * FROM announcements WHERE title='Planli Duyuru'")[0]
+    assert ann["published"] == 0 and ann["publish_at"].startswith(gelecek[:13]) and ann["pin"] == 0
+    st, body, h = c.req("GET", "/bildirim/zamanli")
+    assert "Planli Duyuru" in body and "Şimdi yayınla" in body
+    fake.calls.clear(); panel.run(bot._scheduler_job(CTX))
+    assert not any("Planli Duyuru" in kw.get("text", "") for k, kw in fake.calls if k == "message")  # vakti gelmedi
+    bot.db.set_plan("duyuru", ann["id"], publish_at=(datetime.now() - timedelta(minutes=1)).isoformat(timespec="seconds"))
+    panel.run(bot._scheduler_job(CTX))
+    assert bot.db.get_announcement(ann["id"])["published"] == 1
+    assert any("Planli Duyuru" in kw.get("text", "") and kw.get("chat_id") == 900001 for k, kw in fake.calls if k == "message")
+    assert not any(k == "pin_chat_message" for k, kw in fake.calls)  # sabitle secilmemisti
+    # yeniden planla -> iptal et
+    dform.update({"id": str(ann["id"])})
+    st, body, h = c.req("POST", "/icerik", dform)
+    assert bot.db.get_announcement(ann["id"])["published"] == 0
+    st, body, h = c.req("POST", "/bildirim/zamanli", {"csrf": csrf, "islem": "yayin_iptal", "tur": "duyuru", "id": str(ann["id"])})
+    assert st == 303 and bot.db.get_announcement(ann["id"])["publish_at"] == ""
+    # gecersiz yayin zamani reddedilir
+    dform.update({"yayin_zaman": "2000-01-01T00:00"})
+    st, body, h = c.req("POST", "/icerik", dform)
+    st, body, h = c.req("GET", "/icerik")
+    assert "gelecekte olmali" in body
+    # Bildirim gonderirken sabitle
+    fake.calls.clear()
+    st, body, h = c.req("POST", "/bildirim/gonder", {"csrf": csrf, "baslik": "Sabit Bildirim", "metin": "m", "eylem": "simdi", "hedef": "all", "sabitle": "1"})
+    assert st == 303
+    for _ in range(100):
+        if any("PANEL GONDERIMI TAMAMLANDI" in kw.get("text", "") for k, kw in fake.calls if k == "message"):
+            break
+        time.sleep(0.05)
+    assert bot.db.pin_groups()[0]["source"] == "bildirim" and len(bot.db.pins_for("bildirim", bot.db.pin_groups()[0]["source_id"])) >= 2
+    # Gecmis: "nasil gorundu" dugmesi + pencere
+    st, body, h = c.req("GET", "/bildirim/gecmis")
+    assert "data-preview=" in body and 'id="previewModal"' in body and "&quot;pin&quot;: 1" in body
+    # Deneme ekrani: gercek kullanici gozuyle, Telegram'a hicbir sey gitmez
+    st, body, h = c.req("GET", "/deneme")
+    assert st == 200 and 'id="simChat"' in body
+    fake.calls.clear()
+    P = {"csrf": csrf, "ad": "Veli", "segment": "", "site_id": "1"}
+    st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="/start"))
+    d = json.loads(body); assert st == 200 and d["ok"] and len(d["mesajlar"]) >= 2 and "Veli" in d["mesajlar"][0]["html"], body[:300]
+    bot.db.set_campaign_active(camp["id"], True)
+    st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="cb:um_cat_bonus"))
+    d = json.loads(body)
+    btn = [b for r in d["mesajlar"][0]["kb"] for b in r if b["t"] == "Sabit Kampanya"]
+    assert btn and btn[0]["cb"].startswith("um_camp_"), d
+    st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="cb:" + btn[0]["cb"]))
+    d = json.loads(body); assert 'class="tg-spoiler"' in d["mesajlar"][0]["html"] and any(b["t"] == "🏠 Ana Menü" for r in d["mesajlar"][0]["kb"] for b in r)
+    st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="param gelmedi"))
+    d = json.loads(body); assert "PARA ÇEKİM" in d["mesajlar"][0]["html"]
+    st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="/menu"))
+    d = json.loads(body); assert "ANA MENÜ" in d["mesajlar"][0]["html"] and d["mesajlar"][0]["kb"]
+    assert not fake.calls  # deneme ekrani Telegram'a dokunmaz
+    # segment disi kampanya gorunmez
+    bot.db.update_campaign_field(camp["id"], "segment", "vip")
+    st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="cb:um_cat_bonus"))
+    assert "Sabit Kampanya" not in body
+    st, body, h = c.req("POST", "/deneme/adim", dict(P, girdi="cb:um_cat_bonus", segment="vip"))
+    assert "Sabit Kampanya" in body
+    # izleyici deneme yapabilir, sabitleyemez
+    st, body, h = ci.req("POST", "/deneme/adim", {"csrf": icsrf, "girdi": "/menu"})
+    assert st == 200
+    st, body, h = ci.req("POST", "/sabitle", {"csrf": icsrf, "islem": "tumunu_kaldir"})
+    assert st == 403
+    # ayarlar sayfasinda "nerede gorunur" rozetleri
+    st, body, h = c.req("GET", "/ayarlar")
+    assert "📍 Ana menü 🏠 Siteye Giriş" in body
+    bot.db.exe("DELETE FROM pins"); bot.db.exe("DELETE FROM campaigns WHERE title='Sabit Kampanya'")
+    bot.db.exe("DELETE FROM announcements WHERE title='Planli Duyuru'"); bot.db.exe("DELETE FROM users WHERE user_id IN (900001, 900002)")
+
     # 17) Entegrasyonlar: sahte OpenAI uyumlu sunucu + webhook alicisi
     fake_srv = HTTPServer(("127.0.0.1", 0), FakeAIHandler)
     fport = fake_srv.server_address[1]
@@ -598,6 +740,14 @@ def main():
     assert st == 422
     st, body, h = api.req("POST", "/api/v1/sss", raw=json.dumps({"soru": "API soru?", "cevap": "API cevap"}).encode(), ctype="application/json", headers=H)
     assert st == 201
+    # plan alanlari API'den: yayin zaman + hatirlat listesi + sabitle
+    zam = (datetime.now() + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M")
+    st, body, h = api.req("POST", "/api/v1/kampanyalar", raw=json.dumps({"kategori": "slot", "baslik": "API Planli", "yayin": "zaman", "yayin_zaman": zam,
+                                                                         "hatirlat": [24, 1], "sabitle": True,
+                                                                         "bitis": (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")}).encode(),
+                          ctype="application/json", headers=H)
+    d = json.loads(body); assert st == 201 and d["kayit"]["pin"] == 1 and d["kayit"]["remind_hours"] == "24,1" and d["kayit"]["publish_at"].startswith(zam[:13]) and d["kayit"]["published"] == 0, body
+    bot.db.exe("DELETE FROM campaigns WHERE title='API Planli'")
     st, body, h = api.req("POST", f"/api/v1/kampanyalar/{kid}", raw=json.dumps({"sil": 1}).encode(), ctype="application/json", headers=H)
     assert bot.db.get_campaign(kid) is None
     ornek_uid = bot.db.exe("SELECT user_id FROM users ORDER BY user_id LIMIT 1")[0]["user_id"]

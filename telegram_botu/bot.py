@@ -7,6 +7,7 @@
 # =====================================================================
 
 import logging, asyncio, sys, os, time, sqlite3, threading, re, shutil, csv, hmac, hashlib, base64, json
+from types import SimpleNamespace
 from datetime import datetime, timedelta
 
 # Unix tabanli sistemlerde yeni dosya ve klasorler yalnizca bot kullanicisina acilir.
@@ -625,6 +626,15 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_users_ban ON users(is_banned);
             CREATE INDEX IF NOT EXISTS idx_users_seg ON users(segment);
             CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status);
+            CREATE TABLE IF NOT EXISTS pins(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                source_id INTEGER DEFAULT 0,
+                label TEXT DEFAULT '',
+                created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_pins_source ON pins(source, source_id);
             CREATE INDEX IF NOT EXISTS idx_sched_status ON scheduled(status);
             CREATE INDEX IF NOT EXISTS idx_campaign_media_created ON campaign_media_library(created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_site_id_value ON site_id_records(site_id);
@@ -636,6 +646,15 @@ class Database:
             "ALTER TABLE users ADD COLUMN ban_by INTEGER DEFAULT 0",
             "ALTER TABLE users ADD COLUMN temp_ban_count INTEGER DEFAULT 0",
             "ALTER TABLE scheduled ADD COLUMN notified INTEGER DEFAULT 0",
+            # v9.2: yayin plani, hatirlatma saatleri, sabitleme
+            "ALTER TABLE campaigns ADD COLUMN publish_at TEXT DEFAULT ''",
+            "ALTER TABLE campaigns ADD COLUMN published INTEGER DEFAULT 0",
+            "ALTER TABLE campaigns ADD COLUMN remind_hours TEXT DEFAULT ''",
+            "ALTER TABLE campaigns ADD COLUMN reminded TEXT DEFAULT ''",
+            "ALTER TABLE campaigns ADD COLUMN pin INTEGER DEFAULT 0",
+            "ALTER TABLE announcements ADD COLUMN publish_at TEXT DEFAULT ''",
+            "ALTER TABLE announcements ADD COLUMN published INTEGER DEFAULT 0",
+            "ALTER TABLE announcements ADD COLUMN pin INTEGER DEFAULT 0",
         ]:
             try: conn.execute(col)
             except: pass
@@ -784,7 +803,7 @@ class Database:
         self.exe(f"UPDATE campaigns SET {field}=? WHERE id=?", (value, cid))
         if field == "expires_at":
             # Yeni sure verildiyse bitis bildirimleri yeniden kurulsun.
-            self.exe("UPDATE campaigns SET notified_ending=0 WHERE id=?", (cid,))
+            self.exe("UPDATE campaigns SET notified_ending=0, reminded='' WHERE id=?", (cid,))
         return True
     def set_campaign_active(self, cid, active):
         self.exe("UPDATE campaigns SET active=? WHERE id=?", (1 if active else 0, cid))
@@ -833,6 +852,52 @@ class Database:
         for r in rows:
             self.exe("UPDATE campaigns SET active=0 WHERE id=?", (r["id"],))
         return [r["id"] for r in rows]
+    # --- Yayin plani, hatirlatma saatleri, sabitleme (v9.2) ---
+    PLAN_TABLES = {"kampanya": "campaigns", "duyuru": "announcements"}
+    PLAN_EDITABLE = ("publish_at", "published", "remind_hours", "reminded", "pin")
+    def set_plan(self, tur, rid, **vals):
+        table = self.PLAN_TABLES[tur]
+        for k, v in vals.items():
+            if k in self.PLAN_EDITABLE:
+                self.exe(f"UPDATE {table} SET {k}=? WHERE id=?", (v, rid))
+    def claim_publish(self, tur, rid):
+        """Yayini ATOMIK sahiplenir: zamanlayici ile panelin 'simdi yayinla'si cakismaz."""
+        table = self.PLAN_TABLES[tur]
+        with self._lock:
+            conn = self._conn()
+            try:
+                c = conn.cursor()
+                c.execute(f"UPDATE {table} SET published=1 WHERE id=? AND published=0 AND active=1", (rid,))
+                conn.commit()
+                return c.rowcount > 0
+            finally:
+                conn.close()
+    def due_publishes(self, tur):
+        now = datetime.now().isoformat(timespec="seconds")
+        return self.exe(f"SELECT * FROM {self.PLAN_TABLES[tur]} WHERE active=1 AND published=0 AND publish_at!='' AND publish_at<=?", (now,))
+    def planned_publishes(self):
+        """Bekleyen (henuz yayinlanmamis) planli kampanya ve duyurular."""
+        out = []
+        for tur, table in self.PLAN_TABLES.items():
+            for r in self.exe(f"SELECT * FROM {table} WHERE published=0 AND publish_at!='' AND active=1 ORDER BY publish_at"):
+                r = dict(r); r["tur"] = tur; out.append(r)
+        out.sort(key=lambda r: r["publish_at"])
+        return out
+    def campaigns_for_reminders(self):
+        now = datetime.now().isoformat(timespec="seconds")
+        return self.exe("SELECT * FROM campaigns WHERE active=1 AND expires_at!='' AND expires_at>?", (now,))
+    def add_pin(self, user_id, message_id, source, source_id=0, label=""):
+        return self.exe_id("INSERT INTO pins(user_id,message_id,source,source_id,label,created_at) VALUES(?,?,?,?,?,?)",
+                           (user_id, message_id, source, source_id, label[:80], datetime.now().isoformat(timespec="seconds")))
+    def pins_for(self, source, source_id):
+        return self.exe("SELECT * FROM pins WHERE source=? AND source_id=? ORDER BY id", (source, source_id))
+    def delete_pins(self, source, source_id):
+        self.exe("DELETE FROM pins WHERE source=? AND source_id=?", (source, source_id))
+    def pin_groups(self):
+        return self.exe("SELECT source, source_id, MAX(label) label, COUNT(*) adet, MIN(created_at) created_at "
+                        "FROM pins GROUP BY source, source_id ORDER BY MIN(created_at) DESC")
+    def count_pins(self):
+        return self.exe("SELECT COUNT(*) c FROM pins")[0]["c"]
     # --- Duyurular ---
     def add_announcement(self, title, body="", media_id="", media_type=""):
         return self.exe_id(
@@ -2306,6 +2371,214 @@ async def user_menu_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                     InlineKeyboardButton("\U0001f3e0 Ana Menü", callback_data="um_main")]])
         await _um_show(query, context, text, kb)
         return
+
+# =====================================================================
+# PANEL "DENEME" EKRANI — botun gercek metin/klavye ureticileriyle bir
+# kullanicinin gorecegini hesaplar. DB'ye yazmaz, Telegram'a gitmez.
+# =====================================================================
+def _sim_kb(markup):
+    if not markup or not getattr(markup, "inline_keyboard", None):
+        return []
+    rows = []
+    for r in markup.inline_keyboard:
+        satir = []
+        for b in r:
+            url = b.url or (b.web_app.url if getattr(b, "web_app", None) else "")
+            satir.append({"t": b.text, "cb": b.callback_data or "", "url": url or ""})
+        rows.append(satir)
+    return rows
+
+def _sim_msg(text, kb=None, media_id="", media_type="", reply_kb=None):
+    m = {"html": text, "kb": _sim_kb(kb), "media_id": media_id or "", "media_type": media_type or ""}
+    if reply_kb is not None:
+        m["reply_kb"] = [[b.text for b in r] for r in reply_kb.keyboard] if reply_kb else []
+    return m
+
+_SIM_NOTE = "🧪 <i>Deneme ekranı: bu adım gerçek Telegram'da {} — burada yalnızca gösterilir.</i>"
+
+def simulate_step(girdi, persona=None):
+    """Tek bir kullanici adimini hesaplar. girdi: '/start', 'cb:um_cat_bonus', alt menu yazisi veya serbest metin.
+    persona: {"name": ..., "segments": {"vip",...}, "site_id": bool}. Donus: mesaj listesi."""
+    persona = persona or {}
+    name = sanitize_input(persona.get("name") or "Ahmet", 40)
+    segs = set(persona.get("segments") or [])
+    out = []
+    girdi = (girdi or "").strip()
+    if not girdi:
+        return out
+
+    def kategori(key):
+        camps = db.list_campaigns(category=key, segment=segs)
+        baslik = CAMPAIGN_CATEGORIES[key]
+        if not camps:
+            return _sim_msg(box_message(baslik, "Şu anda bu bölümde aktif kampanya yok. Yakında burada! 👀", ""),
+                            InlineKeyboardMarkup([[InlineKeyboardButton("🏠 Ana Menü", callback_data="um_main")]]))
+        rows = [[InlineKeyboardButton(_plain_label(c["title"], 40) or f"Kampanya #{c['id']}", callback_data=f"um_camp_{c['id']}")] for c in camps[:10]]
+        rows.append([InlineKeyboardButton("🏠 Ana Menü", callback_data="um_main")])
+        return _sim_msg(box_message(baslik, "Detay için bir kampanyaya dokun 👇", ""), InlineKeyboardMarkup(rows))
+
+    def link_ekrani(baslik, aciklama, link, btn, emoji):
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton(btn, url=link)]]) if is_valid_url(link) else None
+        return _sim_msg(box_message(baslik, aciklama, emoji), kb)
+
+    if girdi.startswith("cb:"):
+        data = girdi[3:]
+        if data == "um_main":
+            out.append(_sim_msg(_main_menu_text(), build_main_menu()))
+        elif data.startswith("um_cat_") and data[7:] in CAMPAIGN_CATEGORIES:
+            out.append(kategori(data[7:]))
+        elif data.startswith("um_camp_") and data[8:].isdigit():
+            camp = db.get_campaign(int(data[8:]))
+            now = datetime.now().isoformat(timespec="seconds")
+            if not camp or not camp["active"] or (camp.get("segment") and camp["segment"] not in segs) or (camp["expires_at"] and camp["expires_at"] <= now):
+                out.append(_sim_msg(box_message("KAMPANYA", "Bu kampanyanın süresi doldu veya kaldırıldı.", "⌛"),
+                                    InlineKeyboardMarkup([[InlineKeyboardButton("🏠 Ana Menü", callback_data="um_main")]])))
+            else:
+                out.append(_sim_msg(build_campaign_detail_text(camp), _campaign_detail_kb(camp), camp.get("media_id"), camp.get("media_type")))
+        elif data == "um_ann":
+            t, kb = _ann_screen(); out.append(_sim_msg(t, kb))
+        elif data.startswith("um_annv_") and data[8:].isdigit():
+            ann = db.get_announcement(int(data[8:]))
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("◀️ Duyurular", callback_data="um_ann"), InlineKeyboardButton("🏠 Ana Menü", callback_data="um_main")]])
+            if not ann or not ann["active"]:
+                out.append(_sim_msg(box_message("DUYURU", "Bu duyuru kaldırıldı.", "⌛"), kb))
+            else:
+                out.append(_sim_msg(f"<b>{ann['title']}</b>\n\n{render_rich_tokens(render_clickable_tokens(ann['body']))}", kb, ann.get("media_id"), ann.get("media_type")))
+        elif data == "um_faq":
+            t, kb = _faq_screen(); out.append(_sim_msg(t, kb))
+        elif data.startswith("um_faqv_") and data[8:].isdigit():
+            faq = db.get_faq(int(data[8:]))
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("◀️ SSS", callback_data="um_faq"), InlineKeyboardButton("🏠 Ana Menü", callback_data="um_main")]])
+            if not faq or not faq["active"]:
+                out.append(_sim_msg(box_message("SSS", "Bu soru kaldırıldı.", "⌛"), kb))
+            else:
+                out.append(_sim_msg(f"❓ <b>{faq['question']}</b>\n\n{render_rich_tokens(render_clickable_tokens(faq['answer']))}", kb))
+        elif data == "um_destek":
+            t, kb = _destek_screen(); out.append(_sim_msg(t, kb))
+        elif data == "um_ekran":
+            out.append(_sim_msg(_SIM_NOTE.format("ekran görüntüsü gönderme sihirbazını başlatır (kategori seç → görsel yükle)")))
+        else:
+            out.append(_sim_msg(_SIM_NOTE.format("bir işlem başlatır")))
+        return out
+
+    low = girdi.lower()
+    cmd = low.split()[0] if low.startswith("/") else ""
+    aksiyon = None
+    if cmd:
+        aksiyon = {"/start": "start", "/menu": "menu", "/profil": "profil", "/destek": "destek", "/giris": "giris",
+                   "/miniapp": "miniapp", "/bonuslar": "bonuslar", "/yeniuye": "yeniuye", "/slot": "slot", "/spor": "spor",
+                   "/banaozel": "banaozel", "/turnuvalar": "turnuvalar", "/parayatir": "parayatir", "/paracek": "paracek",
+                   "/duyurular": "duyurular", "/sss": "sss", "/kampanya": "kampanya", "/sikayet": "sikayet", "/ekran": "ekran"}.get(cmd)
+        if not aksiyon:
+            out.append(_sim_msg(_SIM_NOTE.format("tanınmayan komut olarak sessizce yok sayılır")))
+            return out
+    elif len(girdi) <= 40:
+        aksiyon = _match_menu_label(low)
+
+    if aksiyon == "start":
+        welcome = personalize_text(db.get_setting("welcome_text") or DEFAULT_WELCOME, name)
+        wm_id, wm_type = db.get_setting("welcome_media_id") or "", db.get_setting("welcome_media_type") or "photo"
+        site_akisi = _flag("site_id_on_start", SITE_ID_ON_START) and not persona.get("site_id")
+        kanal_link = (db.get_setting("channel_link") or DEFAULT_CHANNEL_LINK).strip()
+        kanal = f'<a href="{kanal_link}">{_safe_setting_text("channel_text", DEFAULT_CHANNEL_TEXT, 120)}</a>' if is_valid_url(kanal_link) else ""
+        if site_akisi:
+            out.append(_sim_msg(welcome, None, wm_id, wm_type))
+            if kanal:
+                out.append(_sim_msg(kanal))
+            out.append(_sim_msg(_build_site_id_prompt()))
+            out.append(_sim_msg(_SIM_NOTE.format("Site ID yazmanı bekler; yazınca onay sorulur ve kaydedilir")))
+            return out
+        out.append(_sim_msg(welcome, _build_start_inline(), wm_id, wm_type))
+        if kanal:
+            out.append(_sim_msg(kanal))
+        cm_pk = db.get_setting("active_campaign_media_library_id") or ""
+        cm_row = db.get_campaign_media(int(cm_pk)) if str(cm_pk).isdigit() else None
+        out.append(_sim_msg(build_campaign_caption(), build_campaign_keyboard(),
+                            (cm_row or {}).get("media_id") or db.get_setting("campaign_media_id") or "__promo__",
+                            (cm_row or {}).get("media_type") or db.get_setting("campaign_media_type") or "photo"))
+        if _flag("send_main_menu_on_start", SEND_MAIN_MENU_ON_START):
+            out.append(_sim_msg(_main_menu_text(), build_main_menu()))
+        rk = _build_reply_menu()
+        if rk:
+            out.append(_sim_msg(_live("reply_menu_prompt", REPLY_MENU_PROMPT), None, reply_kb=rk))
+        return out
+    if aksiyon == "menu":
+        out.append(_sim_msg(_main_menu_text(), build_main_menu())); return out
+    if aksiyon == "kampanya":
+        cm_pk = db.get_setting("active_campaign_media_library_id") or ""
+        cm_row = db.get_campaign_media(int(cm_pk)) if str(cm_pk).isdigit() else None
+        out.append(_sim_msg(build_campaign_caption(), build_campaign_keyboard(),
+                            (cm_row or {}).get("media_id") or db.get_setting("campaign_media_id") or "__promo__",
+                            (cm_row or {}).get("media_type") or db.get_setting("campaign_media_type") or "photo"))
+        return out
+    kategoriler = {"bonuslar": "bonus", "yeniuye": "yeni_uye", "slot": "slot", "spor": "spor", "banaozel": "ozel", "turnuvalar": "turnuva"}
+    if aksiyon in kategoriler:
+        out.append(kategori(kategoriler[aksiyon])); return out
+    if aksiyon == "duyurular":
+        t, kb = _ann_screen(); out.append(_sim_msg(t, kb)); return out
+    if aksiyon == "sss":
+        t, kb = _faq_screen(); out.append(_sim_msg(t, kb)); return out
+    if aksiyon == "destek":
+        t, kb = _destek_screen(); out.append(_sim_msg(t, kb)); return out
+    if aksiyon == "giris":
+        out.append(_sim_msg(box_message(DEFAULT_GIRIS_TITLE, db.get_setting("giris_text") or DEFAULT_GIRIS_TEXT, "🔗"), _build_giris_only())); return out
+    if aksiyon == "miniapp":
+        link = (_menu_link("miniapp_link", DEFAULT_MINIAPP_LINK) or _menu_link("play_link", DEFAULT_PLAY_LINK) or _menu_link("giris_link", DEFAULT_GIRIS_LINK))
+        out.append(link_ekrani("MİNİ APP", "Tek dokunuşla aç 👇", link, "📱 Mini App'i Aç", "📱")); return out
+    if aksiyon == "parayatir":
+        out.append(link_ekrani("PARA YATIR", "Para yatırma sayfasına aşağıdaki butondan ulaşabilirsin 👇",
+                               _menu_link("deposit_link", DEFAULT_DEPOSIT_LINK) or _menu_link("giris_link", DEFAULT_GIRIS_LINK), "💰 Para Yatır", "💰")); return out
+    if aksiyon == "paracek":
+        out.append(link_ekrani("PARA ÇEK", "Para çekme sayfasına aşağıdaki butondan ulaşabilirsin 👇",
+                               _menu_link("withdraw_link", DEFAULT_WITHDRAW_LINK) or _menu_link("giris_link", DEFAULT_GIRIS_LINK), "💸 Para Çek", "💸")); return out
+    if aksiyon == "profil":
+        sahte = SimpleNamespace(id=0, username="deneme", first_name=name, last_name="")
+        try:
+            t, kb = _build_profile_view(sahte)
+            out.append(_sim_msg(t, kb))
+        except Exception:
+            out.append(_sim_msg(_SIM_NOTE.format("profil ve Site ID ekranını açar")))
+        return out
+    if aksiyon in ("sikayet", "ekran"):
+        out.append(_sim_msg(_SIM_NOTE.format("adım adım bir sihirbaz başlatır (kategori → açıklama → görsel)"))); return out
+
+    # Serbest metin: yerlesik asistan (niyet -> SSS -> yapay zeka -> destek)
+    if 2 <= len(girdi) <= 300:
+        niyet, puan = _analyze_intent(girdi)
+        if niyet:
+            rows = []
+            if niyet.get("link_ayar"):
+                link = _intent_link(niyet["link_ayar"])
+                if link:
+                    rows.append([InlineKeyboardButton(niyet.get("link_yazi", "🔗 Bağlantı"), url=link)])
+            ek = niyet.get("ek_buton")
+            if ek and _intent_link(ek[0]):
+                rows.append([InlineKeyboardButton(ek[1], url=_intent_link(ek[0]))])
+            cb = niyet.get("cb_buton")
+            if cb:
+                rows.append([InlineKeyboardButton(cb[1], callback_data=cb[0])])
+            if not any(b.callback_data == "um_destek" for r in rows for b in r if b.callback_data):
+                rows.append([InlineKeyboardButton("💬 Canlı Destek", callback_data="um_destek")])
+            out.append(_sim_msg(box_message(niyet["baslik"], niyet["cevap"], "🤖"), InlineKeyboardMarkup(rows)))
+            return out
+        faq, skor = _faq_best_match(girdi)
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("❓ Tüm Sorular", callback_data="um_faq"), InlineKeyboardButton("💬 Canlı Destek", callback_data="um_destek")]])
+        if faq:
+            out.append(_sim_msg(f"🤖 Sorunla eşleşen cevabı buldum:\n\n❓ <b>{faq['question']}</b>\n\n{render_rich_tokens(render_clickable_tokens(faq['answer']))}", kb))
+            return out
+        if AI.enabled():
+            sonuc = AI.ask(girdi, ai_knowledge(), 0, check_limits=False)
+            if sonuc.get("ok") and sonuc.get("answer"):
+                out.append(_sim_msg(box_message("ASİSTAN 🤖", sanitize_input(sonuc["answer"], 3000), "💡"), kb))
+                return out
+        t, kb2 = _destek_screen()
+        out.append(_sim_msg(box_message("SENİ TAM ANLAYAMADIM 🤖",
+            "Birkaç kelimeyle derdini yazarsan doğru yere yönlendiririm:\n"
+            "<i>\"param gelmedi\"</i>, <i>\"yatıramıyorum\"</i>, <i>\"bonus alamadım\"</i>, "
+            "<i>\"siteye giremiyorum\"</i>...\n\nya da doğrudan ekiplerimize ulaş 👇", "🧭"), kb2))
+        return out
+    out.append(_sim_msg(_SIM_NOTE.format("çok kısa/uzun metin olarak yok sayılır")))
+    return out
 
 async def _user_cmd_prelude(update, context, cmd):
     """Kullanici komutlari icin ortak kapi: flood korumasi + kayit."""
@@ -4263,6 +4536,146 @@ def target_label(t):
         return f"\U0001f464 Telegram ID listesi ({adet} kisi)"
     return SEGMENTS.get(t, t)
 
+# =====================================================================
+# SABITLEME, PLANLI YAYIN ve HATIRLATMA (v9.2)
+# =====================================================================
+REMIND_CHOICES = [(72, "3 gün kala"), (24, "Son gün"), (6, "6 saat kala"), (2, "2 saat kala"), (1, "1 saat kala")]
+REMIND_ALLOWED = {h for h, _ in REMIND_CHOICES}
+DEFAULT_REMIND_HOURS = [24, 2]
+
+def parse_remind_hours(raw):
+    """'72,24,2' -> [72, 24, 2]; bos = varsayilan (son gun + 2 saat); 'yok' = hic."""
+    raw = str(raw or "").strip()
+    if not raw:
+        return list(DEFAULT_REMIND_HOURS)
+    if raw == "yok":
+        return []
+    out = set()
+    for p in raw.split(","):
+        p = p.strip()
+        if p.isdigit() and int(p) in REMIND_ALLOWED:
+            out.add(int(p))
+    return sorted(out, reverse=True)
+
+def _remind_title(hours):
+    if hours >= 48:
+        return f"📅 SON {hours // 24} GÜN!"
+    if hours == 24:
+        return "📅 SON GÜN!"
+    return f"⏳ SON {hours} SAAT!"
+
+async def pin_for_user(tg, chat_id, message_id, source, source_id=0, label=""):
+    """Mesaji kullanicinin sohbetinde sessizce sabitler ve kaydeder (kaldirabilmek icin)."""
+    if not message_id:
+        return False
+    try:
+        await tg.pin_chat_message(chat_id=chat_id, message_id=message_id, disable_notification=True)
+    except Exception as exc:
+        logger.debug(f"[SABIT] {chat_id}: {exc}")
+        return False
+    try:
+        db.add_pin(chat_id, message_id, source, source_id, label)
+    except Exception:
+        pass
+    return True
+
+async def unpin_source(tg, source, source_id):
+    """Bir kaynagin (kampanya/duyuru/bildirim/sabit) tum sabitlerini kaldirir. (kaldirilan, toplam)"""
+    rows = db.pins_for(source, source_id)
+    n = 0
+    for r in rows:
+        try:
+            await tg.unpin_chat_message(chat_id=r["user_id"], message_id=r["message_id"])
+            n += 1
+        except Exception as exc:
+            logger.debug(f"[SABIT-KALDIR] {r['user_id']}: {exc}")
+        await asyncio.sleep(0.03)
+    db.delete_pins(source, source_id)
+    return n, len(rows)
+
+async def unpin_all(tg):
+    toplam = 0
+    for g in db.pin_groups():
+        n, _ = await unpin_source(tg, g["source"], g["source_id"])
+        toplam += n
+    return toplam
+
+def _push_kb(camp_or_none, geri=None):
+    rows = []
+    if camp_or_none and camp_or_none.get("btn_text") and is_valid_url(camp_or_none.get("btn_url") or ""):
+        rows.append([InlineKeyboardButton(camp_or_none["btn_text"][:40], url=camp_or_none["btn_url"])])
+    satir = []
+    if geri:
+        satir.append(InlineKeyboardButton(geri[0], callback_data=geri[1]))
+    satir.append(InlineKeyboardButton("🏠 Ana Menü", callback_data="um_main"))
+    rows.append(satir)
+    return InlineKeyboardMarkup(rows)
+
+async def _send_card(context, users, text, kb, media_id="", media_type="", pin_src=None, label=""):
+    """Metin/medya kartini kitleye gonderir; istenirse her alicida sabitler."""
+    caption = _safe_caption(text)
+
+    async def _tek(uid):
+        if media_id and (media_type or "photo") == "video":
+            msg = await context.bot.send_video(chat_id=uid, video=media_id, caption=caption,
+                                               parse_mode=ParseMode.HTML, reply_markup=kb)
+        elif media_id:
+            msg = await context.bot.send_photo(chat_id=uid, photo=media_id, caption=caption,
+                                               parse_mode=ParseMode.HTML, reply_markup=kb)
+        else:
+            msg = await context.bot.send_message(chat_id=uid, text=text, parse_mode=ParseMode.HTML,
+                                                 reply_markup=kb, disable_web_page_preview=True)
+        if pin_src:
+            await pin_for_user(context.bot, uid, getattr(msg, "message_id", 0), pin_src[0], pin_src[1], label)
+    return await _kitle_gonder(users, _tek)
+
+def _content_push(tur, row, ust_baslik=""):
+    """Kampanya/duyuru icin gonderilecek (metin, klavye, medya, tip, hedef kitle)."""
+    if tur == "kampanya":
+        text = build_campaign_detail_text(row)
+        if ust_baslik:
+            text = f"<b>{ust_baslik}</b>\n\n{text}"
+        kb = _push_kb(row, ("◀️ Kampanyalar", f"um_cat_{row['category']}"))
+        users = _campaign_audience(row.get("segment") or "")
+    else:
+        text = f"<b>{row['title']}</b>\n\n{render_rich_tokens(render_clickable_tokens(row.get('body') or ''))}"
+        kb = _push_kb(None, ("📢 Duyurular", "um_ann"))
+        users = db.get_all_users()
+    return text, kb, row.get("media_id") or "", row.get("media_type") or "photo", users
+
+async def publish_content(context, tur, rid, who="zamanlayici"):
+    """Planli/anlik yayin: kaydi sahiplenir, hedef kitleye gonderir, istenirse sabitler.
+    None = baskasi yayinlamis (veya kayit yok); aksi halde (ok, fail, total)."""
+    row = db.get_campaign(rid) if tur == "kampanya" else db.get_announcement(rid)
+    if not row or not db.claim_publish(tur, rid):
+        return None
+    text, kb, media_id, media_type, users = _content_push(tur, row)
+    pin_src = (tur, rid) if row.get("pin") else None
+    ok, fail, ozet = await _send_card(context, users, text, kb, media_id, media_type, pin_src, _plain_label(row["title"], 80))
+    etiket = "Kampanya" if tur == "kampanya" else "Duyuru"
+    _log_broadcast(f"📣 {etiket} yayını #{rid}", row.get("segment") or "all", ok, fail, len(users),
+                   {"type": "text", "title": _plain_label(row["title"], 120), "text": "", "pin": 1 if row.get("pin") else 0}, 0)
+    logger.info(f"[YAYIN] {tur} #{rid} ({who}): ✅{ok} ❌{fail}")
+    webhook_event("yayin", tur=tur, id=rid, baslik=_plain_label(row["title"], 120), basarili=ok, basarisiz=fail,
+                  sabit=bool(row.get("pin")))
+    rapor = (f"#{rid} {sanitize_input(row['title'], 60)}\n✅ {ok} | ❌ {fail}" + (" | 📌 sabitlendi" if row.get("pin") else "")
+             + (f"\n\n{ozet}" if ozet else ""))
+    for aid in ADMIN_IDS:
+        try:
+            await context.bot.send_message(chat_id=aid, text=box_message(f"{etiket.upper()} YAYINLANDI", rapor, "📣"),
+                                           parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+    return ok, fail, len(users)
+
+async def pin_text_to_audience(context, text_html, target, label=""):
+    """Panel 'Sabitle' sayfasi: kisa bir mesaji kitleye gonderir ve herkeste sabitler."""
+    users = resolve_audience(target)
+    grup = int(time.time())
+    ok, fail, ozet = await _send_card(context, users, text_html, None, pin_src=("sabit", grup), label=label or re.sub(r"<[^>]+>", "", text_html)[:80])
+    _log_broadcast("📌 Sabit mesaj", target, ok, fail, len(users), {"type": "text", "text": text_html, "pin": 1, "pin_grup": grup}, 0)
+    return ok, fail, len(users), grup
+
 async def _kitle_gonder(users, send_one):
     """Ortak toplu gonderim dongusu.
 
@@ -4321,16 +4734,21 @@ async def deliver_payload(context, payload, target):
     # asilirsa Telegram HER aliciyi reddeder. Emniyetli kisalt.
     caption = _safe_caption(body) if body else None
 
+    pin_grup = int(payload.get("pin_grup") or 0) if payload.get("pin") else 0
+    pin_label = re.sub(r"<[^>]+>", "", str(payload.get("title") or payload.get("text") or ""))[:80]
+
     async def _tek(uid):
         if media_id and payload.get("media_type") == "video":
-            await context.bot.send_video(chat_id=uid, video=media_id,
+            msg = await context.bot.send_video(chat_id=uid, video=media_id,
                 caption=caption, parse_mode=ParseMode.HTML, reply_markup=kb)
         elif media_id:
-            await context.bot.send_photo(chat_id=uid, photo=media_id,
+            msg = await context.bot.send_photo(chat_id=uid, photo=media_id,
                 caption=caption, parse_mode=ParseMode.HTML, reply_markup=kb)
         else:
-            await context.bot.send_message(chat_id=uid, text=body or " ",
+            msg = await context.bot.send_message(chat_id=uid, text=body or " ",
                 parse_mode=ParseMode.HTML, reply_markup=kb)
+        if pin_grup:
+            await pin_for_user(context.bot, uid, getattr(msg, "message_id", 0), "bildirim", pin_grup, pin_label)
 
     ok, fail, ozet = await _kitle_gonder(users, _tek)
     # Banli kullanicilar hedef listesine HIC girmez; admin bunu bilsin ki
@@ -7600,32 +8018,42 @@ async def _scheduler_job(context):
             logger.warning(f"[SCHED] {sc['id']}: {e}")
             db.set_scheduled_status(sc['id'], "hata")
 
-    # Suresi dolan kampanyalari otomatik yayindan kaldir
+    # Planli kampanya / duyuru yayinlari (panelde "yayinla: su zamanda")
+    for tur in ("kampanya", "duyuru"):
+        try:
+            for row in db.due_publishes(tur):
+                await publish_content(context, tur, row["id"])
+        except Exception as e:
+            logger.warning(f"[YAYIN] {tur}: {e}")
+
+    # Suresi dolan kampanyalari otomatik yayindan kaldir (+ sabitleri coz)
     try:
         dropped = db.deactivate_expired_campaigns()
         if dropped:
             logger.info(f"[KAMPANYA] Suresi dolup kaldirilanlar: {dropped}")
+            for cid in dropped:
+                await unpin_source(context.bot, "kampanya", cid)
     except Exception as e:
         logger.warning(f"[KAMPANYA-EXPIRE] {e}")
 
-    # Kampanya bitis bildirimleri: son GUN (24s) ve son 2 SAAT kala hedef kitleye push
+    # Kampanya bitis hatirlatmalari: kampanyada secilen saatlerde (varsayilan son gun + 2 saat)
     try:
         now = datetime.now()
-        for camp in db.campaigns_needing_expiry_notice():
+        for camp in db.campaigns_for_reminders():
             try:
                 exp = datetime.fromisoformat(camp["expires_at"])
             except ValueError:
                 continue
             kalan = (exp - now).total_seconds()
-            level = None
-            if kalan <= 2 * 3600 and camp["notified_ending"] < 2:
-                level, baslik = 2, "⏳ SON 2 SAAT!"
-            elif kalan <= 24 * 3600 and camp["notified_ending"] < 1:
-                level, baslik = 1, "\U0001f4c5 SON GÜN!"
-            if not level:
+            saatler = parse_remind_hours(camp.get("remind_hours"))
+            gonderilen = {int(x) for x in str(camp.get("reminded") or "").split(",") if x.strip().isdigit()}
+            vadesi_gelen = [h for h in saatler if kalan <= h * 3600 and h not in gonderilen]
+            if not vadesi_gelen:
                 continue
-            # Cokme durumunda ayni kitleye ikinci kez gitmesin diye ONCE isaretle.
-            db.mark_campaign_notified(camp["id"], level)
+            # Bot kapaliyken birikenler tek mesajda gider (en yakin saat basligiyla); ONCE isaretle.
+            baslik = _remind_title(min(vadesi_gelen))
+            db.set_plan("kampanya", camp["id"], reminded=",".join(str(x) for x in sorted(gonderilen | set(vadesi_gelen), reverse=True)))
+            level = min(vadesi_gelen)
             text = box_message(baslik,
                 f"<b>{sanitize_input(camp['title'], 120)}</b> bitmek üzere — kaçırma!\n"
                 f"⏰ Bitiş: {exp.strftime('%d.%m.%Y %H:%M')}", "\U0001f514")
