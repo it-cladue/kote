@@ -29,8 +29,13 @@ useradd -r -m -d /opt/telegram_botu -s /usr/sbin/nologin kampanyabot
 2. Depodan yalnızca `telegram_botu` klasörünü alın ve çalışma klasörüne kopyalayın:
 
 ```
-cd /opt && git clone --depth 1 --filter=blob:none --sparse --branch claude/tender-gates-l2i4a7 https://github.com/it-cladue/kote.git kote-src
+cd /opt && git clone --depth 1 --filter=blob:none --sparse --branch DAL_ADI https://github.com/it-cladue/kote.git kote-src
 cd /opt/kote-src && git sparse-checkout set telegram_botu
+```
+
+   `DAL_ADI` yerine size iletilen depo dalının adını yazın (GitHub sayfasındaki dal seçicide görünür).
+
+```
 cp -r /opt/kote-src/telegram_botu/. /opt/telegram_botu/ && chmod +x /opt/telegram_botu/baslat.sh
 ```
 
