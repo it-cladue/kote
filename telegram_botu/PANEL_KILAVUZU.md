@@ -106,6 +106,7 @@ ssh -L 8088:127.0.0.1:8088 root@SUNUCU_IP
 | `panel_static/` | Panelin CSS ve JavaScript dosyaları (harici kaynak kullanılmaz). |
 | `config.txt` | Token, parola özetleri, linkler, panel ayarları. |
 | `admins.txt` | Telegram'da `/admin` yazabilecek yöneticilerin sayısal ID listesi. |
+| `Panel_Kullanici_Kilavuzu.pdf` | Panel kullanıcılarına verilecek kısa kullanım kılavuzu (kurulum/sunucu bilgisi içermez; `python3 kullanici_kilavuzu_olustur.py` ile yenilenir). |
 | `hitbet_bot.db` | Veritabanı (kullanıcılar, ayarlar, kampanyalar, gönderim geçmişi). |
 | `panel_cache/` | Panelde önizleme için Telegram'dan indirilen medya kopyaları. |
 | `backups/` | Haftalık ve elle alınan yedekler. |
