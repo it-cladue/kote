@@ -8,28 +8,89 @@ Bu kılavuz, botun yanında gelen **web yönetim panelini** kurma, güvenli kull
 
 ### 1.1 Gerekenler
 
-- Python 3.10 veya üstü (Windows'ta `py` komutu, Linux'ta `python3`).
+- Ubuntu sunucu (root veya sudo erişimi); Python 3.10+ zaten kuruludur. Aynı sunucuda Plesk veya başka paneller çalışıyor olabilir; bot onlara dokunmaz.
 - BotFather'dan alınmış bot token'ı.
 - Kendi sayısal Telegram ID'niz (`@userinfobot` ile öğrenebilirsiniz).
+- Bilgisayarınızda bir SSH istemcisi (Windows PowerShell'deki `ssh` yeterlidir).
 
-### 1.2 Kurulum adımları
+Bot dışarıya bağlanır (polling); sunucuda gelen port açmak gerekmez. Yalnızca web paneli `127.0.0.1:8088`'de dinler ve dışarıdan SSH tüneli ya da alan adı üzerinden ulaşılır.
 
-1. Klasörü ZIP'ten çıkarın (örn. `C:\telegram_botu` veya `/opt/telegram_botu`).
-2. `admins.txt` dosyasına yalnızca kendi sayısal Telegram ID'nizi yazın (her satıra bir yönetici).
-3. `config.txt` içindeki `PASSWORD=` satırına parolanızı **düz yazı** olarak yazın (pakette `htest123` hazır gelir; ilk fırsatta değiştirin). Bu parola hem web paneli girişinde hem Telegram `/admin` parola adımında (açıksa) geçerlidir. Bot açılışta parolayı bellekte şifreler; dosyaya özet yazılmaz, ayrıca bir araç çalıştırmanız gerekmez.
-4. Panele farklı bir parola isterseniz `PANEL_PASSWORD=` satırını doldurun; boşsa yukarıdaki parola kullanılır. Panelden (Güvenlik sayfası) de değiştirebilirsiniz; panelden belirlenen parola config'dekinin yerine geçer.
-5. `config.txt` içindeki `TOKEN=` satırına bot token'ınızı yazın. Linkleri (`REGISTER_LINK`, `LOGIN_LINK`, `ACTIVATE_LINK`, `SUPPORT_LINK`) sitenize göre doldurun.
-6. Başlatın:
+### 1.2 Sunucuya kurulum (GitHub'dan, yalnızca bot klasörü)
+
+Komutları sunucuda root olarak sırayla çalıştırın.
+
+1. Paketler ve botun kendi kullanıcısı:
 
 ```
-BASLAT.bat        (Windows — çift tıklayın)
-./baslat.sh       (Linux)
+apt install -y git python3-venv
+useradd -r -m -d /opt/telegram_botu -s /usr/sbin/nologin kampanyabot
 ```
 
-7. Konsolda şu satırı görürsünüz: `🌐 Web paneli açık: http://127.0.0.1:8088/`. Tarayıcıda bu adresi açın.
-8. Kullanıcı adı `admin` (config `PANEL_USER`), parola: `config.txt` içindeki `PASSWORD`. Başka bir adım yoktur. İsterseniz girişten sonra **Güvenlik → Google Authenticator kur** ile ikinci adımı açarsınız (bkz. 2.8).
+2. Depodan yalnızca `telegram_botu` klasörünü alın ve çalışma klasörüne kopyalayın:
 
-> Not: Bu klasör daha önce ZIP olarak paylaşıldıysa BotFather'dan `/revoke` ile yeni token alın. Eski token başkalarının elinde olabilir.
+```
+cd /opt && git clone --depth 1 --filter=blob:none --sparse --branch claude/tender-gates-l2i4a7 https://github.com/it-cladue/kote.git kote-src
+cd /opt/kote-src && git sparse-checkout set telegram_botu
+cp -r /opt/kote-src/telegram_botu/. /opt/telegram_botu/ && chmod +x /opt/telegram_botu/baslat.sh
+```
+
+3. Ayarlar: `nano /opt/telegram_botu/config.txt` → `TOKEN=` satırına BotFather token'ı; `PASSWORD=` yönetici parolası (hazır `htest123`, değiştirin). `nano /opt/telegram_botu/admins.txt` → yalnızca kendi Telegram ID'niz. Linkleri (`REGISTER_LINK`, `LOGIN_LINK`...) ister burada, ister sonra panelden doldurun. Ardından izinler:
+
+```
+chown -R kampanyabot:kampanyabot /opt/telegram_botu
+chmod 700 /opt/telegram_botu && chmod 600 /opt/telegram_botu/config.txt /opt/telegram_botu/admins.txt
+```
+
+4. Aynı token başka bir yerde (ör. bilgisayarınızda BASLAT.bat) çalışıyorsa önce onu kapatın. Deneme çalıştırması:
+
+```
+sudo -u kampanyabot /opt/telegram_botu/baslat.sh
+```
+
+   İlk çalıştırma `.venv` sanal ortamını kurar (1-2 dk). `🌐 Web paneli açık: http://127.0.0.1:8088/` satırını görünce Telegram'da `/start` deneyin; Ctrl+C ile durdurun.
+
+5. Kalıcı servis (sunucu yeniden başlasa da açılır; panelden "yeniden başlat" ve token değişimi bu serviste çalışır):
+
+```
+tee /etc/systemd/system/kampanyabot.service >/dev/null <<'EOF'
+[Unit]
+Description=Telegram Kampanya Botu
+After=network-online.target
+
+[Service]
+User=kampanyabot
+WorkingDirectory=/opt/telegram_botu
+ExecStart=/opt/telegram_botu/baslat.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload && systemctl enable --now kampanyabot
+systemctl status kampanyabot --no-pager
+```
+
+6. Panele giriş: bilgisayarınızda ayrı bir pencerede tünel açın ve açık bırakın:
+
+```
+ssh -L 8088:127.0.0.1:8088 root@SUNUCU_IP
+```
+
+   Tarayıcıda `http://127.0.0.1:8088/` → kullanıcı adı `admin`, parola `config.txt` içindeki `PASSWORD`. İsterseniz Güvenlik → Google Authenticator kur (bkz. 2.8). Alan adıyla HTTPS erişimi için bkz. 2.7.
+
+**Günlük komutlar:**
+
+| İş | Komut |
+|---|---|
+| Durum | `systemctl status kampanyabot` |
+| Yeniden başlat | `systemctl restart kampanyabot` |
+| Durdur / başlat | `systemctl stop kampanyabot` / `systemctl start kampanyabot` |
+| Canlı log | `tail -f /opt/telegram_botu/bot.log` veya `journalctl -u kampanyabot -f` |
+| Güncelleme | `cd /opt/kote-src && git pull && rsync -a --exclude config.txt --exclude admins.txt --exclude 'hitbet_bot.db*' --exclude .venv telegram_botu/ /opt/telegram_botu/ && chown -R kampanyabot:kampanyabot /opt/telegram_botu && systemctl restart kampanyabot` |
+| Yedek | Panel → Yedekler → "Şimdi yedek al"; dosyalar `/opt/telegram_botu/backups/` |
+
+> Windows'ta deneme için: klasörü açın, `config.txt` ve `admins.txt`'yi doldurun, `BASLAT.bat` çift tıklayın (Python 3.10+ gerekir, `py` komutu). Aynı token'ı sunucuyla aynı anda çalıştırmayın.
 
 ### 1.3 Önemli dosyalar
 
@@ -136,34 +197,26 @@ Notlar:
 - Ortam değişkeni `TELEGRAM_BOT_TOKEN` tanımlıysa bot onu `config.txt`'ye tercih eder; panel bu durumda uyarı gösterir.
 - Aynı karttaki **Botu yeniden başlat** düğmesi, token değişmeden de yeniden başlatır (örn. `config.txt`'yi elle düzenledikten sonra).
 
-## 2.7 Sunucuya kurulum (Ubuntu / Plesk) ve başka panelle yan yana çalışma
+## 2.7 Başka panellerle yan yana çalışma ve alan adıyla erişim
 
-Bot dışarıya bağlanır (polling); gelen port gerekmez. Yalnızca web paneli bir port dinler (`PANEL_PORT`, varsayılan 8088). Sunucuda başka bir panel (Plesk 8443/8880, Node-RED 1880 vb.) farklı portta çalışıyorsa çakışma olmaz.
+Sunucuda Plesk (8443/8880), nginx (80/443) ve başka Python/Node panelleri (ör. yalnızca `127.0.0.1` üzerinde dinleyen bir web paneli ve onun Telegram botu) çalışıyor olabilir. Bizim bot:
 
-**Önemli:** aynı bot token'ı iki yerde aynı anda çalışamaz. Sunucuda başlatmadan önce bilgisayardaki BASLAT.bat'ı kapatın; aksi halde Telegram "Conflict: terminated by other getUpdates" verir.
+- kendi kullanıcısı (`kampanyabot`), kendi klasörü (`/opt/telegram_botu`) ve kendi servisi (`kampanyabot.service`) ile çalışır;
+- yalnızca `127.0.0.1:8088` dinler; başka bir şey bu portu kullanıyorsa `config.txt` içinde `PANEL_PORT` değiştirilir (`ss -ltnp | grep 8088` ile bakın);
+- diğer Telegram botlarıyla çakışmaz; tek şart her botun kendi token'ı olmasıdır. **Aynı token iki yerde aynı anda çalışamaz** (Telegram "Conflict: terminated by other getUpdates" verir).
 
-1. Kontrol: `python3 --version` (3.10+), `ss -ltnp | grep -E ':(8088)'` boş dönmeli (doluysa `PANEL_PORT` değiştirin), `apt install -y python3-venv unzip`.
-2. Zip'i `/opt/telegram_botu` altına açın; `chmod +x baslat.sh; chmod 700 /opt/telegram_botu; chmod 600 config.txt admins.txt`. `config.txt` (TOKEN, PASSWORD, linkler), `admins.txt` ve isterseniz `hitbet_bot.db` dosyalarını Windows'tan aynen taşıyın.
-3. `./baslat.sh` ilk çalışmada `.venv` sanal ortamını kurar ve paketleri yükler (sistem Python'una dokunmaz). Konsolda "Web paneli açık" satırını görüp Telegram'da `/start` deneyin; Ctrl+C ile durdurun.
-4. Kalıcı çalışma için systemd servisi (`/etc/systemd/system/telegram-botu.service`):
+**Alan adıyla HTTPS erişimi (Plesk):** Plesk'te bir alt alan adı açın (ör. `bot.alanadiniz.com`), Let's Encrypt sertifikası alın, alan adının *Apache & nginx Ayarları* sayfasındaki "Ek nginx yönergeleri" kutusuna şunu yazın:
 
 ```
-[Unit]
-Description=Telegram Kampanya Botu
-After=network-online.target
-
-[Service]
-WorkingDirectory=/opt/telegram_botu
-ExecStart=/opt/telegram_botu/baslat.sh
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
+location / {
+    proxy_pass http://127.0.0.1:8088;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
 ```
 
-   `systemctl daemon-reload && systemctl enable --now telegram-botu`; durum: `systemctl status telegram-botu`, log: `tail -f /opt/telegram_botu/bot.log`. Panelden "yeniden başlat" ve token değişimi bu serviste de çalışır.
-5. Panele erişim: en güvenlisi SSH tüneli (`ssh -L 8088:127.0.0.1:8088 root@SUNUCU`, sonra `http://127.0.0.1:8088/`). Doğrudan IP:port isteniyorsa `PANEL_HOST=0.0.0.0` + `PANEL_ALLOWED_IPS=kendi_ip` + güvenlik duvarında port; Plesk'te bir alt alan adı açıp nginx "proxy" kuralıyla 127.0.0.1:8088'e yönlendirip `PANEL_TRUST_PROXY=1` yaparsanız HTTPS ile çalışır.
+Sonra `config.txt` içinde `PANEL_TRUST_PROXY=1` yapıp `systemctl restart kampanyabot`. Panel artık `https://bot.alanadiniz.com` adresinden açılır; `PANEL_ALLOWED_IPS` ile IP kısıtı da eklenebilir. Bu yönerge yalnızca o alan adı için geçerlidir, diğer sitelere dokunmaz.
 
 ## 2.8 Google Authenticator ile ikinci adım (isteğe bağlı, panelden)
 

@@ -47,12 +47,14 @@ Token ve parola istenirse dosya yerine `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_ADMIN_P
 
 > Önceki bir bot tokeni başka kişilerle paylaşılmışsa (örneğin bu klasör ZIP olarak gönderildiyse) BotFather üzerinden iptal edilip yeni token üretilmeli ve `config.txt` güncellenmelidir.
 
-Windows’ta `BASLAT.bat` dosyasına çift tıklayın. Linux veya sunucuda aşağıdaki komutu kullanın:
+Sunucuda (Ubuntu) önerilen kurulum: depodan yalnızca `telegram_botu` klasörünü çekin, `/opt/telegram_botu` altında kendi kullanıcısı (`kampanyabot`) ve `kampanyabot.service` systemd servisiyle çalıştırın; panele SSH tüneliyle (`ssh -L 8088:127.0.0.1:8088 root@SUNUCU`) veya Plesk alt alan adı + nginx proxy ile ulaşın. Komutların tamamı **PANEL_KILAVUZU.md §1.2** içindedir. `baslat.sh` ilk çalışmada kendi `.venv` sanal ortamını kurar:
 
 ```bash
 chmod +x baslat.sh
 ./baslat.sh
 ```
+
+Windows'ta deneme için `BASLAT.bat` dosyasına çift tıklamanız yeterlidir. Aynı token'ı iki yerde aynı anda çalıştırmayın.
 
 ## Web Yönetim Paneli (v9)
 
