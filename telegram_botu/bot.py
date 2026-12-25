@@ -280,9 +280,26 @@ DB_PATH = os.path.join(BASE_DIR, "hitbet_bot.db")
 ADMINS_FILE = os.path.join(BASE_DIR, "admins.txt")
 LOG_FILE = os.path.join(BASE_DIR, "bot.log")
 
+class _TokenGizle(logging.Filter):
+    """Log satirlarinda bot token'i gecerse maskeler (ornegin kutuphane HTTP adreslerinde)."""
+    def filter(self, record):
+        try:
+            msg = record.getMessage()
+        except Exception:
+            return True
+        if BOT_TOKEN and BOT_TOKEN in msg:
+            record.msg = msg.replace(BOT_TOKEN, "***TOKEN***")
+            record.args = ()
+        return True
+
 logging.basicConfig(
     format='%(asctime)s [%(levelname)s] %(message)s', level=logging.INFO,
     handlers=[logging.FileHandler(LOG_FILE, encoding='utf-8'), logging.StreamHandler()])
+for _h in logging.getLogger().handlers:
+    _h.addFilter(_TokenGizle())
+# Kutuphane HTTP istek loglari (her getUpdates satiri) gereksiz; yalniz uyari ve hatalar kalsin.
+for _ad in ("httpx", "httpcore", "apscheduler", "telegram.ext.Application"):
+    logging.getLogger(_ad).setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 # === ADMIN LISTESI ===

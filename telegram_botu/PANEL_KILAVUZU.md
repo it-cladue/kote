@@ -513,6 +513,7 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 
 ## 11. Sürüm notları — v9.2
 
+- Günlük: bot token'ı log satırlarında maskelenir; kütüphanenin her 10 saniyedeki HTTP istek satırları artık yazılmaz (bot.log sade kalır).
 - Alt klavye davranışı: katlanır (varsayılan) / hep açık / kapalı; `/start` sonrası klavyenin ekranı kaplaması ve ek "menü hazır" mesajı kalktı (`REPLY_MENU_MODE`).
 - Güvenlik: Telegram'a kod gönderen 2. adım kaldırıldı; yerine **Google Authenticator** (panelden kur / kaldır, yeni kullanıcıda zorunlu, yönetici sıfırlar). `segno` paketi QR üretir.
 - Basitleştirme: parola artık `config.txt` içine düz yazı yazılır (`PASSWORD=`, isteğe bağlı `PANEL_PASSWORD=`); özet üretme aracı zorunlu olmaktan çıktı. Not: dosyayı yalnızca yöneticinin okuyabildiği bir klasörde tutun.
