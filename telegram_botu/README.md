@@ -181,7 +181,7 @@ Kullanıcı yalnızca **TIKLA** yazısını görür ve dokunduğunda bağlantı 
 | `requirements.txt` | Telegram ve Excel bağımlılıkları |
 | `BASLAT.bat` | Windows başlatıcısı |
 | `hitbet_bot.ps1` | PowerShell başlatıcısı |
-| `baslat.sh` | Linux/sunucu başlatıcısı |
+| `baslat.sh` | Linux/sunucu başlatıcısı (kendi `.venv` sanal ortamını kurar) |
 | `images/` | İsteğe bağlı yerel kampanya fotoğrafı veya videosu |
 | `screenshots/` | Kullanıcıların gönderdiği ekran görüntüleri (adı: kategori + tarih + girilen bilgiler) ve `ekran_goruntuleri.csv` |
 | `data/` | Site ID CSV ve Excel çıktıları |

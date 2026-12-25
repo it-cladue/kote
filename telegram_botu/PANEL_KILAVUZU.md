@@ -27,7 +27,7 @@ BASLAT.bat        (Windows — çift tıklayın)
 ```
 
 7. Konsolda şu satırı görürsünüz: `🌐 Web paneli açık: http://127.0.0.1:8088/`. Tarayıcıda bu adresi açın.
-8. Kullanıcı adı `admin` (config `PANEL_USER`), parola: `config.txt` içindeki `PASSWORD`. Başka bir adım yoktur. İsterseniz girişten sonra **Güvenlik → Google Authenticator kur** ile ikinci adımı açarsınız (bkz. 2.7).
+8. Kullanıcı adı `admin` (config `PANEL_USER`), parola: `config.txt` içindeki `PASSWORD`. Başka bir adım yoktur. İsterseniz girişten sonra **Güvenlik → Google Authenticator kur** ile ikinci adımı açarsınız (bkz. 2.8).
 
 > Not: Bu klasör daha önce ZIP olarak paylaşıldıysa BotFather'dan `/revoke` ile yeni token alın. Eski token başkalarının elinde olabilir.
 
@@ -54,7 +54,7 @@ Panel varsayılan ayarlarıyla **yalnızca botun çalıştığı bilgisayardan**
 | Katman | Davranış |
 |---|---|
 | Parola | PBKDF2-SHA256 (600.000 tur) özet; düz parola hiçbir yerde saklanmaz. |
-| İkinci adım (isteğe bağlı) | Google Authenticator kodu; panelden kurulur, yeni kullanıcıda zorunlu kılınabilir (bkz. 2.7). Telegram'a kod gönderilmez. |
+| İkinci adım (isteğe bağlı) | Google Authenticator kodu; panelden kurulur, yeni kullanıcıda zorunlu kılınabilir (bkz. 2.8). Telegram'a kod gönderilmez. |
 | Deneme sınırı | 5 hatalı giriş / 15 dk → IP 15 dk kilitlenir; kullanıcı adı başına 8 deneme → 30 dk. Her hatalı deneme güvenlik logundadır. |
 | İstek hız sınırı | IP başına 240 istek/dk; aşımda 429. |
 | Oturum | Sunucu tarafında tutulur. HttpOnly + SameSite=Strict çerez (HTTPS'de Secure). 30 dk boşta kalma, 12 saat mutlak süre. Çerez başka tarayıcıdan/IP'den kullanılırsa oturum düşer. |
@@ -114,7 +114,7 @@ Kurallar:
 - Her rol sayfaları **görüntüleyebilir** (Entegrasyonlar sayfası hariç); yalnızca yetkili olduğu **değişiklikleri** yapabilir. Yetkisiz bir deneme 403 ile reddedilir ve Güvenlik olaylarına yazılır.
 - `config.txt` içindeki `PANEL_USER` / `PANEL_PASSWORD_HASH` ile tanımlı **ana yönetici** her zaman vardır ve panelden silinemez; diğer kullanıcılar veritabanında (`panel_users`) tutulur.
 - Kullanıcı eklerken parola boş bırakılırsa **geçici parola** üretilir ve bir kez gösterilir. Kullanıcı ilk girişte parolasını değiştirmeye yönlendirilir (🔑 işareti).
-- Yeni kullanıcıda **Google Authenticator zorunlu** anahtarı açıksa kullanıcı ilk girişte QR okutup kurar (bkz. 2.7).
+- Yeni kullanıcıda **Google Authenticator zorunlu** anahtarı açıksa kullanıcı ilk girişte QR okutup kurar (bkz. 2.8).
 - Rol değiştirme, parola sıfırlama, pasife alma ve silme işlemleri o kullanıcının açık oturumlarını anında kapatır. Kimse kendi hesabını bu karttan değiştiremez.
 - Denetim izinde (Loglar → Yönetici işlemleri) her kayıt `kullanıcı:rol@IP` biçiminde kimin yaptığını gösterir.
 
@@ -136,7 +136,36 @@ Notlar:
 - Ortam değişkeni `TELEGRAM_BOT_TOKEN` tanımlıysa bot onu `config.txt`'ye tercih eder; panel bu durumda uyarı gösterir.
 - Aynı karttaki **Botu yeniden başlat** düğmesi, token değişmeden de yeniden başlatır (örn. `config.txt`'yi elle düzenledikten sonra).
 
-## 2.7 Google Authenticator ile ikinci adım (isteğe bağlı, panelden)
+## 2.7 Sunucuya kurulum (Ubuntu / Plesk) ve başka panelle yan yana çalışma
+
+Bot dışarıya bağlanır (polling); gelen port gerekmez. Yalnızca web paneli bir port dinler (`PANEL_PORT`, varsayılan 8088). Sunucuda başka bir panel (Plesk 8443/8880, Node-RED 1880 vb.) farklı portta çalışıyorsa çakışma olmaz.
+
+**Önemli:** aynı bot token'ı iki yerde aynı anda çalışamaz. Sunucuda başlatmadan önce bilgisayardaki BASLAT.bat'ı kapatın; aksi halde Telegram "Conflict: terminated by other getUpdates" verir.
+
+1. Kontrol: `python3 --version` (3.10+), `ss -ltnp | grep -E ':(8088)'` boş dönmeli (doluysa `PANEL_PORT` değiştirin), `apt install -y python3-venv unzip`.
+2. Zip'i `/opt/telegram_botu` altına açın; `chmod +x baslat.sh; chmod 700 /opt/telegram_botu; chmod 600 config.txt admins.txt`. `config.txt` (TOKEN, PASSWORD, linkler), `admins.txt` ve isterseniz `hitbet_bot.db` dosyalarını Windows'tan aynen taşıyın.
+3. `./baslat.sh` ilk çalışmada `.venv` sanal ortamını kurar ve paketleri yükler (sistem Python'una dokunmaz). Konsolda "Web paneli açık" satırını görüp Telegram'da `/start` deneyin; Ctrl+C ile durdurun.
+4. Kalıcı çalışma için systemd servisi (`/etc/systemd/system/telegram-botu.service`):
+
+```
+[Unit]
+Description=Telegram Kampanya Botu
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/telegram_botu
+ExecStart=/opt/telegram_botu/baslat.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+   `systemctl daemon-reload && systemctl enable --now telegram-botu`; durum: `systemctl status telegram-botu`, log: `tail -f /opt/telegram_botu/bot.log`. Panelden "yeniden başlat" ve token değişimi bu serviste de çalışır.
+5. Panele erişim: en güvenlisi SSH tüneli (`ssh -L 8088:127.0.0.1:8088 root@SUNUCU`, sonra `http://127.0.0.1:8088/`). Doğrudan IP:port isteniyorsa `PANEL_HOST=0.0.0.0` + `PANEL_ALLOWED_IPS=kendi_ip` + güvenlik duvarında port; Plesk'te bir alt alan adı açıp nginx "proxy" kuralıyla 127.0.0.1:8088'e yönlendirip `PANEL_TRUST_PROXY=1` yaparsanız HTTPS ile çalışır.
+
+## 2.8 Google Authenticator ile ikinci adım (isteğe bağlı, panelden)
 
 Girişte Telegram'a kod gönderilmez. İkinci adım, telefondaki **Google Authenticator** (Microsoft Authenticator / Authy de olur) uygulamasıyla çalışır ve tamamen panel içinden yönetilir:
 
@@ -147,7 +176,7 @@ Girişte Telegram'a kod gönderilmez. İkinci adım, telefondaki **Google Authen
 - Kodlar 30 saniyede bir değişir; telefon saati otomatik ayarlı olmalı. Aynı kod iki kez kullanılamaz; 5 hatalı kodda giriş baştan başlar.
 - `admin` (config.txt) hesabı için de aynı kart geçerlidir; kaybolursa `hitbet_bot.db` içindeki `panel_totp_admin_secret` ayarını silmek kurulumu sıfırlar.
 
-## 2.8 Deneme Ekranı (gerçek kullanıcı gözüyle test)
+## 2.9 Deneme Ekranı (gerçek kullanıcı gözüyle test)
 
 Sol menüde **🧪 Deneme Ekranı**: sağdaki telefon, botun gerçek bir kullanıcıya göstereceği ekrandır. Gerçek kullanıcılara hiçbir şey gitmez, hiçbir kayıt tutulmaz; cevaplar botun kendi metin ve menü üreticilerinden anlık hesaplanır (gecikmesiz).
 
