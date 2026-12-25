@@ -452,6 +452,7 @@ class Panel:
         self.sessions = SessionStore(idle)
         self.allowed_ips = [x.strip() for x in cfg.get("PANEL_ALLOWED_IPS", "").split(",") if x.strip()]
         self.trust_proxy = cfg.get("PANEL_TRUST_PROXY", "0").strip() == "1"
+        self.totp_required_all = cfg.get("PANEL_2FA_REQUIRED", "0").strip() == "1"   # herkes ilk giriste Google Authenticator kurar
         self.tls_cert = cfg.get("PANEL_TLS_CERT", "").strip()
         self.tls_key = cfg.get("PANEL_TLS_KEY", "").strip()
         self.public_url = cfg.get("PANEL_PUBLIC_URL", "").strip().rstrip("/")
@@ -542,6 +543,8 @@ class Panel:
             logger.warning(f"panel audit yazilamadi: {exc}")
 
     def security_event(self, etype, req, details=""):
+        # bot.log'a da yazilir: fail2ban bu satirla IP'yi aglardan engelleyebilir (kilavuz 2.7).
+        logger.warning("[PANEL GUVENLIK] %s ip=%s %s", etype, req.ip, str(details)[:80])
         try:
             self.db.security_event("panel_" + etype, 0, f"{req.ip} {details}"[:200])
         except Exception:
@@ -992,7 +995,7 @@ class Panel:
             with self._twofa_lock:
                 self.twofa[req.ip] = {"until": time.time() + 300, "tries": 0, "user": user, "acct": acct, "ua": req.ua, "next": nxt}
             return Response.redirect("/login/kod")
-        if acct.get("totp_required"):
+        if acct.get("totp_required") or self.totp_required_all:
             # Yonetici zorunlu kilmis ama henuz kurulmamis: ilk giriste kurulum
             with self._twofa_lock:
                 self.twofa[req.ip] = {"until": time.time() + 600, "tries": 0, "user": user, "acct": acct, "ua": req.ua, "next": nxt,
@@ -2906,6 +2909,7 @@ API anahtarı: {len([k for k in self.db.exe('SELECT id FROM api_keys WHERE activ
             ("Dinlenen adres", f"{self.host}:{self.port}" + (" (yalnızca bu bilgisayar)" if self.host.startswith("127.") else " (ağdan erişilebilir!)")),
             ("HTTPS", "açık (TLS)" if self.tls else ("ters vekil varsayılıyor" if self.trust_proxy else "kapalı")),
             ("Google Authenticator (bu hesap)", "açık" if self._totp_get(self._user_lookup(req.session["user"]) or {"db": False})[0] else "kapalı"),
+            ("Google Authenticator zorunluluğu", "herkese zorunlu (PANEL_2FA_REQUIRED=1)" if self.totp_required_all else "hesap bazında"),
             ("IP beyaz listesi", ", ".join(self.allowed_ips) or "yok"),
             ("Oturum boşta kalma süresi", f"{self.sessions.idle // 60} dk (mutlak {self.sessions.absolute // 3600} saat)"),
             ("Panel parolası", "panele özel" if not self.uses_bot_password() else "bot yönetici parolasıyla aynı (config.txt PASSWORD)"),

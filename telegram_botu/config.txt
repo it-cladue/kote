@@ -167,6 +167,8 @@ PANEL_PASSWORD=
 PANEL_PASSWORD_HASH=
 # Ikinci adim dogrulama: Telegram kodu YOK. Isteyen kullanici panelde Guvenlik
 # sayfasindan Google Authenticator kurar; yonetici yeni kullanicida zorunlu kilabilir.
+# 1 = HERKES (admin dahil) ilk giriste Google Authenticator kurmak zorunda (internete acik panelde ONERILEN).
+PANEL_2FA_REQUIRED=0
 # Bosta kalan oturum kac dakika sonra kapansin (mutlak sure 12 saat)
 PANEL_SESSION_MINUTES=30
 # Virgulle ayrilmis izinli IP listesi (bos = siniri yok). Orn: 85.1.2.3,10.0.0.5

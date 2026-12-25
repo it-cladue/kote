@@ -889,6 +889,12 @@ def main():
     st, body, h = c6.req("POST", "/login", {"kullanici": "zorunlu.kisi", "parola": "Zorunlu-Kisi-Parola-1", "sonraki": "/"})
     assert st == 303 and h["location"] == "/" and "set-cookie" in h   # istege bagli + kurulu degil = tek adim
     bot.db.exe("DELETE FROM panel_users WHERE username='zorunlu.kisi'")
+    # PANEL_2FA_REQUIRED=1: config admin'i de ilk giriste kurulum ekranina gider
+    panel.totp_required_all = True
+    c7 = Client(port)
+    st, body, h = c7.req("POST", "/login", {"kullanici": "admin", "parola": YENI, "sonraki": "/"})
+    assert st == 303 and h["location"] == "/login/kurulum", (st, h)
+    panel.totp_required_all = False
 
     # Temizlik: testin yazdigi ayarlar bot testlerini etkilemesin
     for k in ("menu_button_mode", "menu_button_text", "reply_menu_buttons", "reply_menu_prompt", "user_commands",

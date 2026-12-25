@@ -216,7 +216,34 @@ location / {
 }
 ```
 
-Sonra `config.txt` içinde `PANEL_TRUST_PROXY=1` yapıp `systemctl restart kampanyabot`. Panel artık `https://bot.alanadiniz.com` adresinden açılır; `PANEL_ALLOWED_IPS` ile IP kısıtı da eklenebilir. Bu yönerge yalnızca o alan adı için geçerlidir, diğer sitelere dokunmaz.
+Sonra `config.txt` içinde `PANEL_TRUST_PROXY=1` yapıp `systemctl restart kampanyabot`.
+
+**Alan adı yoksa HTTPS:** sunucuda kendinden imzalı sertifika üretip `PANEL_TLS_CERT` / `PANEL_TLS_KEY` ile panelin kendisi HTTPS konuşur (tarayıcı ilk açılışta "güvenli değil" uyarısı verir, "yine de devam" denir; trafik yine şifrelidir):
+
+```
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout /opt/telegram_botu/panel.key -out /opt/telegram_botu/panel.crt -subj "/CN=SUNUCU_IP" -addext "subjectAltName=IP:SUNUCU_IP"
+```
+
+**fail2ban ile IP engelleme:** panel her başarısız girişi `bot.log`'a `[PANEL GUVENLIK] login_basarisiz ip=...` satırıyla yazar. Şu iki dosya 10 dakikada 5 hatalı denemeyi 1 saat ağ seviyesinde engeller:
+
+```
+# /etc/fail2ban/filter.d/kampanyabot.conf
+[Definition]
+failregex = \[PANEL GUVENLIK\] (login_basarisiz|login_kilitli|2fa_hatali) ip=<HOST>
+ignoreregex =
+
+# /etc/fail2ban/jail.d/kampanyabot.conf
+[kampanyabot]
+enabled = true
+filter = kampanyabot
+logpath = /opt/telegram_botu/bot.log
+maxretry = 5
+findtime = 600
+bantime = 3600
+port = 8088
+```
+
+Ardından `systemctl restart fail2ban` ve `fail2ban-client status kampanyabot`. Panel artık `https://bot.alanadiniz.com` adresinden açılır; `PANEL_ALLOWED_IPS` ile IP kısıtı da eklenebilir. Bu yönerge yalnızca o alan adı için geçerlidir, diğer sitelere dokunmaz.
 
 ## 2.8 Google Authenticator ile ikinci adım (isteğe bağlı, panelden)
 
@@ -227,6 +254,7 @@ Girişte Telegram'a kod gönderilmez. İkinci adım, telefondaki **Google Authen
 - **Yeni kullanıcıya eklemek:** kullanıcı eklerken **"Google Authenticator zorunlu"** anahtarı açık gelir. Kullanıcı ilk girişinde QR ekranını görür, okutur, kodu yazar ve içeri girer; siz hiçbir şey paylaşmazsınız.
 - **Sıfırlamak:** kullanıcı telefonunu kaybettiyse tablodaki **"2FA sıfırla"** → kurulum silinir; zorunluysa bir sonraki girişte yeniden kurar. **"2FA zorunlu kıl / isteğe bağlı yap"** ile kuralı değiştirirsiniz.
 - Kodlar 30 saniyede bir değişir; telefon saati otomatik ayarlı olmalı. Aynı kod iki kez kullanılamaz; 5 hatalı kodda giriş baştan başlar.
+- **Herkese zorunlu kılmak:** `config.txt` → `PANEL_2FA_REQUIRED=1`. Panel internete açıksa önerilir: admin dahil herkes ilk girişte QR okutup kurar, kurmadan içeri giremez.
 - `admin` (config.txt) hesabı için de aynı kart geçerlidir; kaybolursa `hitbet_bot.db` içindeki `panel_totp_admin_secret` ayarını silmek kurulumu sıfırlar.
 
 ## 2.9 Deneme Ekranı (gerçek kullanıcı gözüyle test)
@@ -513,6 +541,7 @@ Bilinen sınırlar (bilinçli bırakıldı): yapay zeka anahtarı veritabanında
 
 ## 11. Sürüm notları — v9.2
 
+- Güvenlik: `PANEL_2FA_REQUIRED=1` ile herkese zorunlu Google Authenticator; başarısız girişler bot.log'a yazılır (fail2ban); kendinden imzalı sertifika ile HTTPS tarifi.
 - Günlük: bot token'ı log satırlarında maskelenir; kütüphanenin her 10 saniyedeki HTTP istek satırları artık yazılmaz (bot.log sade kalır).
 - Alt klavye davranışı: katlanır (varsayılan) / hep açık / kapalı; `/start` sonrası klavyenin ekranı kaplaması ve ek "menü hazır" mesajı kalktı (`REPLY_MENU_MODE`).
 - Güvenlik: Telegram'a kod gönderen 2. adım kaldırıldı; yerine **Google Authenticator** (panelden kur / kaldır, yeni kullanıcıda zorunlu, yönetici sıfırlar). `segno` paketi QR üretir.
